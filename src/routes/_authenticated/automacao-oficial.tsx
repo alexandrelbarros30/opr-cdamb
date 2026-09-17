@@ -1,0 +1,257 @@
+import { useEffect, useRef, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { CheckCircle2, CircleAlert, Download, LoaderCircle, PlugZap, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
+import { AppShell } from "@/components/AppShell";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+export const Route = createFileRoute("/_authenticated/automacao-oficial")({
+  head: () => ({
+    meta: [
+      { title: "Automação do SisMatBel oficial" },
+      { name: "description", content: "Cadastre arma, munição e colete no SisMatBel oficial em uma única execução." },
+      { property: "og:title", content: "Automação do SisMatBel oficial" },
+      { property: "og:description", content: "Execução assistida de cautelas no SisMatBel oficial." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: AutomacaoOficial,
+});
+
+const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
+
+type ExtensionResponse = { ok: boolean; version?: string; operationId?: string; error?: string; status?: OperationStatus | null };
+type OperationStatus = {
+  state: "preparando" | "executando" | "concluido" | "erro";
+  message: string;
+  steps: Record<"arma" | "municao" | "colete", string>;
+  error?: string;
+};
+
+type ChromeRuntime = {
+  runtime?: {
+    sendMessage: (
+      extensionId: string,
+      message: unknown,
+      callback: (response?: ExtensionResponse) => void,
+    ) => void;
+    lastError?: { message?: string };
+  };
+};
+
+function enviar(message: unknown): Promise<ExtensionResponse> {
+  return new Promise((resolve, reject) => {
+    const runtime = (window as Window & { chrome?: ChromeRuntime }).chrome?.runtime;
+    if (!runtime?.sendMessage) {
+      reject(new Error("A extensão não está instalada ou ativa neste navegador."));
+      return;
+    }
+    runtime.sendMessage(EXTENSION_ID, message, (response) => {
+      if (runtime.lastError) {
+        reject(new Error("A extensão não respondeu. Recarregue esta página após instalá-la."));
+        return;
+      }
+      if (!response?.ok) {
+        reject(new Error(response?.error || "A extensão não respondeu."));
+        return;
+      }
+      resolve(response);
+    });
+  });
+}
+
+function AutomacaoOficial() {
+  const [conectada, setConectada] = useState<boolean | null>(null);
+  const [executando, setExecutando] = useState(false);
+  const [status, setStatus] = useState<OperationStatus | null>(null);
+  const polling = useRef<number | null>(null);
+  const [rg, setRg] = useState("");
+  const [autorizacao, setAutorizacao] = useState("");
+  const [incluirArma, setIncluirArma] = useState(true);
+  const [arma, setArma] = useState("");
+  const [carregadores, setCarregadores] = useState("4");
+  const [incluirMunicao, setIncluirMunicao] = useState(true);
+  const [lote, setLote] = useState("");
+  const [quantidade, setQuantidade] = useState("50");
+  const [incluirColete, setIncluirColete] = useState(true);
+  const [colete, setColete] = useState("");
+
+  async function testarConexao(mostrarAviso = true) {
+    try {
+      await enviar({ type: "SISMATBEL_PING" });
+      setConectada(true);
+      if (mostrarAviso) toast.success("Extensão conectada.");
+    } catch {
+      setConectada(false);
+      if (mostrarAviso) toast.error("Instale ou recarregue a extensão.");
+    }
+  }
+
+  useEffect(() => {
+    void testarConexao(false);
+    return () => { if (polling.current !== null) window.clearInterval(polling.current); };
+  }, []);
+
+  async function baixarExtensao() {
+    try {
+      const response = await fetch("/sismatbel-extensao-chrome.zip");
+      if (!response.ok) throw new Error("Download indisponível.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "sismatbel-extensao-chrome.zip";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível baixar a extensão.");
+    }
+  }
+
+  async function executar() {
+    if (!rg || !autorizacao || (incluirArma && !arma) || (incluirMunicao && !lote) || (incluirColete && !colete)) {
+      toast.error("Preencha os dados selecionados antes de executar.");
+      return;
+    }
+    if (!incluirArma && !incluirMunicao && !incluirColete) {
+      toast.error("Selecione ao menos um cadastro.");
+      return;
+    }
+    setExecutando(true);
+    setStatus({ state: "preparando", message: "Conectando ao SisMatBel oficial...", steps: { arma: "aguardando", municao: "aguardando", colete: "aguardando" } });
+    try {
+      const response = await enviar({
+        type: "SISMATBEL_START",
+        payload: {
+          rg: rg.replace(/\D/g, ""),
+          arma: incluirArma ? { autorizacao, numero: arma.trim(), carregadores: Number(carregadores) } : null,
+          municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
+          colete: incluirColete ? { autorizacao, numero: colete.trim() } : null,
+        },
+      });
+      if (!response.operationId) throw new Error("A operação não foi iniciada.");
+      polling.current = window.setInterval(async () => {
+        try {
+          const result = await enviar({ type: "SISMATBEL_STATUS", operationId: response.operationId });
+          if (!result.status) return;
+          setStatus(result.status);
+          if (result.status.state === "concluido" || result.status.state === "erro") {
+            if (polling.current !== null) window.clearInterval(polling.current);
+            polling.current = null;
+            setExecutando(false);
+            result.status.state === "concluido" ? toast.success(result.status.message) : toast.error(result.status.message);
+          }
+        } catch (error) {
+          if (polling.current !== null) window.clearInterval(polling.current);
+          polling.current = null;
+          setExecutando(false);
+          toast.error(error instanceof Error ? error.message : "A extensão perdeu a conexão.");
+        }
+      }, 1000);
+    } catch (error) {
+      setExecutando(false);
+      setConectada(false);
+      toast.error(error instanceof Error ? error.message : "Não foi possível iniciar.");
+    }
+  }
+
+  return (
+    <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="surface-panel space-y-6 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+            <div>
+              <h2 className="font-display text-2xl uppercase">Cadastro completo no SisMatBel</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Uma execução abre a ficha do RG e cadastra os três itens selecionados.</p>
+            </div>
+            <span className={`flex items-center gap-2 text-sm ${conectada ? "text-success" : "text-warning"}`}>
+              {conectada ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
+              {conectada === null ? "Verificando..." : conectada ? "Extensão conectada" : "Extensão não conectada"}
+            </span>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Campo label="RG do policial"><Input inputMode="numeric" value={rg} onChange={(e) => setRg(e.target.value)} placeholder="113049" /></Campo>
+            <Campo label="Nº de autorização"><Input value={autorizacao} onChange={(e) => setAutorizacao(e.target.value)} placeholder="141816827" /></Campo>
+          </div>
+
+          <Bloco titulo="Arma" marcado={incluirArma} alternar={setIncluirArma}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Campo label="Nº da arma"><Input value={arma} onChange={(e) => setArma(e.target.value)} placeholder="AA074355B" /></Campo>
+              <Campo label="Quantidade de carregadores"><Input type="number" min={0} max={20} value={carregadores} onChange={(e) => setCarregadores(e.target.value)} /></Campo>
+            </div>
+          </Bloco>
+          <Bloco titulo="Munição" marcado={incluirMunicao} alternar={setIncluirMunicao}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Campo label="Lote"><Input value={lote} onChange={(e) => setLote(e.target.value)} placeholder="ENE94" /></Campo>
+              <Campo label="Quantidade"><Input type="number" min={1} max={50} value={quantidade} onChange={(e) => setQuantidade(e.target.value)} /></Campo>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">A ficha será consultada. Se o RG já tiver 50 munições ativas, nenhuma nova será cadastrada.</p>
+          </Bloco>
+          <Bloco titulo="Colete" marcado={incluirColete} alternar={setIncluirColete}>
+            <Campo label="Nº do colete"><Input value={colete} onChange={(e) => setColete(e.target.value)} placeholder="451.925" /></Campo>
+          </Bloco>
+
+          <Button onClick={executar} disabled={executando || conectada !== true} className="w-full gap-2">
+            {executando ? <LoaderCircle className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
+            {executando ? "Cadastro em andamento..." : "Cadastrar os três no SisMatBel oficial"}
+          </Button>
+
+          {status && <Resultado status={status} />}
+        </section>
+
+        <aside className="space-y-4">
+          <section className="surface-panel space-y-4 p-5">
+            <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
+            <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
+            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão</Button>
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+              <li>Descompacte o arquivo baixado.</li>
+              <li>Abra <strong className="text-foreground">chrome://extensions</strong>.</li>
+              <li>Ative o Modo do desenvolvedor.</li>
+              <li>Clique em Carregar sem compactação e escolha a pasta.</li>
+              <li>Recarregue esta página.</li>
+            </ol>
+            <Button variant="secondary" className="w-full" onClick={() => testarConexao()}>Testar conexão</Button>
+          </section>
+          <Alert><CircleAlert className="size-4" /><AlertTitle>Antes de executar</AlertTitle><AlertDescription>Entre no SisMatBel oficial em outra aba e mantenha o computador conectado à rede da PMERJ.</AlertDescription></Alert>
+        </aside>
+      </div>
+    </AppShell>
+  );
+}
+
+function Campo({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="space-y-2"><Label>{label}</Label>{children}</div>;
+}
+
+function Bloco({ titulo, marcado, alternar, children }: { titulo: string; marcado: boolean; alternar: (value: boolean) => void; children: React.ReactNode }) {
+  return (
+    <div className="border-t border-border pt-5">
+      <label className="mb-4 flex items-center gap-3"><Checkbox checked={marcado} onCheckedChange={(value) => alternar(Boolean(value))} /><span className="font-display text-xl uppercase">{titulo}</span></label>
+      <div className={marcado ? "" : "pointer-events-none opacity-40"}>{children}</div>
+    </div>
+  );
+}
+
+function Resultado({ status }: { status: OperationStatus }) {
+  const nomes = { arma: "Arma", municao: "Munição", colete: "Colete" } as const;
+  return (
+    <div className="border-t border-border pt-5">
+      <p className="mb-3 text-sm font-semibold">{status.message}</p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {(Object.keys(nomes) as Array<keyof typeof nomes>).map((key) => (
+          <div key={key} className="rounded-md border border-border bg-muted/30 p-3">
+            <p className="font-display uppercase">{nomes[key]}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{status.steps[key]}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

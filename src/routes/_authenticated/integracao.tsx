@@ -1,5 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { PlugZap } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/integracao")({
   head: () => ({
@@ -15,6 +17,8 @@ export const Route = createFileRoute("/_authenticated/integracao")({
         property: "og:description",
         content: "Automatize cadastro, cautelas e devoluções de material bélico.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Pagina,
@@ -92,6 +96,13 @@ function Pagina() {
   return (
     <AppShell titulo="Integração" subtitulo="API de automação">
       <div className="space-y-6">
+        <section className="surface-panel flex flex-wrap items-center justify-between gap-4 p-6">
+          <div>
+            <h2 className="metal-title text-xl">SisMatBel oficial</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Execute arma, munição e colete no sistema oficial usando a extensão Chrome.</p>
+          </div>
+          <Button asChild className="gap-2"><Link to="/automacao-oficial"><PlugZap className="size-4" /> Abrir automação oficial</Link></Button>
+        </section>
         <section className="surface-panel space-y-3 p-6">
           <h2 className="metal-title text-xl">Como autenticar</h2>
           <p className="text-sm text-muted-foreground">
