@@ -88,15 +88,27 @@
     throw new Error(`${value} não está disponível na lista do SisMatBel.`);
   }
 
+  function findConfirmButton(saveButton) {
+    const dialogs = [...document.querySelectorAll(".swal2-container,.sweet-alert,.swal-modal,.bootbox,.modal,[role=dialog],.ui-dialog,.jconfirm,.iziModal")]
+      .filter((el) => visible(el) && /realmente|deseja|confirm|tem certeza/i.test(el.innerText || ""));
+    const inside = dialogs.flatMap((el) => [...el.querySelectorAll("button,a,input[type=button],input[type=submit]")])
+      .find((el) => el !== saveButton && visible(el) && /^(sim|confirmar|ok|confirma|yes)$/i.test((el.innerText || el.value || "").trim()));
+    if (inside) return inside;
+    // Fallback: qualquer botão "Sim" visível na tela (exceto o próprio Salvar)
+    return [...document.querySelectorAll("button,a,input[type=button],input[type=submit]")]
+      .find((el) => el !== saveButton && visible(el) && /^(sim|yes)$/i.test((el.innerText || el.value || "").trim()));
+  }
+
   async function confirmOnce(saveButton) {
-    const button = await until(() => {
-      const dialogs = [...document.querySelectorAll(".swal2-container,.sweet-alert,.swal-modal,.bootbox,.modal,[role=dialog],.ui-dialog")]
-        .filter((el) => visible(el) && /realmente|deseja|confirm/i.test(el.innerText || ""));
-      return dialogs.flatMap((el) => [...el.querySelectorAll("button,a,input[type=button],input[type=submit]")])
-        .find((el) => el !== saveButton && visible(el) && /^(sim|confirmar|ok|confirma|yes)$/i.test((el.innerText || el.value || "").trim()));
-    }, "a confirmação Sim", 10000);
-    button.click();
-    await wait(1800);
+    // Se a confirmação for nativa (window.confirm), já foi respondida "Sim" acima e nenhuma janela aparece.
+    const end = Date.now() + 6000;
+    while (Date.now() < end) {
+      const button = findConfirmButton(saveButton);
+      if (button) { button.click(); await wait(1800); return; }
+      await wait(200);
+    }
+    // Nenhuma janela de confirmação apareceu — o sistema pode ter salvo direto ou usado confirmação nativa.
+    await wait(800);
   }
 
   async function save(scope) {
