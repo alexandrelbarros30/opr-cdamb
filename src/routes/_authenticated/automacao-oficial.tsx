@@ -65,6 +65,42 @@ function enviar(message: unknown): Promise<ExtensionResponse> {
   });
 }
 
+type Payload = {
+  rg: string;
+  arma: { autorizacao: string; numero: string; carregadores: number } | null;
+  municao: { lote: string; quantidade: number } | null;
+  colete: { autorizacao: string; numero: string } | null;
+};
+
+type Linha = {
+  rg: string;
+  autorizacao: string;
+  arma: string;
+  carregadores: number;
+  lote: string;
+  quantidade: number;
+  colete: string;
+  situacao: "aguardando" | "executando" | "concluido" | "erro";
+  detalhe: string;
+};
+
+const semAcento = (valor: unknown) =>
+  String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+
+function achar(linha: Record<string, unknown>, ...termos: string[]) {
+  const chave = Object.keys(linha).find((k) => termos.some((t) => semAcento(k).includes(t)));
+  return chave ? String(linha[chave] ?? "").trim() : "";
+}
+
+function montarPayload(linha: Linha): Payload {
+  return {
+    rg: linha.rg.replace(/\D/g, ""),
+    arma: linha.arma ? { autorizacao: linha.autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
+    municao: linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
+    colete: linha.colete ? { autorizacao: linha.autorizacao, numero: linha.colete } : null,
+  };
+}
+
 function AutomacaoOficial() {
   const [conectada, setConectada] = useState<boolean | null>(null);
   const [executando, setExecutando] = useState(false);
