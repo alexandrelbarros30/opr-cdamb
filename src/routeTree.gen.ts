@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedCautelaGuiadaRouteImport } from './routes/_authenticated/cautela-guiada'
 import { Route as AuthenticatedCautelasRouteImport } from './routes/_authenticated/cautelas'
+import { Route as AuthenticatedIntegracaoRouteImport } from './routes/_authenticated/integracao'
 import { Route as AuthenticatedPainelRouteImport } from './routes/_authenticated/painel'
 import { Route as ApiPublicV1CautelasRouteImport } from './routes/api/public/v1/cautelas'
 import { Route as ApiPublicV1DevolucoesRouteImport } from './routes/api/public/v1/devolucoes'
@@ -43,6 +44,11 @@ const AuthenticatedCautelaGuiadaRoute =
 const AuthenticatedCautelasRoute = AuthenticatedCautelasRouteImport.update({
   id: '/cautelas',
   path: '/cautelas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedIntegracaoRoute = AuthenticatedIntegracaoRouteImport.update({
+  id: '/integracao',
+  path: '/integracao',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedPainelRoute = AuthenticatedPainelRouteImport.update({
@@ -76,6 +82,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
+  '/integracao': typeof AuthenticatedIntegracaoRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
+  '/integracao': typeof AuthenticatedIntegracaoRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/_authenticated/cautelas': typeof AuthenticatedCautelasRoute
+  '/_authenticated/integracao': typeof AuthenticatedIntegracaoRoute
   '/_authenticated/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
@@ -113,6 +122,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cautela-guiada'
     | '/cautelas'
+    | '/integracao'
     | '/painel'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cautela-guiada'
     | '/cautelas'
+    | '/integracao'
     | '/painel'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
@@ -136,6 +147,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/cautela-guiada'
     | '/_authenticated/cautelas'
+    | '/_authenticated/integracao'
     | '/_authenticated/painel'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
@@ -190,6 +202,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCautelasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/integracao': {
+      id: '/_authenticated/integracao'
+      path: '/integracao'
+      fullPath: '/integracao'
+      preLoaderRoute: typeof AuthenticatedIntegracaoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/painel': {
       id: '/_authenticated/painel'
       path: '/painel'
@@ -231,12 +250,14 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedCautelaGuiadaRoute: typeof AuthenticatedCautelaGuiadaRoute
   AuthenticatedCautelasRoute: typeof AuthenticatedCautelasRoute
+  AuthenticatedIntegracaoRoute: typeof AuthenticatedIntegracaoRoute
   AuthenticatedPainelRoute: typeof AuthenticatedPainelRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCautelaGuiadaRoute: AuthenticatedCautelaGuiadaRoute,
   AuthenticatedCautelasRoute: AuthenticatedCautelasRoute,
+  AuthenticatedIntegracaoRoute: AuthenticatedIntegracaoRoute,
   AuthenticatedPainelRoute: AuthenticatedPainelRoute,
 }
 
