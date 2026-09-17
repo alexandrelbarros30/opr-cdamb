@@ -1,6 +1,10 @@
 (() => {
   if (window.__SISMATBEL_EXTENSION_READY__) return;
   window.__SISMATBEL_EXTENSION_READY__ = true;
+  // O SisMatBel pergunta "Deseja realmente realizar isso?" ao salvar.
+  // Se a pergunta for nativa do navegador, respondemos "Sim" automaticamente.
+  window.confirm = () => true;
+  window.alert = () => {};
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const visible = (el) => Boolean(el && (el.offsetParent !== null || el.getClientRects().length));
   const normalized = (value) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase().replace(/\s+/g, " ");
