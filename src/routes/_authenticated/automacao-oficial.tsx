@@ -149,6 +149,31 @@ function AutomacaoOficial() {
     }
   }
 
+  /** Envia um cadastro e acompanha até terminar. */
+  async function rodar(payload: Payload): Promise<OperationStatus> {
+    const inicio = await enviar({ type: "SISMATBEL_START", payload });
+    if (!inicio.operationId) throw new Error("A operação não foi iniciada.");
+    return await new Promise<OperationStatus>((resolve, reject) => {
+      polling.current = window.setInterval(async () => {
+        try {
+          const result = await enviar({ type: "SISMATBEL_STATUS", operationId: inicio.operationId });
+          if (!result.status) return;
+          setStatus(result.status);
+          if (result.status.state === "concluido" || result.status.state === "erro") {
+            if (polling.current !== null) window.clearInterval(polling.current);
+            polling.current = null;
+            if (result.status.state === "concluido") resolve(result.status);
+            else reject(new Error(result.status.error || result.status.message));
+          }
+        } catch (error) {
+          if (polling.current !== null) window.clearInterval(polling.current);
+          polling.current = null;
+          reject(error instanceof Error ? error : new Error("A extensão perdeu a conexão."));
+        }
+      }, 1000);
+    });
+  }
+
   async function executar() {
     if (!rg || !autorizacao || (incluirArma && !arma) || (incluirMunicao && !lote) || (incluirColete && !colete)) {
       toast.error("Preencha os dados selecionados antes de executar.");
@@ -161,39 +186,70 @@ function AutomacaoOficial() {
     setExecutando(true);
     setStatus({ state: "preparando", message: "Conectando ao SisMatBel oficial...", steps: { arma: "aguardando", municao: "aguardando", colete: "aguardando" } });
     try {
-      const response = await enviar({
-        type: "SISMATBEL_START",
-        payload: {
-          rg: rg.replace(/\D/g, ""),
-          arma: incluirArma ? { autorizacao, numero: arma.trim(), carregadores: Number(carregadores) } : null,
-          municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
-          colete: incluirColete ? { autorizacao, numero: colete.trim() } : null,
-        },
+      const final = await rodar({
+        rg: rg.replace(/\D/g, ""),
+        arma: incluirArma ? { autorizacao, numero: arma.trim(), carregadores: Number(carregadores) } : null,
+        municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
+        colete: incluirColete ? { autorizacao, numero: colete.trim() } : null,
       });
-      if (!response.operationId) throw new Error("A operação não foi iniciada.");
-      polling.current = window.setInterval(async () => {
-        try {
-          const result = await enviar({ type: "SISMATBEL_STATUS", operationId: response.operationId });
-          if (!result.status) return;
-          setStatus(result.status);
-          if (result.status.state === "concluido" || result.status.state === "erro") {
-            if (polling.current !== null) window.clearInterval(polling.current);
-            polling.current = null;
-            setExecutando(false);
-            result.status.state === "concluido" ? toast.success(result.status.message) : toast.error(result.status.message);
-          }
-        } catch (error) {
-          if (polling.current !== null) window.clearInterval(polling.current);
-          polling.current = null;
-          setExecutando(false);
-          toast.error(error instanceof Error ? error.message : "A extensão perdeu a conexão.");
-        }
-      }, 1000);
+      toast.success(final.message);
     } catch (error) {
-      setExecutando(false);
-      setConectada(false);
       toast.error(error instanceof Error ? error.message : "Não foi possível iniciar.");
+    } finally {
+      setExecutando(false);
     }
+  }
+
+  async function importarPlanilha(event: ChangeEvent<HTMLInputElement>) {
+    const arquivo = event.target.files?.[0];
+    event.target.value = "";
+    if (!arquivo) return;
+    try {
+      const XLSX = await import("xlsx");
+      const planilha = XLSX.read(await arquivo.arrayBuffer());
+      const primeira = planilha.SheetNames[0];
+      if (!primeira) throw new Error("A planilha está vazia.");
+      const bruto = XLSX.utils.sheet_to_json<Record<string, unknown>>(planilha.Sheets[primeira]!, { defval: "" });
+      const linhas: Linha[] = bruto
+        .map((item) => ({
+          rg: achar(item, "rg").replace(/\D/g, ""),
+          autorizacao: achar(item, "autoriza"),
+          arma: achar(item, "arma"),
+          carregadores: Number(achar(item, "carregad")) || 0,
+          lote: achar(item, "lote"),
+          quantidade: Number(achar(item, "quantidade")) || 0,
+          colete: achar(item, "colete"),
+          situacao: "aguardando" as const,
+          detalhe: "",
+        }))
+        .filter((linha) => linha.rg.length > 0);
+      if (!linhas.length) throw new Error("Nenhuma linha válida encontrada. Confira os títulos das colunas.");
+      setFila(linhas);
+      toast.success(`${linhas.length} militar(es) carregado(s) da planilha.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível ler a planilha.");
+    }
+  }
+
+  function atualizarLinha(indice: number, dados: Partial<Linha>) {
+    setFila((atual) => atual.map((linha, i) => (i === indice ? { ...linha, ...dados } : linha)));
+  }
+
+  async function processarFila() {
+    setExecutando(true);
+    for (let i = 0; i < fila.length; i += 1) {
+      const linha = fila[i]!;
+      if (linha.situacao === "concluido") continue;
+      atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
+      try {
+        const final = await rodar(montarPayload(linha));
+        atualizarLinha(i, { situacao: "concluido", detalhe: final.message });
+      } catch (error) {
+        atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha no cadastro." });
+      }
+    }
+    setExecutando(false);
+    toast.success("Processamento da planilha finalizado.");
   }
 
   return (
