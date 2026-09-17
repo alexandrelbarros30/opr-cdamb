@@ -1,0 +1,219 @@
+(() => {
+  if (window.__SISMATBEL_EXTENSION_READY__) return;
+  window.__SISMATBEL_EXTENSION_READY__ = true;
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const visible = (el) => Boolean(el && (el.offsetParent !== null || el.getClientRects().length));
+  const normalized = (value) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase().replace(/\s+/g, " ");
+  const stepLabel = { arma: "arma", municao: "munição", colete: "colete" };
+
+  function notify(operationId, status) {
+    window.dispatchEvent(new CustomEvent("SISMATBEL_EXTENSION_PROGRESS", { detail: { operationId, status } }));
+  }
+
+  async function until(fn, label, timeout = 15000) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const result = fn();
+      if (result) return result;
+      await wait(200);
+    }
+    throw new Error(`Não encontrei ${label}.`);
+  }
+
+  function setValue(el, value) {
+    if (!el) throw new Error("Campo não encontrado.");
+    el.focus();
+    el.value = String(value ?? "");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function field(scope, ...prefixes) {
+    const fields = [...scope.querySelectorAll("input,select,textarea")];
+    return fields.find((el) => prefixes.some((prefix) =>
+      (el.name || "").toLowerCase().startsWith(prefix) || (el.id || "").toLowerCase().startsWith(prefix)
+    ));
+  }
+
+  function modal(prefix) {
+    const target = prefix.toLowerCase();
+    return [...document.querySelectorAll(".modal,[role=dialog]")].find((el) =>
+      (el.id || "").toLowerCase().startsWith(target) && !/dev|consum/i.test(el.id || "")
+    );
+  }
+
+  async function showModal(prefix) {
+    const el = await until(() => modal(prefix), `a janela ${prefix}`);
+    if (window.jQuery?.fn?.modal) window.jQuery(el).modal("show");
+    else if (window.bootstrap?.Modal) window.bootstrap.Modal.getOrCreateInstance(el).show();
+    else { el.classList.add("show", "in"); el.style.display = "block"; el.removeAttribute("aria-hidden"); }
+    await until(() => visible(el), `a abertura da janela ${prefix}`);
+    return el;
+  }
+
+  function option(select, target) {
+    const wanted = normalized(target);
+    return [...select.options].find((item) => normalized(item.value) === wanted || normalized(item.text).includes(wanted));
+  }
+
+  async function selectValue(select, value) {
+    const deadline = Date.now() + 5000;
+    let item = option(select, value);
+    while (!item && Date.now() < deadline) { await wait(250); item = option(select, value); }
+    if (item) {
+      select.value = item.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      window.jQuery?.(select).trigger("change");
+      await wait(500);
+      return;
+    }
+    if (window.jQuery?.(select).data("select2")) {
+      window.jQuery(select).select2("open");
+      await wait(300);
+      const search = document.querySelector(".select2-search__field,.select2-search input,.select2-drop-active input.select2-input");
+      if (search) {
+        setValue(search, value);
+        search.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "e" }));
+      }
+      const result = await until(() => [...document.querySelectorAll(".select2-results__option,.select2-results li")]
+        .find((el) => visible(el) && normalized(el.innerText).includes(normalized(value))), `a opção ${value}`);
+      result.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      await wait(500);
+      if (select.value) return;
+    }
+    throw new Error(`${value} não está disponível na lista do SisMatBel.`);
+  }
+
+  async function confirmOnce(saveButton) {
+    const button = await until(() => {
+      const dialogs = [...document.querySelectorAll(".swal2-container,.sweet-alert,.swal-modal,.bootbox,.modal,[role=dialog],.ui-dialog")]
+        .filter((el) => visible(el) && /realmente|deseja|confirm/i.test(el.innerText || ""));
+      return dialogs.flatMap((el) => [...el.querySelectorAll("button,a,input[type=button],input[type=submit]")])
+        .find((el) => el !== saveButton && visible(el) && /^(sim|confirmar|ok|confirma|yes)$/i.test((el.innerText || el.value || "").trim()));
+    }, "a confirmação Sim", 10000);
+    button.click();
+    await wait(1800);
+  }
+
+  async function save(scope) {
+    const saveButton = [...scope.querySelectorAll("button,a,input[type=submit],input[type=button]")]
+      .find((el) => visible(el) && /salvar|cadastrar|gravar/i.test(el.innerText || el.value || ""));
+    if (!saveButton) throw new Error("Botão Salvar não encontrado.");
+    saveButton.click();
+    await wait(400);
+    await confirmOnce(saveButton);
+  }
+
+  function clickTab(text) {
+    const el = [...document.querySelectorAll("a,button,li,span")]
+      .filter(visible).find((node) => normalized(node.innerText) === normalized(text));
+    (el?.closest("a,button,[role=tab]") || el)?.click();
+  }
+
+  function tableAfterTitle(title) {
+    const heading = [...document.querySelectorAll("h1,h2,h3,h4,h5,div,span")]
+      .find((el) => normalized(el.innerText) === normalized(title));
+    let block = heading?.parentElement;
+    while (block && block !== document.body) {
+      const table = block.querySelector("table");
+      if (table) return table;
+      block = block.parentElement;
+    }
+    return null;
+  }
+
+  function totalAmmo() {
+    const table = tableAfterTitle("Munições Acauteladas");
+    if (!table) return 0;
+    const headers = [...table.querySelectorAll("thead th,tr:first-child th")].map((el) => normalized(el.innerText));
+    const index = headers.findIndex((value) => value === "QUANTIDADE");
+    if (index < 0) return 0;
+    return [...table.querySelectorAll("tbody tr")].reduce((sum, row) => {
+      const number = Number((row.querySelectorAll("td")[index]?.innerText || "").replace(/[^0-9,.-]/g, "").replace(",", "."));
+      return sum + (Number.isFinite(number) ? number : 0);
+    }, 0);
+  }
+
+  async function addWeapon(data) {
+    if (!data?.numero) return "ignorado";
+    clickTab("ARMAS"); await wait(500);
+    const scope = await showModal("ModalArma");
+    setValue(field(scope, "oficio"), data.autorizacao);
+    await wait(1200);
+    await selectValue(field(scope, "nr_arma"), data.numero);
+    setValue(field(scope, "carregad"), data.carregadores ?? 1);
+    for (const [name, enabled] of [["maleta",data.maleta],["municiad",data.municiador],["back_str",data.backStrap],["kit",data.kit],["coldre",data.coldre]]) {
+      const checkbox = field(scope, name); if (checkbox && checkbox.checked !== Boolean(enabled)) checkbox.click();
+    }
+    if (data.observacoes) setValue(field(scope, "obs"), data.observacoes);
+    await save(scope);
+    return "concluido";
+  }
+
+  async function addAmmo(data) {
+    if (!data?.lote) return "ignorado";
+    clickTab("MUNIÇÕES"); await wait(800);
+    const current = totalAmmo();
+    const amount = Number(data.quantidade);
+    if (current >= 50) return `ignorado: RG já possui ${current} munições`;
+    if (!Number.isFinite(amount) || amount <= 0 || current + amount > 50) throw new Error(`O total de munições do RG não pode ultrapassar 50 (atual: ${current}).`);
+    const scope = await showModal("ModalMunicao");
+    const lot = field(scope, "lote", "nr_lote", "lotemun", "id_munic");
+    await selectValue(lot, data.lote);
+    const quantity = scope.querySelector('[name="qnt"],#qnt') || field(scope, "qnt", "qtd", "quantidade");
+    setValue(quantity, amount);
+    await save(scope);
+    return "concluido";
+  }
+
+  async function addVest(data) {
+    if (!data?.numero) return "ignorado";
+    clickTab("COLETE"); await wait(500);
+    const scope = await showModal("ModalColete");
+    setValue(field(scope, "noficio", "oficio"), data.autorizacao);
+    await wait(1500);
+    const labels = [...scope.querySelectorAll("label,span,div")];
+    const label = labels.find((el) => visible(el) && normalized(el.innerText).includes("DO COLETE") && (el.innerText || "").length < 60);
+    const container = label?.parentElement;
+    const vest = container?.querySelector("select,input") || field(scope, "lotecol", "id_colet", "nr_colete", "lote");
+    if (vest?.tagName === "SELECT") await selectValue(vest, data.numero); else setValue(vest, data.numero);
+    if (data.observacoes) setValue(field(scope, "obs"), data.observacoes);
+    await save(scope);
+    return "concluido";
+  }
+
+  async function run(operationId, payload) {
+    if (!document.body.innerText.toUpperCase().includes("DADOS DA CAUTELA")) throw new Error("Faça login no SisMatBel oficial e tente novamente.");
+    const steps = { arma: "aguardando", municao: "aguardando", colete: "aguardando" };
+    for (const [name, fn, data] of [["arma",addWeapon,payload.arma],["municao",addAmmo,payload.municao],["colete",addVest,payload.colete]]) {
+      if (!data) { steps[name] = "ignorado"; continue; }
+      steps[name] = "executando";
+      notify(operationId, { state: "executando", message: `Cadastrando ${stepLabel[name]}...`, steps: { ...steps } });
+      try { steps[name] = await fn(data); }
+      catch (error) {
+        steps[name] = `erro: ${error.message}`;
+        notify(operationId, { state: "erro", message: `Falha em ${stepLabel[name]}.`, steps: { ...steps }, error: error.message });
+        throw error;
+      }
+    }
+    notify(operationId, { state: "concluido", message: "Cadastro finalizado no SisMatBel oficial.", steps });
+    return { ok: true, steps };
+  }
+
+  let running = false;
+  window.addEventListener("SISMATBEL_EXTENSION_RUN", async (event) => {
+    const { operationId, payload } = event.detail || {};
+    const responseType = `SISMATBEL_RESULT_${operationId}`;
+    if (running) {
+      window.dispatchEvent(new CustomEvent(responseType, { detail: { ok: false, error: "Já existe um cadastro em andamento." } }));
+      return;
+    }
+    running = true;
+    try {
+      const result = await run(operationId, payload);
+      window.dispatchEvent(new CustomEvent(responseType, { detail: result }));
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent(responseType, { detail: { ok: false, error: error.message } }));
+    } finally { running = false; }
+  });
+})();
