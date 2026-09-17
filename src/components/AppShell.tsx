@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Home, ListChecks, LogOut, Wand2 } from "lucide-react";
+import { Home, ListChecks, LogOut, Plug, Wand2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
@@ -9,6 +9,7 @@ const itens = [
   { to: "/painel", label: "Início", icon: Home },
   { to: "/cautela-guiada", label: "Cadastro guiado", icon: Wand2 },
   { to: "/cautelas", label: "Cautelas", icon: ListChecks },
+  { to: "/integracao", label: "Integração (API)", icon: Plug },
 ] as const;
 
 export function AppShell({
