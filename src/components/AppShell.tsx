@@ -9,6 +9,7 @@ const itens = [
   { to: "/painel", label: "Início", icon: Home },
   { to: "/cautela-guiada", label: "Cadastro guiado", icon: Wand2 },
   { to: "/cautelas", label: "Cautelas", icon: ListChecks },
+  { to: "/integracao", label: "Integração (API)", icon: Plug },
 ] as const;
 
 export function AppShell({
