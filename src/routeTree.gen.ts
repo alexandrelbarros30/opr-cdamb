@@ -16,6 +16,7 @@ import { Route as AuthenticatedCautelaGuiadaRouteImport } from './routes/_authen
 import { Route as AuthenticatedCautelasRouteImport } from './routes/_authenticated/cautelas'
 import { Route as AuthenticatedPainelRouteImport } from './routes/_authenticated/painel'
 import { Route as ApiPublicV1CautelasRouteImport } from './routes/api/public/v1/cautelas'
+import { Route as ApiPublicV1DevolucoesRouteImport } from './routes/api/public/v1/devolucoes'
 import { Route as ApiPublicV1EstoqueRouteImport } from './routes/api/public/v1/estoque'
 import { Route as ApiPublicV1PoliciaisRouteImport } from './routes/api/public/v1/policiais'
 
@@ -54,6 +55,11 @@ const ApiPublicV1CautelasRoute = ApiPublicV1CautelasRouteImport.update({
   path: '/api/public/v1/cautelas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicV1DevolucoesRoute = ApiPublicV1DevolucoesRouteImport.update({
+  id: '/api/public/v1/devolucoes',
+  path: '/api/public/v1/devolucoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1EstoqueRoute = ApiPublicV1EstoqueRouteImport.update({
   id: '/api/public/v1/estoque',
   path: '/api/public/v1/estoque',
@@ -72,6 +78,7 @@ export interface FileRoutesByFullPath {
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
+  '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
   '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
   '/api/public/v1/policiais': typeof ApiPublicV1PoliciaisRoute
 }
@@ -82,6 +89,7 @@ export interface FileRoutesByTo {
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
+  '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
   '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
   '/api/public/v1/policiais': typeof ApiPublicV1PoliciaisRoute
 }
@@ -94,6 +102,7 @@ export interface FileRoutesById {
   '/_authenticated/cautelas': typeof AuthenticatedCautelasRoute
   '/_authenticated/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
+  '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
   '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
   '/api/public/v1/policiais': typeof ApiPublicV1PoliciaisRoute
 }
@@ -106,6 +115,7 @@ export interface FileRouteTypes {
     | '/cautelas'
     | '/painel'
     | '/api/public/v1/cautelas'
+    | '/api/public/v1/devolucoes'
     | '/api/public/v1/estoque'
     | '/api/public/v1/policiais'
   fileRoutesByTo: FileRoutesByTo
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/cautelas'
     | '/painel'
     | '/api/public/v1/cautelas'
+    | '/api/public/v1/devolucoes'
     | '/api/public/v1/estoque'
     | '/api/public/v1/policiais'
   id:
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/_authenticated/cautelas'
     | '/_authenticated/painel'
     | '/api/public/v1/cautelas'
+    | '/api/public/v1/devolucoes'
     | '/api/public/v1/estoque'
     | '/api/public/v1/policiais'
   fileRoutesById: FileRoutesById
@@ -136,6 +148,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ApiPublicV1CautelasRoute: typeof ApiPublicV1CautelasRoute
+  ApiPublicV1DevolucoesRoute: typeof ApiPublicV1DevolucoesRoute
   ApiPublicV1EstoqueRoute: typeof ApiPublicV1EstoqueRoute
   ApiPublicV1PoliciaisRoute: typeof ApiPublicV1PoliciaisRoute
 }
@@ -191,6 +204,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1CautelasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/v1/devolucoes': {
+      id: '/api/public/v1/devolucoes'
+      path: '/api/public/v1/devolucoes'
+      fullPath: '/api/public/v1/devolucoes'
+      preLoaderRoute: typeof ApiPublicV1DevolucoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/estoque': {
       id: '/api/public/v1/estoque'
       path: '/api/public/v1/estoque'
@@ -228,6 +248,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ApiPublicV1CautelasRoute: ApiPublicV1CautelasRoute,
+  ApiPublicV1DevolucoesRoute: ApiPublicV1DevolucoesRoute,
   ApiPublicV1EstoqueRoute: ApiPublicV1EstoqueRoute,
   ApiPublicV1PoliciaisRoute: ApiPublicV1PoliciaisRoute,
 }
