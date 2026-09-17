@@ -1,0 +1,82 @@
+import type { ReactNode } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { Home, ListChecks, LogOut, Wand2 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+
+const itens = [
+  { to: "/painel", label: "Início", icon: Home },
+  { to: "/cautela-guiada", label: "Cadastro guiado", icon: Wand2 },
+  { to: "/cautelas", label: "Cautelas", icon: ListChecks },
+] as const;
+
+export function AppShell({
+  titulo,
+  subtitulo,
+  children,
+}: {
+  titulo: string;
+  subtitulo?: string;
+  children: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  async function sair() {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await supabase.auth.signOut();
+    navigate({ to: "/auth", replace: true });
+  }
+
+  return (
+    <div className="flex min-h-screen bg-background">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
+        <div className="border-b border-sidebar-border px-5 py-4">
+          <p className="font-display text-lg uppercase tracking-wide text-sidebar-foreground">
+            Material Bélico
+          </p>
+          <p className="text-xs text-muted-foreground">SisMatBel</p>
+        </div>
+        <nav className="flex-1 py-3">
+          {itens.map(({ to, label, icon: Icon }) => (
+            <Link
+              key={to}
+              to={to}
+              className="flex items-center gap-3 px-5 py-3 text-sm text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent"
+              activeProps={{ className: "bg-sidebar-accent text-primary" }}
+            >
+              <Icon className="size-4" />
+              {label}
+            </Link>
+          ))}
+        </nav>
+        <div className="p-4">
+          <Button variant="ghost" className="w-full justify-start gap-2" onClick={sair}>
+            <LogOut className="size-4" /> Sair
+          </Button>
+        </div>
+      </aside>
+
+      <main className="flex-1">
+        <header className="flex flex-wrap items-center gap-3 border-b border-border px-6 py-4">
+          <h1 className="font-display text-2xl uppercase md:text-3xl">{titulo}</h1>
+          {subtitulo && (
+            <span className="font-display text-lg uppercase text-muted-foreground">
+              {subtitulo}
+            </span>
+          )}
+          <div className="ml-auto flex gap-2 md:hidden">
+            {itens.map(({ to, label }) => (
+              <Link key={to} to={to} className="text-xs text-muted-foreground underline">
+                {label}
+              </Link>
+            ))}
+          </div>
+        </header>
+        <div className="p-6">{children}</div>
+      </main>
+    </div>
+  );
+}
