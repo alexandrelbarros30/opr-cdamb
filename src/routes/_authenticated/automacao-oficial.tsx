@@ -256,6 +256,74 @@ function AutomacaoOficial() {
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="surface-panel space-y-5 p-6 xl:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <FileSpreadsheet className="size-5 text-success" />
+              <div>
+                <h2 className="font-display text-2xl uppercase">Lista em Excel</h2>
+                <p className="text-sm text-muted-foreground">
+                  Colunas: RG, Nº autorização, Nº arma, Qnt carregador, Lote, Quantidade, Nº do colete.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <label className="inline-flex">
+                <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={importarPlanilha} disabled={executando} />
+                <span className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-4 py-2 text-sm">
+                  <FileSpreadsheet className="size-4" /> Carregar planilha
+                </span>
+              </label>
+              <Button onClick={processarFila} disabled={executando || conectada !== true || fila.length === 0} className="gap-2">
+                {executando ? <LoaderCircle className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
+                Cadastrar {fila.length > 0 ? `${fila.length} militar(es)` : "lista"}
+              </Button>
+            </div>
+          </div>
+
+          {fila.length > 0 && (
+            <div className="overflow-x-auto rounded-md border border-border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-left font-display uppercase">
+                  <tr>
+                    <th className="px-3 py-2">RG</th>
+                    <th className="px-3 py-2">Autorização</th>
+                    <th className="px-3 py-2">Arma</th>
+                    <th className="px-3 py-2">Carreg.</th>
+                    <th className="px-3 py-2">Lote</th>
+                    <th className="px-3 py-2">Qtd</th>
+                    <th className="px-3 py-2">Colete</th>
+                    <th className="px-3 py-2">Situação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fila.map((linha, i) => (
+                    <tr key={`${linha.rg}-${i}`} className="border-t border-border">
+                      <td className="px-3 py-2">{linha.rg}</td>
+                      <td className="px-3 py-2">{linha.autorizacao}</td>
+                      <td className="px-3 py-2">{linha.arma}</td>
+                      <td className="px-3 py-2">{linha.carregadores}</td>
+                      <td className="px-3 py-2">{linha.lote}</td>
+                      <td className="px-3 py-2">{linha.quantidade}</td>
+                      <td className="px-3 py-2">{linha.colete}</td>
+                      <td className="px-3 py-2">
+                        <span className={
+                          linha.situacao === "concluido" ? "text-success"
+                            : linha.situacao === "erro" ? "text-destructive"
+                            : linha.situacao === "executando" ? "text-warning"
+                            : "text-muted-foreground"
+                        }>
+                          {linha.detalhe || linha.situacao}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
         <section className="surface-panel space-y-6 p-6">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
             <div>
