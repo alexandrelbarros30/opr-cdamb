@@ -52,7 +52,13 @@ async function startOperation(payload) {
   }
   if (!tab.id) throw new Error("A aba do SisMatBel não foi encontrada.");
   await saveStatus(operationId, { state: "executando", message: "Cadastro em andamento...", tabId: tab.id });
-  await chrome.tabs.sendMessage(tab.id, { type: "SISMATBEL_RUN", operationId, payload });
+  chrome.tabs.sendMessage(tab.id, { type: "SISMATBEL_RUN", operationId, payload }).catch(async (error) => {
+    await saveStatus(operationId, {
+      state: "erro",
+      message: "A automação não conseguiu iniciar na aba do SisMatBel.",
+      error: error.message,
+    });
+  });
   return operationId;
 }
 

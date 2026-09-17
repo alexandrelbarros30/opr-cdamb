@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, CircleAlert, Download, LoaderCircle, PlugZap, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -226,11 +226,11 @@ function AutomacaoOficial() {
   );
 }
 
-function Campo({ label, children }: { label: string; children: React.ReactNode }) {
+function Campo({ label, children }: { label: string; children: ReactNode }) {
   return <div className="space-y-2"><Label>{label}</Label>{children}</div>;
 }
 
-function Bloco({ titulo, marcado, alternar, children }: { titulo: string; marcado: boolean; alternar: (value: boolean) => void; children: React.ReactNode }) {
+function Bloco({ titulo, marcado, alternar, children }: { titulo: string; marcado: boolean; alternar: (value: boolean) => void; children: ReactNode }) {
   return (
     <div className="border-t border-border pt-5">
       <label className="mb-4 flex items-center gap-3"><Checkbox checked={marcado} onCheckedChange={(value) => alternar(Boolean(value))} /><span className="font-display text-xl uppercase">{titulo}</span></label>

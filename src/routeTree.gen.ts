@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthenticatedAutomacaoOficialRouteImport } from './routes/_authenticated/automacao-oficial'
 import { Route as AuthenticatedCautelaGuiadaRouteImport } from './routes/_authenticated/cautela-guiada'
 import { Route as AuthenticatedCautelasRouteImport } from './routes/_authenticated/cautelas'
 import { Route as AuthenticatedIntegracaoRouteImport } from './routes/_authenticated/integracao'
@@ -35,6 +36,12 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAutomacaoOficialRoute =
+  AuthenticatedAutomacaoOficialRouteImport.update({
+    id: '/automacao-oficial',
+    path: '/automacao-oficial',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedCautelaGuiadaRoute =
   AuthenticatedCautelaGuiadaRouteImport.update({
     id: '/cautela-guiada',
@@ -80,6 +87,7 @@ const ApiPublicV1PoliciaisRoute = ApiPublicV1PoliciaisRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
@@ -92,6 +100,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
@@ -106,6 +115,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/_authenticated/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
   '/_authenticated/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/_authenticated/cautelas': typeof AuthenticatedCautelasRoute
   '/_authenticated/integracao': typeof AuthenticatedIntegracaoRoute
@@ -120,6 +130,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/automacao-oficial'
     | '/cautela-guiada'
     | '/cautelas'
     | '/integracao'
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/automacao-oficial'
     | '/cautela-guiada'
     | '/cautelas'
     | '/integracao'
@@ -145,6 +157,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/_authenticated/automacao-oficial'
     | '/_authenticated/cautela-guiada'
     | '/_authenticated/cautelas'
     | '/_authenticated/integracao'
@@ -187,6 +200,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/automacao-oficial': {
+      id: '/_authenticated/automacao-oficial'
+      path: '/automacao-oficial'
+      fullPath: '/automacao-oficial'
+      preLoaderRoute: typeof AuthenticatedAutomacaoOficialRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/cautela-guiada': {
       id: '/_authenticated/cautela-guiada'
@@ -248,6 +268,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAutomacaoOficialRoute: typeof AuthenticatedAutomacaoOficialRoute
   AuthenticatedCautelaGuiadaRoute: typeof AuthenticatedCautelaGuiadaRoute
   AuthenticatedCautelasRoute: typeof AuthenticatedCautelasRoute
   AuthenticatedIntegracaoRoute: typeof AuthenticatedIntegracaoRoute
@@ -255,6 +276,7 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAutomacaoOficialRoute: AuthenticatedAutomacaoOficialRoute,
   AuthenticatedCautelaGuiadaRoute: AuthenticatedCautelaGuiadaRoute,
   AuthenticatedCautelasRoute: AuthenticatedCautelasRoute,
   AuthenticatedIntegracaoRoute: AuthenticatedIntegracaoRoute,
