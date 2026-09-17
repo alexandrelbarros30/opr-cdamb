@@ -87,6 +87,16 @@ function CautelaGuiada() {
     enabled: passo > 0,
   });
 
+  // Pré-seleciona o primeiro item disponível de cada categoria assim que o
+  // estoque chega, para que o operador só troque quando precisar.
+  useEffect(() => {
+    const dados = estoque.data;
+    if (!dados) return;
+    setArmaId((atual) => atual || dados.armas[0]?.id || "");
+    setLoteId((atual) => atual || dados.lotes[0]?.id || "");
+    setColeteId((atual) => atual || dados.coletes[0]?.id || "");
+  }, [estoque.data]);
+
   const buscaMutation = useMutation({
     mutationFn: (valor: string) => buscar({ data: { rg: valor } }),
     onSuccess: (res) => {
