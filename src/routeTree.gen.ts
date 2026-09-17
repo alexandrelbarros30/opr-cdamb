@@ -15,6 +15,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedCautelaGuiadaRouteImport } from './routes/_authenticated/cautela-guiada'
 import { Route as AuthenticatedCautelasRouteImport } from './routes/_authenticated/cautelas'
 import { Route as AuthenticatedPainelRouteImport } from './routes/_authenticated/painel'
+import { Route as ApiPublicV1EstoqueRouteImport } from './routes/api/public/v1/estoque'
 import { Route as ApiPublicV1PoliciaisRouteImport } from './routes/api/public/v1/policiais'
 
 const IndexRoute = IndexRouteImport.update({
@@ -47,6 +48,11 @@ const AuthenticatedPainelRoute = AuthenticatedPainelRouteImport.update({
   path: '/painel',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiPublicV1EstoqueRoute = ApiPublicV1EstoqueRouteImport.update({
+  id: '/api/public/v1/estoque',
+  path: '/api/public/v1/estoque',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1PoliciaisRoute = ApiPublicV1PoliciaisRouteImport.update({
   id: '/api/public/v1/policiais',
   path: '/api/public/v1/policiais',
@@ -59,6 +65,7 @@ export interface FileRoutesByFullPath {
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/painel': typeof AuthenticatedPainelRoute
+  '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
   '/api/public/v1/policiais': typeof ApiPublicV1PoliciaisRoute
 }
 export interface FileRoutesByTo {
@@ -67,6 +74,7 @@ export interface FileRoutesByTo {
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/painel': typeof AuthenticatedPainelRoute
+  '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
   '/api/public/v1/policiais': typeof ApiPublicV1PoliciaisRoute
 }
 export interface FileRoutesById {
@@ -77,6 +85,7 @@ export interface FileRoutesById {
   '/_authenticated/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/_authenticated/cautelas': typeof AuthenticatedCautelasRoute
   '/_authenticated/painel': typeof AuthenticatedPainelRoute
+  '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
   '/api/public/v1/policiais': typeof ApiPublicV1PoliciaisRoute
 }
 export interface FileRouteTypes {
@@ -87,6 +96,7 @@ export interface FileRouteTypes {
     | '/cautela-guiada'
     | '/cautelas'
     | '/painel'
+    | '/api/public/v1/estoque'
     | '/api/public/v1/policiais'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -95,6 +105,7 @@ export interface FileRouteTypes {
     | '/cautela-guiada'
     | '/cautelas'
     | '/painel'
+    | '/api/public/v1/estoque'
     | '/api/public/v1/policiais'
   id:
     | '__root__'
@@ -104,6 +115,7 @@ export interface FileRouteTypes {
     | '/_authenticated/cautela-guiada'
     | '/_authenticated/cautelas'
     | '/_authenticated/painel'
+    | '/api/public/v1/estoque'
     | '/api/public/v1/policiais'
   fileRoutesById: FileRoutesById
 }
@@ -111,6 +123,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ApiPublicV1EstoqueRoute: typeof ApiPublicV1EstoqueRoute
   ApiPublicV1PoliciaisRoute: typeof ApiPublicV1PoliciaisRoute
 }
 
@@ -158,6 +171,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPainelRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/v1/estoque': {
+      id: '/api/public/v1/estoque'
+      path: '/api/public/v1/estoque'
+      fullPath: '/api/public/v1/estoque'
+      preLoaderRoute: typeof ApiPublicV1EstoqueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/policiais': {
       id: '/api/public/v1/policiais'
       path: '/api/public/v1/policiais'
@@ -187,6 +207,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ApiPublicV1EstoqueRoute: ApiPublicV1EstoqueRoute,
   ApiPublicV1PoliciaisRoute: ApiPublicV1PoliciaisRoute,
 }
 export const routeTree = rootRouteImport
