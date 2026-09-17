@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, CircleAlert, Download, LoaderCircle, PlugZap, ShieldCheck } from "lucide-react";
+import { CheckCircle2, CircleAlert, Download, FileSpreadsheet, LoaderCircle, PlugZap, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -65,6 +65,42 @@ function enviar(message: unknown): Promise<ExtensionResponse> {
   });
 }
 
+type Payload = {
+  rg: string;
+  arma: { autorizacao: string; numero: string; carregadores: number } | null;
+  municao: { lote: string; quantidade: number } | null;
+  colete: { autorizacao: string; numero: string } | null;
+};
+
+type Linha = {
+  rg: string;
+  autorizacao: string;
+  arma: string;
+  carregadores: number;
+  lote: string;
+  quantidade: number;
+  colete: string;
+  situacao: "aguardando" | "executando" | "concluido" | "erro";
+  detalhe: string;
+};
+
+const semAcento = (valor: unknown) =>
+  String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+
+function achar(linha: Record<string, unknown>, ...termos: string[]) {
+  const chave = Object.keys(linha).find((k) => termos.some((t) => semAcento(k).includes(t)));
+  return chave ? String(linha[chave] ?? "").trim() : "";
+}
+
+function montarPayload(linha: Linha): Payload {
+  return {
+    rg: linha.rg.replace(/\D/g, ""),
+    arma: linha.arma ? { autorizacao: linha.autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
+    municao: linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
+    colete: linha.colete ? { autorizacao: linha.autorizacao, numero: linha.colete } : null,
+  };
+}
+
 function AutomacaoOficial() {
   const [conectada, setConectada] = useState<boolean | null>(null);
   const [executando, setExecutando] = useState(false);
@@ -80,6 +116,7 @@ function AutomacaoOficial() {
   const [quantidade, setQuantidade] = useState("50");
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
+  const [fila, setFila] = useState<Linha[]>([]);
 
   async function testarConexao(mostrarAviso = true) {
     try {
@@ -113,6 +150,31 @@ function AutomacaoOficial() {
     }
   }
 
+  /** Envia um cadastro e acompanha até terminar. */
+  async function rodar(payload: Payload): Promise<OperationStatus> {
+    const inicio = await enviar({ type: "SISMATBEL_START", payload });
+    if (!inicio.operationId) throw new Error("A operação não foi iniciada.");
+    return await new Promise<OperationStatus>((resolve, reject) => {
+      polling.current = window.setInterval(async () => {
+        try {
+          const result = await enviar({ type: "SISMATBEL_STATUS", operationId: inicio.operationId });
+          if (!result.status) return;
+          setStatus(result.status);
+          if (result.status.state === "concluido" || result.status.state === "erro") {
+            if (polling.current !== null) window.clearInterval(polling.current);
+            polling.current = null;
+            if (result.status.state === "concluido") resolve(result.status);
+            else reject(new Error(result.status.error || result.status.message));
+          }
+        } catch (error) {
+          if (polling.current !== null) window.clearInterval(polling.current);
+          polling.current = null;
+          reject(error instanceof Error ? error : new Error("A extensão perdeu a conexão."));
+        }
+      }, 1000);
+    });
+  }
+
   async function executar() {
     if (!rg || !autorizacao || (incluirArma && !arma) || (incluirMunicao && !lote) || (incluirColete && !colete)) {
       toast.error("Preencha os dados selecionados antes de executar.");
@@ -125,44 +187,143 @@ function AutomacaoOficial() {
     setExecutando(true);
     setStatus({ state: "preparando", message: "Conectando ao SisMatBel oficial...", steps: { arma: "aguardando", municao: "aguardando", colete: "aguardando" } });
     try {
-      const response = await enviar({
-        type: "SISMATBEL_START",
-        payload: {
-          rg: rg.replace(/\D/g, ""),
-          arma: incluirArma ? { autorizacao, numero: arma.trim(), carregadores: Number(carregadores) } : null,
-          municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
-          colete: incluirColete ? { autorizacao, numero: colete.trim() } : null,
-        },
+      const final = await rodar({
+        rg: rg.replace(/\D/g, ""),
+        arma: incluirArma ? { autorizacao, numero: arma.trim(), carregadores: Number(carregadores) } : null,
+        municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
+        colete: incluirColete ? { autorizacao, numero: colete.trim() } : null,
       });
-      if (!response.operationId) throw new Error("A operação não foi iniciada.");
-      polling.current = window.setInterval(async () => {
-        try {
-          const result = await enviar({ type: "SISMATBEL_STATUS", operationId: response.operationId });
-          if (!result.status) return;
-          setStatus(result.status);
-          if (result.status.state === "concluido" || result.status.state === "erro") {
-            if (polling.current !== null) window.clearInterval(polling.current);
-            polling.current = null;
-            setExecutando(false);
-            result.status.state === "concluido" ? toast.success(result.status.message) : toast.error(result.status.message);
-          }
-        } catch (error) {
-          if (polling.current !== null) window.clearInterval(polling.current);
-          polling.current = null;
-          setExecutando(false);
-          toast.error(error instanceof Error ? error.message : "A extensão perdeu a conexão.");
-        }
-      }, 1000);
+      toast.success(final.message);
     } catch (error) {
-      setExecutando(false);
-      setConectada(false);
       toast.error(error instanceof Error ? error.message : "Não foi possível iniciar.");
+    } finally {
+      setExecutando(false);
     }
+  }
+
+  async function importarPlanilha(event: ChangeEvent<HTMLInputElement>) {
+    const arquivo = event.target.files?.[0];
+    event.target.value = "";
+    if (!arquivo) return;
+    try {
+      const XLSX = await import("xlsx");
+      const planilha = XLSX.read(await arquivo.arrayBuffer());
+      const primeira = planilha.SheetNames[0];
+      if (!primeira) throw new Error("A planilha está vazia.");
+      const bruto = XLSX.utils.sheet_to_json<Record<string, unknown>>(planilha.Sheets[primeira]!, { defval: "" });
+      const linhas: Linha[] = bruto
+        .map((item) => ({
+          rg: achar(item, "rg").replace(/\D/g, ""),
+          autorizacao: achar(item, "autoriza"),
+          arma: achar(item, "arma"),
+          carregadores: Number(achar(item, "carregad")) || 0,
+          lote: achar(item, "lote"),
+          quantidade: Number(achar(item, "quantidade")) || 0,
+          colete: achar(item, "colete"),
+          situacao: "aguardando" as const,
+          detalhe: "",
+        }))
+        .filter((linha) => linha.rg.length > 0);
+      if (!linhas.length) throw new Error("Nenhuma linha válida encontrada. Confira os títulos das colunas.");
+      setFila(linhas);
+      toast.success(`${linhas.length} militar(es) carregado(s) da planilha.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível ler a planilha.");
+    }
+  }
+
+  function atualizarLinha(indice: number, dados: Partial<Linha>) {
+    setFila((atual) => atual.map((linha, i) => (i === indice ? { ...linha, ...dados } : linha)));
+  }
+
+  async function processarFila() {
+    setExecutando(true);
+    for (let i = 0; i < fila.length; i += 1) {
+      const linha = fila[i]!;
+      if (linha.situacao === "concluido") continue;
+      atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
+      try {
+        const final = await rodar(montarPayload(linha));
+        atualizarLinha(i, { situacao: "concluido", detalhe: final.message });
+      } catch (error) {
+        atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha no cadastro." });
+      }
+    }
+    setExecutando(false);
+    toast.success("Processamento da planilha finalizado.");
   }
 
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="surface-panel space-y-5 p-6 xl:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <FileSpreadsheet className="size-5 text-success" />
+              <div>
+                <h2 className="font-display text-2xl uppercase">Lista em Excel</h2>
+                <p className="text-sm text-muted-foreground">
+                  Colunas: RG, Nº autorização, Nº arma, Qnt carregador, Lote, Quantidade, Nº do colete.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <label className="inline-flex">
+                <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={importarPlanilha} disabled={executando} />
+                <span className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-4 py-2 text-sm">
+                  <FileSpreadsheet className="size-4" /> Carregar planilha
+                </span>
+              </label>
+              <Button onClick={processarFila} disabled={executando || conectada !== true || fila.length === 0} className="gap-2">
+                {executando ? <LoaderCircle className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
+                Cadastrar {fila.length > 0 ? `${fila.length} militar(es)` : "lista"}
+              </Button>
+            </div>
+          </div>
+
+          {fila.length > 0 && (
+            <div className="overflow-x-auto rounded-md border border-border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-left font-display uppercase">
+                  <tr>
+                    <th className="px-3 py-2">RG</th>
+                    <th className="px-3 py-2">Autorização</th>
+                    <th className="px-3 py-2">Arma</th>
+                    <th className="px-3 py-2">Carreg.</th>
+                    <th className="px-3 py-2">Lote</th>
+                    <th className="px-3 py-2">Qtd</th>
+                    <th className="px-3 py-2">Colete</th>
+                    <th className="px-3 py-2">Situação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fila.map((linha, i) => (
+                    <tr key={`${linha.rg}-${i}`} className="border-t border-border">
+                      <td className="px-3 py-2">{linha.rg}</td>
+                      <td className="px-3 py-2">{linha.autorizacao}</td>
+                      <td className="px-3 py-2">{linha.arma}</td>
+                      <td className="px-3 py-2">{linha.carregadores}</td>
+                      <td className="px-3 py-2">{linha.lote}</td>
+                      <td className="px-3 py-2">{linha.quantidade}</td>
+                      <td className="px-3 py-2">{linha.colete}</td>
+                      <td className="px-3 py-2">
+                        <span className={
+                          linha.situacao === "concluido" ? "text-success"
+                            : linha.situacao === "erro" ? "text-destructive"
+                            : linha.situacao === "executando" ? "text-warning"
+                            : "text-muted-foreground"
+                        }>
+                          {linha.detalhe || linha.situacao}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
         <section className="surface-panel space-y-6 p-6">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
             <div>
