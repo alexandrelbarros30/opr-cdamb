@@ -31,6 +31,40 @@ function waitForTab(tabId) {
   });
 }
 
+function enviarParaAba(tabId, message) {
+  return new Promise((resolve, reject) => {
+    chrome.tabs.sendMessage(tabId, message, (response) => {
+      const erro = chrome.runtime.lastError;
+      if (erro) reject(new Error(erro.message));
+      else resolve(response);
+    });
+  });
+}
+
+async function injetarScripts(tabId) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["automation.js"], world: "MAIN" });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["relay.js"] });
+}
+
+// A aba pode ainda estar carregando quando o comando chega: tentamos algumas
+// vezes e, se o content script não estiver presente, injetamos na hora.
+async function entregarComando(tabId, message) {
+  let ultimo;
+  for (let tentativa = 0; tentativa < 12; tentativa += 1) {
+    try {
+      await enviarParaAba(tabId, { type: "SISMATBEL_RELAY_PING" });
+      return await enviarParaAba(tabId, message);
+    } catch (error) {
+      ultimo = error;
+      if (tentativa === 5) {
+        try { await injetarScripts(tabId); } catch (_) { /* segue tentando */ }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+  throw new Error(ultimo?.message || "A aba do SisMatBel não respondeu.");
+}
+
 async function startOperation(payload) {
   const operationId = crypto.randomUUID();
   await saveStatus(operationId, {
@@ -52,13 +86,15 @@ async function startOperation(payload) {
   }
   if (!tab.id) throw new Error("A aba do SisMatBel não foi encontrada.");
   await saveStatus(operationId, { state: "executando", message: "Cadastro em andamento...", tabId: tab.id });
-  chrome.tabs.sendMessage(tab.id, { type: "SISMATBEL_RUN", operationId, payload }).catch(async (error) => {
+  try {
+    await entregarComando(tab.id, { type: "SISMATBEL_RUN", operationId, payload });
+  } catch (error) {
     await saveStatus(operationId, {
       state: "erro",
       message: "A automação não conseguiu iniciar na aba do SisMatBel.",
       error: error.message,
     });
-  });
+  }
   return operationId;
 }
 
