@@ -116,6 +116,7 @@ function AutomacaoOficial() {
   const [quantidade, setQuantidade] = useState("50");
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
+  const [fila, setFila] = useState<Linha[]>([]);
 
   async function testarConexao(mostrarAviso = true) {
     try {
