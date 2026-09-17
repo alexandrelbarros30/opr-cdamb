@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "SisMatBel — Cadastro Oficial",
+  "version": "1.0.0",
+  "description": "Executa cautelas de arma, munição e colete no SisMatBel oficial a partir da plataforma.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtTF3ZKVv7mEO94+E05Yk2NW83fI3GnabaZzu67GfO4q9FPAoa8CiQU1ThqzQDExlY8BFoTdJbeVEqbWcGNvJVv+aCh7jXCS8wfXGUKG9PKU8T1FQ/8CAye/sm3Bt7b4VqqkV2gWCjypK2LnA3nKcvjYwBkbZkR/if/I7Tai+7nk/IDNqaUkdcbJMthAwOHQU0dzaKVbXTJ0LTcUImQcQKB2gi6Aj6s6VUpkgSTRSwAjOiGi4ACg+5GWk327okGkBvLoxd8DDi+oIaJEZuYVex7MjfGSpaqv78yd+m4uWK9EsRCfs0czwZlNxhIMbgp0UX2/RZxp4BoN8NdA+e2fWywIDAQAB",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": ["http://sismatbel.pmerj.rj.gov.br/*", "https://sismatbel.pmerj.rj.gov.br/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://sismatbel.pmerj.rj.gov.br/*", "https://sismatbel.pmerj.rj.gov.br/*"],
+      "js": ["relay.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://sismatbel.pmerj.rj.gov.br/*", "https://sismatbel.pmerj.rj.gov.br/*"],
+      "js": ["automation.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ],
+  "externally_connectable": {
+    "matches": ["https://*.lovable.app/*", "http://localhost/*"]
+  },
+  "action": { "default_title": "SisMatBel — Cadastro Oficial", "default_popup": "popup.html" },
+  "icons": { "16": "icon-16.png", "48": "icon-48.png", "128": "icon-128.png" }
+}
