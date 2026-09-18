@@ -143,6 +143,22 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       sendResponse({ ok: true, operationId });
       return;
     }
+    if (message?.type === "SEI_NUMERO") {
+      const respostas = await perguntarAoSei({ type: "SEI_NUMERO" });
+      const melhor = respostas.find((r) => r.numero) || {};
+      sendResponse({
+        ok: Boolean(melhor.numero),
+        numero: melhor.numero || "",
+        despachos: respostas.flatMap((r) => r.despachos || []),
+        error: melhor.numero ? undefined : "Não encontrei o número do Despacho na tela do SEI aberta.",
+      });
+      return;
+    }
+    if (message?.type === "SEI_DIAGNOSTICO") {
+      const respostas = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" });
+      sendResponse({ ok: true, frames: respostas.map((r) => r.dados) });
+      return;
+    }
     sendResponse({ ok: false, error: "Comando desconhecido." });
   })().catch((error) => sendResponse({ ok: false, error: error.message }));
   return true;
