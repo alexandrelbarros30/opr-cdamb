@@ -98,6 +98,34 @@ async function startOperation(payload) {
   return operationId;
 }
 
+const SEI = "sei.rj.gov.br";
+
+async function abaSei() {
+  const tabs = await chrome.tabs.query({});
+  const tab = tabs.find((item) => {
+    try { return new URL(item.url || "").hostname === SEI; } catch { return false; }
+  });
+  if (!tab?.id) throw new Error("Abra o SEI no Chrome, dentro do processo, e tente de novo.");
+  return tab;
+}
+
+// O SEI trabalha com frames: perguntamos a todos e ficamos com a melhor resposta.
+async function perguntarAoSei(message) {
+  const tab = await abaSei();
+  try { await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["sei.js"] }); } catch (_) { /* já injetado */ }
+  const frames = await chrome.webNavigation?.getAllFrames?.({ tabId: tab.id }).catch(() => null);
+  const ids = frames ? frames.map((f) => f.frameId) : [0];
+  const respostas = [];
+  for (const frameId of ids) {
+    const resposta = await new Promise((resolve) => {
+      chrome.tabs.sendMessage(tab.id, message, { frameId }, (r) => { void chrome.runtime.lastError; resolve(r); });
+    });
+    if (resposta) respostas.push(resposta);
+  }
+  if (!respostas.length) throw new Error("A aba do SEI não respondeu. Recarregue a página do processo.");
+  return respostas;
+}
+
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
   (async () => {
     if (message?.type === "SISMATBEL_PING") {
