@@ -25,7 +25,16 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
 
-type ExtensionResponse = { ok: boolean; version?: string; operationId?: string; error?: string; status?: OperationStatus | null };
+type ExtensionResponse = {
+  ok: boolean;
+  version?: string;
+  operationId?: string;
+  error?: string;
+  status?: OperationStatus | null;
+  numero?: string;
+  despachos?: { texto: string; numero: string }[];
+  frames?: unknown[];
+};
 type OperationStatus = {
   state: "preparando" | "executando" | "concluido" | "erro";
   message: string;
@@ -149,6 +158,35 @@ function AutomacaoOficial() {
       URL.revokeObjectURL(url);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível baixar a extensão.");
+    }
+  }
+
+  /** Lê o número do Despacho no processo aberto no SEI. */
+  async function lerNumeroSei() {
+    setBuscandoSei(true);
+    try {
+      const resposta = await enviar({ type: "SEI_NUMERO" });
+      setDespachosSei(resposta.despachos?.filter((item) => item.numero) ?? []);
+      if (resposta.numero) {
+        setAutorizacao(resposta.numero);
+        toast.success(`Número ${resposta.numero} trazido do SEI.`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível ler o SEI.");
+    } finally {
+      setBuscandoSei(false);
+    }
+  }
+
+  /** Mostra o que a extensão está enxergando na tela do SEI (para ajustes). */
+  async function inspecionarSei() {
+    try {
+      const resposta = await enviar({ type: "SEI_DIAGNOSTICO" });
+      console.table(resposta.frames ?? []);
+      console.log("SEI — telas encontradas", resposta.frames);
+      toast.success("Diagnóstico enviado ao console do navegador (F12).");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível inspecionar o SEI.");
     }
   }
 
