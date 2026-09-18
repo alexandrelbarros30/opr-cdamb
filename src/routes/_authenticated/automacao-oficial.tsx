@@ -108,6 +108,8 @@ function AutomacaoOficial() {
   const polling = useRef<number | null>(null);
   const [rg, setRg] = useState("");
   const [autorizacao, setAutorizacao] = useState("");
+  const [buscandoSei, setBuscandoSei] = useState(false);
+  const [despachosSei, setDespachosSei] = useState<{ texto: string; numero: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
   const [carregadores, setCarregadores] = useState("4");
@@ -340,6 +342,36 @@ function AutomacaoOficial() {
             <Campo label="RG do policial"><Input inputMode="numeric" value={rg} onChange={(e) => setRg(e.target.value)} placeholder="113049" /></Campo>
             <Campo label="Nº de autorização"><Input value={autorizacao} onChange={(e) => setAutorizacao(e.target.value)} placeholder="141816827" /></Campo>
           </div>
+
+          <div className="rounded-md border border-border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display uppercase">Número do SEI</h3>
+                <p className="text-sm text-muted-foreground">
+                  Abra o processo no SEI com o Despacho já gerado e traga o número para o campo de autorização.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" onClick={lerNumeroSei} disabled={buscandoSei}>
+                  {buscandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                  Trazer número do SEI
+                </Button>
+                <Button type="button" variant="ghost" onClick={inspecionarSei}>Inspecionar tela do SEI</Button>
+              </div>
+            </div>
+            {despachosSei.length > 0 && (
+              <ul className="mt-3 space-y-1 text-sm">
+                {despachosSei.map((item, i) => (
+                  <li key={`${item.numero}-${i}`}>
+                    <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setAutorizacao(item.numero)}>
+                      {item.texto || item.numero}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
 
           <Bloco titulo="Arma" marcado={incluirArma} alternar={setIncluirArma}>
             <div className="grid gap-4 md:grid-cols-2">
