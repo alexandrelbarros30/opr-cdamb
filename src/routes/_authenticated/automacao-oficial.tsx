@@ -140,6 +140,8 @@ type Payload = {
   municao: { lote: string; quantidade: number } | null;
   colete: { autorizacao: string; numero: string } | null;
   somenteConsulta?: boolean;
+  detalhes?: boolean;
+
 };
 
 type Linha = {
