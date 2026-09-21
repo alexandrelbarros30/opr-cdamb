@@ -86,6 +86,7 @@ type Payload = {
   arma: { autorizacao: string; numero: string; carregadores: number } | null;
   municao: { lote: string; quantidade: number } | null;
   colete: { autorizacao: string; numero: string } | null;
+  somenteConsulta?: boolean;
 };
 
 type Linha = {
@@ -101,6 +102,8 @@ type Linha = {
   detalhe: string;
 };
 
+type Itens = { arma: boolean; municao: boolean; colete: boolean };
+
 const semAcento = (valor: unknown) =>
   String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 
@@ -109,14 +112,15 @@ function achar(linha: Record<string, unknown>, ...termos: string[]) {
   return chave ? String(linha[chave] ?? "").trim() : "";
 }
 
-function montarPayload(linha: Linha): Payload {
+function montarPayload(linha: Linha, itens: Itens): Payload {
   return {
     rg: linha.rg.replace(/\D/g, ""),
-    arma: linha.arma ? { autorizacao: linha.autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
-    municao: linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
-    colete: linha.colete ? { autorizacao: linha.autorizacao, numero: linha.colete } : null,
+    arma: itens.arma && linha.arma ? { autorizacao: linha.autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
+    municao: itens.municao && linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
+    colete: itens.colete && linha.colete ? { autorizacao: linha.autorizacao, numero: linha.colete } : null,
   };
 }
+
 
 function AutomacaoOficial() {
   const [conectada, setConectada] = useState<boolean | null>(null);
