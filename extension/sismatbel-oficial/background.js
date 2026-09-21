@@ -154,6 +154,17 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       });
       return;
     }
+    if (message?.type === "SEI_RG") {
+      const respostas = await perguntarAoSei({ type: "SEI_NUMERO" });
+      const rg = respostas.map((r) => r.rg).find(Boolean) || "";
+      sendResponse({ ok: Boolean(rg), rg, error: rg ? undefined : "Não encontrei o RG no requerimento do processo aberto." });
+      return;
+    }
+    if (message?.type === "SEI_GERAR_DESPACHO") {
+      const resultado = await gerarDespachoSei(message.modelo || "131735462");
+      sendResponse({ ok: true, ...resultado });
+      return;
+    }
     if (message?.type === "SEI_DIAGNOSTICO") {
       const respostas = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" });
       sendResponse({ ok: true, frames: respostas.map((r) => r.dados) });
