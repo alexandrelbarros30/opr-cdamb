@@ -305,6 +305,43 @@ function AutomacaoOficial() {
     }
   }
 
+  /** 3º fluxo: grava a anotação "Autorização X - RG Y" em cada processo do bloco interno. */
+  async function anotarBlocoSei() {
+    if (!selecionadosSei.length) {
+      toast.error("Selecione ao menos um processo da lista.");
+      return;
+    }
+    setAnotandoBloco(true);
+    setResultadosSei([]);
+    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
+    for (const numeroProcesso of selecionadosSei) {
+      try {
+        const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso });
+        resultados.push({
+          processo: numeroProcesso,
+          numero: resposta.numero || "",
+          rg: resposta.rg || "",
+          erro: "",
+          anotacao: resposta.texto || "",
+        });
+      } catch (error) {
+        resultados.push({
+          processo: numeroProcesso,
+          numero: "",
+          rg: "",
+          erro: error instanceof Error ? error.message : "Falha ao gravar a anotação.",
+        });
+      }
+      setResultadosSei([...resultados]);
+    }
+    setAnotandoBloco(false);
+    const ok = resultados.filter((r) => r.anotacao).length;
+    if (ok) toast.success(`${ok} anotação(ões) gravada(s) no bloco interno.`);
+    else toast.error("Nenhuma anotação foi gravada. Veja o motivo em cada linha.");
+  }
+
+
+
   /** Mostra o que a extensão está enxergando na tela do SEI (para ajustes). */
   async function inspecionarSei() {
     try {
