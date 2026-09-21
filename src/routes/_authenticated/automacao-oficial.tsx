@@ -118,6 +118,8 @@ function AutomacaoOficial() {
   const [rg, setRg] = useState("");
   const [autorizacao, setAutorizacao] = useState("");
   const [buscandoSei, setBuscandoSei] = useState(false);
+  const [gerandoSei, setGerandoSei] = useState(false);
+  const [modelo, setModelo] = useState("131735462");
   const [despachosSei, setDespachosSei] = useState<{ texto: string; numero: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
