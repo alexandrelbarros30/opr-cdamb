@@ -31,6 +31,12 @@ function waitForTab(tabId) {
   });
 }
 
+async function reloadAndWait(tabId) {
+  const ready = waitForTab(tabId);
+  await chrome.tabs.reload(tabId);
+  await ready;
+}
+
 function enviarParaAba(tabId, message) {
   return new Promise((resolve, reject) => {
     chrome.tabs.sendMessage(tabId, message, (response) => {
@@ -77,8 +83,14 @@ async function startOperation(payload) {
   let tab = await findOfficialTab();
   if (tab?.id) {
     const loading = tab.url !== target;
-    tab = await chrome.tabs.update(tab.id, { url: target, active: true });
-    if (loading) await waitForTab(tab.id);
+    if (loading) {
+      tab = await chrome.tabs.update(tab.id, { url: target, active: true });
+      await waitForTab(tab.id);
+    } else {
+      await chrome.tabs.update(tab.id, { active: true });
+      await reloadAndWait(tab.id);
+      tab = await chrome.tabs.get(tab.id);
+    }
   } else {
     tab = await chrome.tabs.create({ url: target, active: true });
     if (!tab.id) throw new Error("Não foi possível abrir o SisMatBel.");
