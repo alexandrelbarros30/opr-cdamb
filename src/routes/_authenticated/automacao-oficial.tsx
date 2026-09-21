@@ -33,6 +33,7 @@ type ExtensionResponse = {
   status?: OperationStatus | null;
   numero?: string;
   rg?: string;
+  texto?: string;
   despachos?: { texto: string; numero: string }[];
   processos?: { numero: string; sequencia: string }[];
   aberto?: string;
