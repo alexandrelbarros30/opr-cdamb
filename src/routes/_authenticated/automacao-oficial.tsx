@@ -759,6 +759,91 @@ function AutomacaoOficial() {
           )}
         </section>
 
+        <section className="surface-panel space-y-5 p-6 xl:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
+              <p className="text-sm text-muted-foreground">
+                Abre a ficha de cada RG no SisMatBel e traz arma, munição e colete com numeração, lote, calibre,
+                quantidade, autorização, data e número da cautela.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={consultarMateriais} disabled={consultandoMateriais || conectada !== true} className="gap-2">
+                {consultandoMateriais ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                Consultar materiais
+              </Button>
+              <Button variant="outline" onClick={baixarConsulta} disabled={itensConsulta.length === 0} className="gap-2">
+                <Download className="size-4" /> Baixar planilha
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Campo label="RGs para consultar (um por linha) — vazio usa os selecionados da planilha">
+              <textarea
+                value={rgsConsulta}
+                onChange={(e) => setRgsConsulta(e.target.value)}
+                rows={4}
+                placeholder={"113049\n112985"}
+                className="w-full rounded-md border border-border bg-background p-3 text-sm"
+              />
+            </Campo>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Campo label="Filtrar por RG"><Input value={filtroRg} onChange={(e) => setFiltroRg(e.target.value)} placeholder="113" /></Campo>
+              <Campo label="Filtrar por GH"><Input value={filtroGh} onChange={(e) => setFiltroGh(e.target.value)} placeholder="AL CFP" /></Campo>
+              <Campo label="Data da cautela de"><Input type="date" value={filtroDe} onChange={(e) => setFiltroDe(e.target.value)} /></Campo>
+              <Campo label="Data da cautela até"><Input type="date" value={filtroAte} onChange={(e) => setFiltroAte(e.target.value)} /></Campo>
+            </div>
+          </div>
+
+          {progressoConsulta && <p className="text-sm text-muted-foreground">{progressoConsulta}</p>}
+
+          {itensConsulta.length > 0 && (
+            <div className="overflow-x-auto rounded-md border border-border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-left font-display uppercase">
+                  <tr>
+                    <th className="px-3 py-2">RG</th>
+                    <th className="px-3 py-2">Nome</th>
+                    <th className="px-3 py-2">GH</th>
+                    <th className="px-3 py-2">Material</th>
+                    <th className="px-3 py-2">Numeração / Lote</th>
+                    <th className="px-3 py-2">Calibre</th>
+                    <th className="px-3 py-2">Qtd</th>
+                    <th className="px-3 py-2">Autorização</th>
+                    <th className="px-3 py-2">Cautela</th>
+                    <th className="px-3 py-2">Data</th>
+                    <th className="px-3 py-2">Validade</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {itensConsulta.map((item, i) => (
+                    <tr key={`${item.rg}-${item.material}-${i}`} className="border-t border-border">
+                      <td className="px-3 py-2">{item.rg}</td>
+                      <td className="px-3 py-2">{item.nome}</td>
+                      <td className="px-3 py-2">{item.gh}</td>
+                      <td className="px-3 py-2 uppercase">{item.material}</td>
+                      <td className="px-3 py-2">{item.numero}</td>
+                      <td className="px-3 py-2">{item.calibre}</td>
+                      <td className="px-3 py-2">{item.quantidade}</td>
+                      <td className="px-3 py-2">{item.autorizacao}</td>
+                      <td className="px-3 py-2">{item.cautela}</td>
+                      <td className="px-3 py-2">{item.data}</td>
+                      <td className="px-3 py-2">{item.validade}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {fichas.length > 0 && itensConsulta.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nenhum material encontrado com os filtros informados.</p>
+          )}
+        </section>
+
+
         <section className="surface-panel space-y-6 p-6">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
             <div>
