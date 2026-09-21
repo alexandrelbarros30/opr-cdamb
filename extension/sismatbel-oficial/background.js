@@ -197,7 +197,24 @@ async function gerarDespachoSei(modelo, processo) {
     try { tabProcessoId = await abrirProcessoSei(processo); } catch (error) { anotar(error.message); falhar(error.message); }
     anotar("Processo aberto");
   }
-  const antes = await despachosAtuais(tabProcessoId);
+  // Motor completo (igual ao script do DevTools): roda tudo no frame principal da aba.
+  const tab = tabProcessoId ? await chrome.tabs.get(tabProcessoId).catch(() => null) : await abaSei();
+  if (!tab?.id) falhar("Abra o SEI no Chrome, dentro do processo, e tente de novo.");
+  try { await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["sei.js"] }); } catch (_) { /* já injetado */ }
+  const resposta = await new Promise((resolve) => {
+    chrome.tabs.sendMessage(tab.id, { type: "SEI_GERAR", modelo, fechar: true }, { frameId: 0 }, (r) => {
+      void chrome.runtime.lastError;
+      resolve(r);
+    });
+  });
+  if (!resposta) falhar("A aba do SEI não respondeu. Recarregue a página do processo e tente de novo.");
+  for (const linha of resposta.log || []) anotar(linha);
+  if (!resposta.ok) falhar(resposta.erro || "Não consegui gerar o Despacho.");
+  return { numero: resposta.numero, rg: resposta.rg || "", log };
+}
+
+// eslint-disable-next-line no-unused-vars
+async function gerarDespachoPorPassos(modelo, tabProcessoId, anotar, falhar, log, antes) {
   let salvo = false;
   const fim = Date.now() + 90000;
   while (Date.now() < fim && !salvo) {
@@ -206,14 +223,11 @@ async function gerarDespachoSei(modelo, processo) {
       if (!r?.etapa || r.etapa === "aguardando") continue;
       anotar(`${r.etapa} — ${(r.tela?.titulo || r.url || "").slice(0, 60)}`);
     }
-    if (!respostas.some((r) => r?.etapa && r.etapa !== "aguardando")) {
-      const tela = respostas.map((r) => r.tela).filter(Boolean).at(-1);
-      anotar(`sem ação — botões vistos: ${(tela?.botoes || []).join(" | ").slice(0, 160) || "nenhum"}`);
-    }
     salvo = respostas.some((r) => r.etapa === "salvo");
     if (!salvo) await espera(1200);
   }
   if (!salvo) falhar("Não consegui concluir a geração do Despacho. Deixe o processo aberto no SEI e tente de novo.");
+
   const limite = Date.now() + 45000;
   while (Date.now() < limite) {
     await espera(1500);

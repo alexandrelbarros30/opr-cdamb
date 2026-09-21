@@ -243,8 +243,287 @@ if (!window.__SEI_RELAY_READY__) {
     };
   }
 
+  // ---------- Motor completo (mesma lógica do script do DevTools v3) ----------
+  // Roda apenas no frame principal, que enxerga todos os frames do SEI (mesma origem).
+
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  let ultimoAlerta = "";
+
+  function docsTodos() {
+    const lista = [];
+    const varrer = (win) => {
+      try { if (win.document) lista.push(win.document); } catch { return; }
+      for (let i = 0; i < win.frames.length; i += 1) varrer(win.frames[i]);
+    };
+    varrer(window.top);
+    return lista;
+  }
+
+  const textoDoc = (doc) => limpo(doc.body?.innerText || "").toLowerCase();
+  const docTipo = () => docsTodos().find((d) => /escolha o tipo do documento/.test(textoDoc(d))) || null;
+  const docForm = () =>
+    docsTodos().find((d) => /texto inicial/.test(textoDoc(d)) && /nivel de acesso/.test(textoDoc(d))) || null;
+  const buscaDoTopo = (el) =>
+    /pesquisa|pesquisar|txtpesquisa/i.test(`${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`);
+
+  function acharEm(sel, filtro) {
+    for (const doc of docsTodos()) {
+      for (const el of doc.querySelectorAll(sel)) if (filtro(el, doc)) return el;
+    }
+    return null;
+  }
+
+  function porId(id) {
+    for (const doc of docsTodos()) {
+      const el = doc.getElementById(id);
+      if (el) return el;
+    }
+    return null;
+  }
+
+  function botaoIncluirTodos() {
+    return acharEm("a,img,button,input[type=image]", (el) => {
+      const rotulo = limpo(
+        [el.title, el.alt, el.getAttribute("aria-label"), el.innerText].filter(Boolean).join(" "),
+      ).toLowerCase();
+      return (
+        rotulo.includes("incluir documento") ||
+        /documento_escolher_tipo/.test(String(el.getAttribute("href") || "")) ||
+        /documento_escolher_tipo/.test(String(el.getAttribute("onclick") || ""))
+      );
+    });
+  }
+
+  function despachosTodos() {
+    const itens = [];
+    for (const doc of docsTodos()) {
+      for (const a of doc.querySelectorAll("a,span,td")) {
+        const t = limpo(a.innerText);
+        if (!/despacho/i.test(t)) continue;
+        const n = (/(\d{7,10})/.exec(t) || [])[1];
+        if (n && !itens.includes(n)) itens.push(n);
+      }
+    }
+    return itens;
+  }
+
+  function rgTodos() {
+    for (const doc of docsTodos()) {
+      for (const a of doc.querySelectorAll("a,span,td")) {
+        const t = limpo(a.innerText);
+        if (!/requerimento/i.test(t)) continue;
+        const m = /(\d{3}\.?\d{3})/.exec(t.replace(/\(\d{7,10}\)/g, ""));
+        if (m) return m[1].replace(/\D/g, "");
+      }
+    }
+    return "";
+  }
+
+  function radioPorRotuloTodos(alvo) {
+    const desejado = limpo(alvo).toLowerCase();
+    return acharEm("input[type=radio]", (el, doc) => {
+      const lab = el.id ? doc.querySelector(`label[for="${el.id}"]`) : null;
+      const rot = limpo(lab?.innerText || el.parentElement?.innerText || "").toLowerCase();
+      return rot.startsWith(desejado);
+    });
+  }
+
+  // Somente o tipo "Despacho" puro — nunca "Despacho de Análise de Situação de Ocupação"
+  function opcaoDespachoExata(doc) {
+    const candidatos = [...doc.querySelectorAll("a,option,li,td,span,div")].filter((el) => {
+      const t = limpo(el.innerText || el.textContent).toLowerCase();
+      return t === "despacho" && (visivel(el) || el.tagName === "OPTION");
+    });
+    if (!candidatos.length) return null;
+    candidatos.sort((a, b) => (a.innerText || "").length - (b.innerText || "").length);
+    return candidatos.find((el) => /^(A|OPTION)$/.test(el.tagName)) || candidatos[0];
+  }
+
+  function clicarOpcao(el) {
+    if (el.tagName === "OPTION") {
+      const sel = el.closest("select");
+      sel.value = el.value;
+      disparar(sel, "change");
+      return;
+    }
+    const alvo = el.tagName === "A" ? el : el.closest("a") || el;
+    alvo.click();
+  }
+
+  async function escolherTipoDespacho(anotar) {
+    const doc = docTipo();
+    if (!doc) throw new Error("A lista de tipos de documento não está aberta.");
+    const filtro = [...doc.querySelectorAll("input[type=text]")].find((el) => visivel(el) && !buscaDoTopo(el));
+    if (filtro && limpo(filtro.value).toLowerCase() !== "despacho") {
+      preencher(filtro, "despacho");
+      anotar("filtrei a lista por 'despacho'");
+      await espera(1500);
+    }
+    let opcao = opcaoDespachoExata(doc);
+    for (let i = 0; i < 10 && !opcao; i += 1) {
+      await espera(500);
+      opcao = opcaoDespachoExata(doc);
+    }
+    if (!opcao) throw new Error("Não achei a opção 'Despacho' (exata) na lista de tipos.");
+    anotar("tipo escolhido: Despacho");
+    clicarOpcao(opcao);
+  }
+
+  function selectHipotese() {
+    return (
+      porId("selHipoteseLegal") ||
+      acharEm("select", (el) => /hipotese/i.test(`${el.id || ""} ${el.name || ""}`)) ||
+      acharEm("select", (el) => [...el.options].some((o) => /controle interno/i.test(o.text)))
+    );
+  }
+
+  async function definirHipoteseLegal(anotar) {
+    let hip = selectHipotese();
+    for (let i = 0; i < 30 && (!hip || hip.options.length < 2); i += 1) {
+      await espera(400);
+      hip = selectHipotese();
+    }
+    if (!hip) throw new Error("Não achei o campo 'Hipótese Legal'.");
+    const op =
+      [...hip.options].find((o) => /controle interno/i.test(o.text)) ||
+      [...hip.options].find((o) => /art\.?\s*26/i.test(o.text));
+    if (!op) throw new Error("A lista de Hipótese Legal não trouxe 'Controle Interno'.");
+    hip.focus();
+    hip.value = op.value;
+    hip.selectedIndex = [...hip.options].indexOf(op);
+    disparar(hip, "input", "change");
+    if (typeof hip.onchange === "function") hip.onchange();
+    hip.blur();
+    await espera(400);
+    if (!/controle interno|art\.?\s*26/i.test(hip.options[hip.selectedIndex]?.text || "")) {
+      throw new Error("Não consegui fixar a Hipótese Legal.");
+    }
+    anotar("hipótese legal: " + limpo(hip.options[hip.selectedIndex].text));
+  }
+
+  async function preencherFormularioSei(modelo, anotar) {
+    const radioModelo = porId("optDocumentoModelo") || radioPorRotuloTodos("documento modelo");
+    if (radioModelo && !radioModelo.checked) clicar(radioModelo);
+    await espera(400);
+
+    const form = docForm();
+    const campo =
+      porId("txtProtocoloDocumentoTextoBase") ||
+      (form &&
+        [...form.querySelectorAll("input[type=text]")].find((el) => visivel(el) && !el.readOnly && !buscaDoTopo(el)));
+    if (!campo) throw new Error("Não achei o campo do documento modelo.");
+    preencher(campo, modelo);
+    anotar("documento modelo " + modelo);
+
+    const restrito = porId("optRestrito") || radioPorRotuloTodos("restrito");
+    if (!restrito) throw new Error("Não achei a opção 'Restrito'.");
+    if (!restrito.checked) clicar(restrito);
+    disparar(restrito, "change");
+    if (typeof restrito.onclick === "function") restrito.onclick();
+    await espera(600);
+
+    await definirHipoteseLegal(anotar);
+
+    const salvar =
+      porId("btnSalvar") ||
+      (form &&
+        [...form.querySelectorAll("button,input[type=submit],input[type=button]")].find(
+          (el) => visivel(el) && /^salvar$/i.test(limpo(el.innerText || el.value)),
+        ));
+    if (!salvar) throw new Error("Não achei o botão Salvar.");
+    vigiarAberturas();
+    salvar.click();
+    anotar("salvei o formulário");
+    await espera(800);
+    if (/hipotese legal/i.test(ultimoAlerta)) {
+      throw new Error("O SEI pediu a Hipótese Legal novamente — tente outra vez nesta tela.");
+    }
+  }
+
+  function vigiarAberturas() {
+    const abertas = (window.top.__seiAbertas = window.top.__seiAbertas || []);
+    for (const d of docsTodos()) {
+      try {
+        const w = d.defaultView;
+        if (!w || w.__seiOpen) continue;
+        const orig = w.open;
+        w.__seiOpen = orig;
+        w.open = function (...args) {
+          const nova = orig.apply(this, args);
+          if (nova) abertas.push(nova);
+          return nova;
+        };
+        if (!w.__seiAlerta) {
+          w.__seiAlerta = w.alert;
+          w.alert = (msg) => { ultimoAlerta = String(msg ?? ""); };
+        }
+      } catch { /* frame de outra origem */ }
+    }
+  }
+
+  async function fecharJanelasSei() {
+    const abertas = window.top.__seiAbertas || [];
+    for (const w of abertas.splice(0)) {
+      try { if (w && !w.closed) w.close(); } catch { /* ignora */ }
+    }
+    for (const doc of docsTodos()) {
+      if (doc === document) continue;
+      if (!/assinado eletronicamente|cke_|editor/i.test(doc.body?.innerHTML?.slice(0, 5000) || "")) continue;
+      const btn = [...doc.querySelectorAll("a,button,img,input")].find((el) =>
+        /fechar/i.test(limpo(el.title || el.alt || el.innerText || el.value || "")),
+      );
+      if (btn) (btn.closest("a,button") || btn).click();
+    }
+    await espera(600);
+  }
+
+  async function gerarDespacho(modelo, fechar) {
+    const log = [];
+    const anotar = (t) => { log.push(t); };
+    vigiarAberturas();
+    ultimoAlerta = "";
+    const antes = new Set(despachosTodos());
+    anotar(`despachos existentes: ${[...antes].join(", ") || "nenhum"}`);
+
+    if (!docTipo() && !docForm()) {
+      const incluir = botaoIncluirTodos();
+      if (!incluir) throw Object.assign(new Error("Não achei o botão 'Incluir Documento'. Abra o processo e tente de novo."), { log });
+      clicar(incluir);
+      anotar("cliquei em Incluir Documento");
+      for (let i = 0; i < 20 && !docTipo() && !docForm(); i += 1) await espera(500);
+    }
+
+    if (docTipo()) {
+      await escolherTipoDespacho(anotar);
+      for (let i = 0; i < 40 && !docForm(); i += 1) await espera(500);
+    }
+    if (!docForm()) throw Object.assign(new Error("A tela 'Gerar Documento' não abriu."), { log });
+
+    await preencherFormularioSei(modelo, anotar);
+
+    for (let i = 0; i < 40; i += 1) {
+      await espera(1500);
+      const novo = despachosTodos().find((n) => !antes.has(n));
+      if (novo) {
+        const dados = { numero: novo, rg: rgTodos(), log };
+        if (fechar !== false) { await espera(1500); await fecharJanelasSei(); }
+        return dados;
+      }
+    }
+    throw Object.assign(new Error("O Despacho foi salvo, mas não consegui ler o novo número na árvore."), { log });
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+
     if (message?.type === "SEI_PING") { sendResponse({ ok: true, url: location.href }); return false; }
+    if (message?.type === "SEI_GERAR") {
+      if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
+      gerarDespacho(message.modelo, message.fechar)
+        .then((dados) => sendResponse({ ok: true, ...dados }))
+        .catch((erro) => sendResponse({ ok: false, erro: erro.message, log: erro.log || [] }));
+      return true;
+    }
+
     if (message?.type === "SEI_DIAGNOSTICO") { sendResponse({ ok: true, dados: diagnostico() }); return false; }
     if (message?.type === "SEI_NUMERO") {
       const despachos = despachosDaArvore().filter((item) => item.numero);
