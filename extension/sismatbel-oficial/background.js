@@ -100,18 +100,23 @@ async function startOperation(payload) {
 
 const SEI = "sei.rj.gov.br";
 
-async function abaSei() {
+async function abasSei() {
   const tabs = await chrome.tabs.query({});
-  const tab = tabs.find((item) => {
+  return tabs.filter((item) => {
     try { return new URL(item.url || "").hostname === SEI; } catch { return false; }
   });
+}
+
+async function abaSei() {
+  const tabs = await abasSei();
+  const tab = tabs.find((item) => item.active) || tabs[0];
   if (!tab?.id) throw new Error("Abra o SEI no Chrome, dentro do processo, e tente de novo.");
   return tab;
 }
 
 // O SEI trabalha com frames: perguntamos a todos e ficamos com a melhor resposta.
-async function perguntarAoSei(message) {
-  const tab = await abaSei();
+async function perguntarNaAbaSei(tab, message) {
+  if (!tab?.id) return [];
   try { await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["sei.js"] }); } catch (_) { /* já injetado */ }
   const frames = await chrome.webNavigation?.getAllFrames?.({ tabId: tab.id }).catch(() => null);
   const ids = frames ? frames.map((f) => f.frameId) : [0];
@@ -122,21 +127,28 @@ async function perguntarAoSei(message) {
     });
     if (resposta) respostas.push(resposta);
   }
+  return respostas;
+}
+
+async function perguntarAoSei(message, tabId) {
+  const tab = tabId ? (await chrome.tabs.get(tabId).catch(() => null)) : await abaSei();
+  const respostas = await perguntarNaAbaSei(tab, message);
   if (!respostas.length) throw new Error("A aba do SEI não respondeu. Recarregue a página do processo.");
   return respostas;
 }
 
 const espera = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function despachosAtuais() {
-  const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }).catch(() => []);
+async function despachosAtuais(tabId) {
+  const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, tabId).catch(() => []);
   const numeros = new Set();
   for (const r of respostas) for (const d of r.despachos || []) if (d.numero) numeros.add(d.numero);
   return numeros;
 }
 
 async function listarProcessosSei() {
-  const respostas = await perguntarAoSei({ type: "SEI_PROCESSOS" });
+  const tabs = await abasSei();
+  const respostas = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat();
   const processos = [];
   for (const r of respostas) {
     for (const p of r.processos || []) if (!processos.some((i) => i.numero === p.numero)) processos.push(p);
@@ -147,14 +159,28 @@ async function listarProcessosSei() {
 
 // Abre o processo na listagem do bloco e espera a árvore do processo carregar.
 async function abrirProcessoSei(processo) {
-  const respostas = await perguntarAoSei({ type: "SEI_ABRIR_PROCESSO", processo });
-  if (!respostas.some((r) => r.ok)) throw new Error(`Não encontrei o processo ${processo} na listagem aberta do SEI.`);
+  const tabsAntes = await abasSei();
+  let tabOrigem = null;
+  for (const tab of tabsAntes) {
+    const respostas = await perguntarNaAbaSei(tab, { type: "SEI_ABRIR_PROCESSO", processo });
+    if (respostas.some((r) => r.ok)) { tabOrigem = tab; break; }
+  }
+  if (!tabOrigem?.id) throw new Error(`Não encontrei o processo ${processo} em nenhuma listagem aberta do SEI.`);
+
+  let tabProcessoId = tabOrigem.id;
+  const idsAntes = new Set(tabsAntes.map((tab) => tab.id));
+  const limiteNovaAba = Date.now() + 6000;
+  while (Date.now() < limiteNovaAba) {
+    await espera(500);
+    const nova = (await abasSei()).find((tab) => tab.id && !idsAntes.has(tab.id));
+    if (nova?.id) { tabProcessoId = nova.id; break; }
+  }
   const limite = Date.now() + 30000;
   while (Date.now() < limite) {
     await espera(1500);
-    const r = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }).catch(() => []);
+    const r = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }, tabProcessoId).catch(() => []);
     const temArvore = r.some((item) => (item.dados?.despachos || []).length || item.dados?.rg);
-    if (temArvore) return true;
+    if (temArvore) return tabProcessoId;
   }
   throw new Error("O processo foi aberto, mas a árvore de documentos não carregou a tempo.");
 }
@@ -165,16 +191,17 @@ async function gerarDespachoSei(modelo, processo) {
   const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
   const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
 
+  let tabProcessoId;
   if (processo) {
     anotar(`Abrindo processo ${processo}`);
-    try { await abrirProcessoSei(processo); } catch (error) { anotar(error.message); falhar(error.message); }
+    try { tabProcessoId = await abrirProcessoSei(processo); } catch (error) { anotar(error.message); falhar(error.message); }
     anotar("Processo aberto");
   }
-  const antes = await despachosAtuais();
+  const antes = await despachosAtuais(tabProcessoId);
   let salvo = false;
   const fim = Date.now() + 90000;
   while (Date.now() < fim && !salvo) {
-    const respostas = await perguntarAoSei({ type: "SEI_DESPACHO_PASSO", modelo }).catch(() => []);
+    const respostas = await perguntarAoSei({ type: "SEI_DESPACHO_PASSO", modelo }, tabProcessoId).catch(() => []);
     for (const r of respostas) {
       if (!r?.etapa || r.etapa === "aguardando") continue;
       anotar(`${r.etapa} — ${(r.tela?.titulo || r.url || "").slice(0, 60)}`);
@@ -190,7 +217,7 @@ async function gerarDespachoSei(modelo, processo) {
   const limite = Date.now() + 45000;
   while (Date.now() < limite) {
     await espera(1500);
-    const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }).catch(() => []);
+    const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, tabProcessoId).catch(() => []);
     const novos = [];
     for (const r of respostas) for (const d of r.despachos || []) if (d.numero && !antes.has(d.numero)) novos.push(d.numero);
     if (novos.length) return { numero: novos.at(-1), rg: respostas.map((r) => r.rg).find(Boolean) || "", log };
