@@ -337,7 +337,11 @@
 
     await espera(800);
 
-    // 3) fecha a aba do processo no navegador
+    // 3) fecha a aba do processo no navegador (a extensão fecha por conta própria)
+    if (window.__seiNaoFecharAba) {
+      console.log("Fechamento: " + fechou + " janela(s) do despacho (aba mantida).");
+      return;
+    }
     try { window.top.opener = window.top.opener || window.top; } catch {}
     try { window.top.close(); } catch {}
     await espera(600);
