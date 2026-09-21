@@ -439,14 +439,41 @@ function AutomacaoOficial() {
                   {buscandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                   Trazer número do SEI
                 </Button>
+                <Button type="button" variant="outline" onClick={listarProcessosSei} disabled={listandoSei}>
+                  {listandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                  Listar processos do SEI
+                </Button>
                 <Button type="button" variant="ghost" onClick={inspecionarSei}>Inspecionar tela do SEI</Button>
               </div>
             </div>
-            <div className="mt-3 max-w-xs">
+            <div className="mt-3 grid gap-4 md:grid-cols-2">
+              <Campo label="Processo do SEI">
+                <Input value={processo} onChange={(e) => setProcesso(e.target.value)} placeholder="SEI-350007/017807/2026" />
+              </Campo>
               <Campo label="Documento modelo">
                 <Input value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="131735462" />
               </Campo>
             </div>
+            {processosSei.length > 0 && (
+              <div className="mt-3 max-h-56 overflow-auto rounded-md border border-border">
+                <ul className="divide-y divide-border text-sm">
+                  {processosSei.map((item) => (
+                    <li key={item.numero}>
+                      <button
+                        type="button"
+                        onClick={() => setProcesso(item.numero)}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted ${
+                          processo === item.numero ? "bg-muted font-semibold" : ""
+                        }`}
+                      >
+                        <span className="w-10 text-muted-foreground">{item.sequencia}</span>
+                        <span>{item.numero}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {despachosSei.length > 0 && (
               <ul className="mt-3 space-y-1 text-sm">
                 {despachosSei.map((item, i) => (
