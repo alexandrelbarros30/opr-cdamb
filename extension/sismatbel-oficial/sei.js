@@ -121,10 +121,18 @@ if (!window.__SEI_RELAY_READY__) {
   const textoPagina = () => limpo(document.body?.innerText || "").toLowerCase();
 
   function botaoIncluirDocumento() {
-    return [...document.querySelectorAll("a,img,button")].find((el) => {
-      const rotulo = limpo(el.title || el.alt || el.getAttribute?.("aria-label") || "").toLowerCase();
+    return [...document.querySelectorAll("a,img,button,input[type=image]")].find((el) => {
+      if (!visivel(el) && el.tagName !== "IMG") return false;
+      const rotulo = limpo(
+        [el.title, el.alt, el.getAttribute?.("aria-label"), el.innerText].filter(Boolean).join(" "),
+      ).toLowerCase();
       const href = String(el.getAttribute?.("href") || "");
-      return rotulo.startsWith("incluir documento") || /documento_escolher_tipo/.test(href);
+      const onclick = String(el.getAttribute?.("onclick") || "");
+      return (
+        rotulo.includes("incluir documento") ||
+        /documento_escolher_tipo/.test(href) ||
+        /documento_escolher_tipo/.test(onclick)
+      );
     });
   }
 
@@ -185,6 +193,18 @@ if (!window.__SEI_RELAY_READY__) {
   }
 
   // Cada chamada avança um passo; o SEI recarrega os frames entre eles.
+  function resumoTela() {
+    return {
+      url: location.href,
+      titulo: document.title,
+      botoes: [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img")]
+        .filter((el) => visivel(el) || el.tagName === "IMG")
+        .map((el) => limpo(el.title || el.alt || el.innerText || el.value))
+        .filter((t) => t && t.length < 40)
+        .slice(0, 12),
+    };
+  }
+
   function passoDespacho(modelo) {
     try {
       if (telaGerarDocumento()) return { etapa: preencherGerarDocumento(modelo) };
@@ -241,7 +261,7 @@ if (!window.__SEI_RELAY_READY__) {
       return false;
     }
     if (message?.type === "SEI_DESPACHO_PASSO") {
-      sendResponse({ ok: true, ...passoDespacho(message.modelo), url: location.href });
+      sendResponse({ ok: true, ...passoDespacho(message.modelo), tela: resumoTela(), url: location.href });
       return false;
     }
     if (message?.type === "SEI_CLICAR") {
