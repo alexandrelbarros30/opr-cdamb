@@ -294,11 +294,16 @@
         console.log("%cNº de autorização: " + novo + (dados.rg ? " — RG " + dados.rg : ""), "color:#0a0;font-weight:bold");
         await espera(2000);
         await fecharDespacho();
+        await espera(1200);
+        const textoAnotacao = `Autorização ${novo}${dados.rg ? " - RG " + dados.rg : ""}`;
         try {
-          await anotarProcesso(`Autorização ${novo}${dados.rg ? " - RG " + dados.rg : ""}`);
+          await anotarProcesso(textoAnotacao);
+          dados.anotacao = textoAnotacao;
         } catch (e) {
+          dados.anotacaoErro = e.message;
           console.warn("Não consegui registrar a anotação:", e.message);
         }
+        await espera(800);
         await fecharAba();
         return dados;
       }
