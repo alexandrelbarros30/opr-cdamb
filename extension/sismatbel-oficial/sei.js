@@ -564,6 +564,35 @@ if (!window.__SEI_RELAY_READY__) {
     return null;
   }
 
+  function rotuloControle(el) {
+    return limpo([
+      el.innerText,
+      el.textContent,
+      el.value,
+      el.title,
+      el.alt,
+      el.getAttribute?.("aria-label"),
+      el.getAttribute?.("name"),
+      el.getAttribute?.("id"),
+    ].filter(Boolean).join(" "));
+  }
+
+  function botaoSalvarAnotacao(campo) {
+    const docs = [campo.doc, ...docsTodos().filter((doc) => doc !== campo.doc)];
+    const seletores = "button,input[type=submit],input[type=button],input[type=image],a,img,span[onclick],div[onclick]";
+    for (const doc of docs) {
+      const controles = [...doc.querySelectorAll(seletores)];
+      const exato = controles.find((el) => /^salvar$/i.test(rotuloControle(el)));
+      if (exato) return exato;
+      const identificado = controles.find((el) => {
+        const identificacao = `${el.id || ""} ${el.getAttribute?.("name") || ""} ${el.getAttribute?.("onclick") || ""} ${el.getAttribute?.("href") || ""}`;
+        return /salvar/i.test(identificacao) && !/nao.?salvar|cancelar/i.test(identificacao);
+      });
+      if (identificado) return identificado;
+    }
+    return null;
+  }
+
   async function anotarNoBloco(processo, texto) {
     const log = [];
     const anotar = (t) => log.push(t);
@@ -597,15 +626,20 @@ if (!window.__SEI_RELAY_READY__) {
     preencher(campo.el, atual ? `${atual}\n${texto}` : texto);
     await espera(300);
 
-    const doc = campo.doc;
-    const salvar =
-      doc.getElementById?.("sbmSalvar") ||
-      doc.getElementById?.("btnSalvar") ||
-      [...doc.querySelectorAll("button,input[type=submit],input[type=button],a")].find(
-        (el) => visivel(el) && /^(salvar|gravar|ok)$/i.test(limpo(el.innerText || el.value)),
+    let salvar = null;
+    for (let i = 0; i < 20 && !salvar; i += 1) {
+      salvar = botaoSalvarAnotacao(campo);
+      if (!salvar) await espera(250);
+    }
+    if (!salvar) {
+      const controles = docsTodos().flatMap((doc) =>
+        [...doc.querySelectorAll("button,input,a,img")].map(rotuloControle).filter(Boolean).slice(0, 30),
       );
-    if (!salvar) throw Object.assign(new Error("Não achei o botão Salvar da anotação."), { log });
-    salvar.click();
+      anotar(`controles encontrados: ${controles.join(" | ") || "nenhum"}`);
+      throw Object.assign(new Error("Não achei o botão escrito Salvar na janela de Anotações."), { log });
+    }
+    anotar(`botão encontrado: ${rotuloControle(salvar) || salvar.tagName}`);
+    (salvar.closest("button,a") || salvar).click();
     anotar(`anotação salva: ${texto}`);
     await espera(1500);
     return { texto, log };
