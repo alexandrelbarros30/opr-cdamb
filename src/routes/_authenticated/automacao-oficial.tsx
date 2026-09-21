@@ -590,10 +590,22 @@ function AutomacaoOficial() {
                     />
                     Selecionar todos ({selecionadosSei.length}/{processosSei.length})
                   </label>
-                  <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || !selecionadosSei.length}>
-                    {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
-                    {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}>
+                      {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                      {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={anotarBlocoSei}
+                      disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}
+                    >
+                      {anotandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                      {anotandoBloco ? "Anotando..." : `Anotar no bloco (${selecionadosSei.length})`}
+                    </Button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-end gap-2 border-b border-border px-3 py-2">
                   <span className="text-sm text-muted-foreground">Selecionar da posição</span>
@@ -666,6 +678,9 @@ function AutomacaoOficial() {
                       ) : (
                         <span className="text-destructive">{item.erro}</span>
                       )}
+                      {item.anotacao ? (
+                        <span className="text-xs text-muted-foreground">anotado: {item.anotacao}</span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
