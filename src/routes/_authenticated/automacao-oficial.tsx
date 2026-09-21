@@ -945,38 +945,51 @@ function AutomacaoOficial() {
 
           {progressoConsulta && <p className="text-sm text-muted-foreground">{progressoConsulta}</p>}
 
-          {itensConsulta.length > 0 && (
+          {linhasConsulta.length > 0 && (
             <div className="overflow-x-auto rounded-md border border-border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-left font-display uppercase">
                   <tr>
-                    <th className="px-3 py-2">RG</th>
-                    <th className="px-3 py-2">Nome</th>
-                    <th className="px-3 py-2">GH</th>
-                    <th className="px-3 py-2">Material</th>
-                    <th className="px-3 py-2">Numeração / Lote</th>
+                    <th className="px-3 py-2" rowSpan={2}>RG</th>
+                    <th className="px-3 py-2" rowSpan={2}>Nome</th>
+                    <th className="px-3 py-2" rowSpan={2}>Graduação</th>
+                    <th className="px-3 py-2 text-center" colSpan={5}>Arma</th>
+                    <th className="px-3 py-2 text-center" colSpan={3}>Munição</th>
+                    <th className="px-3 py-2 text-center" colSpan={4}>Colete</th>
+                  </tr>
+                  <tr>
+                    <th className="px-3 py-2">Numeração</th>
                     <th className="px-3 py-2">Calibre</th>
-                    <th className="px-3 py-2">Qtd</th>
                     <th className="px-3 py-2">Autorização</th>
                     <th className="px-3 py-2">Cautela</th>
-                    <th className="px-3 py-2">Data</th>
-                    <th className="px-3 py-2">Validade</th>
+                    <th className="px-3 py-2">Data da cautela</th>
+                    <th className="px-3 py-2">Lote</th>
+                    <th className="px-3 py-2">Calibre</th>
+                    <th className="px-3 py-2">Quantidade</th>
+                    <th className="px-3 py-2">Numeração</th>
+                    <th className="px-3 py-2">Autorização</th>
+                    <th className="px-3 py-2">Cautela</th>
+                    <th className="px-3 py-2">Data da cautela</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {itensConsulta.map((item, i) => (
-                    <tr key={`${item.rg}-${item.material}-${i}`} className="border-t border-border">
+                  {linhasConsulta.map((item) => (
+                    <tr key={item.rg} className="border-t border-border">
                       <td className="px-3 py-2">{item.rg}</td>
                       <td className="px-3 py-2">{item.nome}</td>
                       <td className="px-3 py-2">{item.gh}</td>
-                      <td className="px-3 py-2 uppercase">{item.material}</td>
-                      <td className="px-3 py-2">{item.numero}</td>
-                      <td className="px-3 py-2">{item.calibre}</td>
-                      <td className="px-3 py-2">{item.quantidade}</td>
-                      <td className="px-3 py-2">{item.autorizacao}</td>
-                      <td className="px-3 py-2">{item.cautela}</td>
-                      <td className="px-3 py-2">{item.data}</td>
-                      <td className="px-3 py-2">{item.validade}</td>
+                      <td className="px-3 py-2">{item.arma}</td>
+                      <td className="px-3 py-2">{item.calibreArma}</td>
+                      <td className="px-3 py-2">{item.autorizacaoArma}</td>
+                      <td className="px-3 py-2">{item.cautelaArma}</td>
+                      <td className="px-3 py-2">{item.dataArma}</td>
+                      <td className="px-3 py-2">{item.loteMunicao}</td>
+                      <td className="px-3 py-2">{item.calibreMunicao}</td>
+                      <td className="px-3 py-2">{item.quantidadeMunicao}</td>
+                      <td className="px-3 py-2">{item.colete}</td>
+                      <td className="px-3 py-2">{item.autorizacaoColete}</td>
+                      <td className="px-3 py-2">{item.cautelaColete}</td>
+                      <td className="px-3 py-2">{item.dataColete}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -984,7 +997,7 @@ function AutomacaoOficial() {
             </div>
           )}
 
-          {fichas.length > 0 && itensConsulta.length === 0 && (
+          {fichas.length > 0 && linhasConsulta.length === 0 && (
             <p className="text-sm text-muted-foreground">Nenhum material encontrado com os filtros informados.</p>
           )}
         </section>
