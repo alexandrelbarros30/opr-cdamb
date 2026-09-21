@@ -228,6 +228,78 @@
     return "concluido";
   }
 
+  /** Lê uma tabela da ficha e devolve as linhas como objetos {coluna: valor}. */
+  function linhasDaTabela(...titulos) {
+    const table = tabelaPorTitulo(...titulos);
+    if (!table) return [];
+    const headers = [...table.querySelectorAll("thead th,thead td,tr:first-child th")].map((el) => normalized(el.innerText));
+    return [...table.querySelectorAll("tbody tr")]
+      .filter((row) => {
+        const texto = normalized(row.innerText);
+        return row.querySelectorAll("td").length > 0 && texto.length > 0 && !/NENHUM|NAO HA|SEM REGISTRO|NO DATA/.test(texto);
+      })
+      .map((row) => {
+        const cells = [...row.querySelectorAll("td")].map((el) => (el.innerText || "").trim());
+        const item = {};
+        cells.forEach((valor, i) => {
+          const chave = headers[i] || `COLUNA ${i + 1}`;
+          if (chave !== "ACOES" && chave !== "ACAO") item[chave] = valor;
+        });
+        return item;
+      });
+  }
+
+  const pegar = (item, ...chaves) => {
+    const alvo = Object.keys(item).find((k) => chaves.some((c) => k.includes(normalized(c))));
+    return alvo ? item[alvo] : "";
+  };
+
+  function cabecalhoFicha() {
+    const texto = document.body.innerText.replace(/\u00a0/g, " ");
+    const campo = (rotulo) => {
+      const match = texto.match(new RegExp(`${rotulo}\\s*:\\s*([^\\n]*)`, "i"));
+      return (match?.[1] || "").trim();
+    };
+    return {
+      rg: campo("RG"),
+      nome: campo("Nome"),
+      gh: campo("GH"),
+      opm: campo("OPM"),
+      comportamento: campo("Comportamento"),
+      sitSanitaria: campo("Sit\\. Sanit[áa]ria"),
+    };
+  }
+
+  /** Consulta detalhada: números, lotes, calibres, quantidades, autorizações e datas. */
+  async function detalharFicha() {
+    clickTab("ARMAS"); await wait(1000);
+    const armas = linhasDaTabela("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial").map((item) => ({
+      cautela: pegar(item, "CAUTELA"),
+      numero: pegar(item, "ARMA"),
+      autorizacao: pegar(item, "AUTORIZACAO"),
+      data: pegar(item, "DATA"),
+      validade: pegar(item, "VALIDADE"),
+    }));
+    clickTab("MUNIÇÕES"); await wait(900);
+    const municoes = linhasDaTabela("Munições Acauteladas", "Municao Acautelada", "Munições Acauteladas do Policial").map((item) => ({
+      cautela: pegar(item, "CAUTELA"),
+      lote: pegar(item, "LOTE"),
+      calibre: pegar(item, "CALIBRE"),
+      quantidade: pegar(item, "QUANTIDADE", "QNT"),
+      data: pegar(item, "DATA"),
+      validade: pegar(item, "VALIDADE"),
+    }));
+    clickTab("COLETE"); await wait(1000);
+    const coletes = linhasDaTabela("Coletes Acautelados", "Colete Acautelado", "Coletes Acautelados do Policial").map((item) => ({
+      cautela: pegar(item, "CAUTELA"),
+      numero: pegar(item, "COLETE"),
+      autorizacao: pegar(item, "AUTORIZACAO"),
+      data: pegar(item, "DATA"),
+      validade: pegar(item, "VALIDADE"),
+    }));
+    return { ...cabecalhoFicha(), armas, municoes, coletes };
+  }
+
   async function conferirFicha() {
     clickTab("ARMAS"); await wait(900);
     const arma = contarLinhas("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
@@ -238,9 +310,20 @@
     return { arma, municao, colete };
   }
 
+
   async function run(operationId, payload) {
     if (!document.body.innerText.toUpperCase().includes("DADOS DA CAUTELA")) throw new Error("Faça login no SisMatBel oficial e tente novamente.");
     const steps = { arma: "aguardando", municao: "aguardando", colete: "aguardando" };
+    if (payload.detalhes) {
+      const ficha = await detalharFicha();
+      steps.arma = ficha.armas.length ? ficha.armas.map((a) => `${a.numero} (cautela ${a.cautela})`).join(" | ") : "sem arma";
+      steps.municao = ficha.municoes.length ? ficha.municoes.map((m) => `${m.lote} ${m.calibre} ${m.quantidade}`).join(" | ") : "sem munição";
+      steps.colete = ficha.coletes.length ? ficha.coletes.map((c) => `${c.numero} (cautela ${c.cautela})`).join(" | ") : "sem colete";
+      const message = `Ficha de ${ficha.nome || ficha.rg} consultada — ${ficha.armas.length} arma(s), ${ficha.municoes.length} lote(s) de munição, ${ficha.coletes.length} colete(s).`;
+      notify(operationId, { state: "concluido", message, steps, ficha });
+      return { ok: true, steps, ficha, message };
+    }
+
     if (payload.somenteConsulta) {
       const ficha = await conferirFicha();
       steps.arma = ficha.arma > 0 ? `já possui ${ficha.arma} arma(s)` : "sem arma cadastrada";
@@ -250,6 +333,7 @@
       notify(operationId, { state: "concluido", message, steps });
       return { ok: true, steps };
     }
+
 
     for (const [name, fn, data] of [["arma",addWeapon,payload.arma],["municao",addAmmo,payload.municao],["colete",addVest,payload.colete]]) {
       if (!data) { steps[name] = "ignorado"; continue; }

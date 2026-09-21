@@ -25,9 +25,15 @@ if (!window.__SISMATBEL_RELAY_READY__) {
         enviarProgresso({
           operationId: message.operationId,
           status: detail.ok
-            ? { state: "concluido", message: "Cadastro finalizado no SisMatBel oficial.", steps: detail.steps }
+            ? {
+                state: "concluido",
+                message: detail.message || "Cadastro finalizado no SisMatBel oficial.",
+                steps: detail.steps,
+                ...(detail.ficha ? { ficha: detail.ficha } : {}),
+              }
             : { state: "erro", message: "O cadastro não foi concluído.", error: detail.error },
         });
+
       },
       { once: true }
     );

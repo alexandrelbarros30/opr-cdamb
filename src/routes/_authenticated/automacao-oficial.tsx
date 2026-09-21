@@ -40,12 +40,65 @@ type ExtensionResponse = {
   frames?: unknown[];
   log?: string[];
 };
+type Ficha = {
+  rg: string;
+  nome: string;
+  gh: string;
+  opm: string;
+  comportamento?: string;
+  sitSanitaria?: string;
+  armas: { cautela: string; numero: string; autorizacao: string; data: string; validade: string }[];
+  municoes: { cautela: string; lote: string; calibre: string; quantidade: string; data: string; validade: string }[];
+  coletes: { cautela: string; numero: string; autorizacao: string; data: string; validade: string }[];
+};
+
+type ItemConsulta = {
+  rg: string;
+  nome: string;
+  gh: string;
+  opm: string;
+  material: "arma" | "munição" | "colete";
+  numero: string;
+  calibre: string;
+  quantidade: string;
+  autorizacao: string;
+  cautela: string;
+  data: string;
+  validade: string;
+};
+
+/** Converte "21-09-2026" ou "21/09/2026" em "2026-09-21" para comparar datas. */
+function dataIso(valor: string) {
+  const partes = String(valor || "").match(/(\d{2})[-/](\d{2})[-/](\d{4})/);
+  return partes ? `${partes[3]}-${partes[2]}-${partes[1]}` : "";
+}
+
+function itensDaFicha(ficha: Ficha): ItemConsulta[] {
+  const base = { rg: ficha.rg, nome: ficha.nome, gh: ficha.gh, opm: ficha.opm };
+  return [
+    ...(ficha.armas ?? []).map((a) => ({
+      ...base, material: "arma" as const, numero: a.numero, calibre: "", quantidade: "1",
+      autorizacao: a.autorizacao, cautela: a.cautela, data: a.data, validade: a.validade,
+    })),
+    ...(ficha.municoes ?? []).map((m) => ({
+      ...base, material: "munição" as const, numero: m.lote, calibre: m.calibre, quantidade: m.quantidade,
+      autorizacao: "", cautela: m.cautela, data: m.data, validade: m.validade,
+    })),
+    ...(ficha.coletes ?? []).map((c) => ({
+      ...base, material: "colete" as const, numero: c.numero, calibre: "", quantidade: "1",
+      autorizacao: c.autorizacao, cautela: c.cautela, data: c.data, validade: c.validade,
+    })),
+  ];
+}
+
 type OperationStatus = {
   state: "preparando" | "executando" | "concluido" | "erro";
   message: string;
   steps: Record<"arma" | "municao" | "colete", string>;
   error?: string;
+  ficha?: Ficha;
 };
+
 
 type ChromeRuntime = {
   runtime?: {
@@ -138,6 +191,15 @@ function AutomacaoOficial() {
   const [bloco, setBloco] = useState("");
 
   const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string; anotacao?: string }[]>([]);
+  const [fichas, setFichas] = useState<Ficha[]>([]);
+  const [rgsConsulta, setRgsConsulta] = useState("");
+  const [consultandoMateriais, setConsultandoMateriais] = useState(false);
+  const [progressoConsulta, setProgressoConsulta] = useState("");
+  const [filtroRg, setFiltroRg] = useState("");
+  const [filtroGh, setFiltroGh] = useState("");
+  const [filtroDe, setFiltroDe] = useState("");
+  const [filtroAte, setFiltroAte] = useState("");
+
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
   const [faixaDe, setFaixaDe] = useState("");
   const [faixaAte, setFaixaAte] = useState("");
@@ -581,7 +643,59 @@ function AutomacaoOficial() {
   }
 
 
+  /** Consulta detalhada: arma, munição e colete de cada RG na ficha do SisMatBel. */
+  async function consultarMateriais() {
+    const digitados = rgsConsulta
+      .split(/[\n,;]/)
+      .map((valor) => valor.replace(/\D/g, ""))
+      .filter(Boolean);
+    const alvos = digitados.length
+      ? digitados
+      : fila.filter((linha) => linha.selecionada).map((linha) => linha.rg.replace(/\D/g, ""));
+    if (!alvos.length) {
+      toast.error("Informe ao menos um RG ou selecione policiais na planilha.");
+      return;
+    }
+    setConsultandoMateriais(true);
+    setFichas([]);
+    const coletadas: Ficha[] = [];
+    for (let i = 0; i < alvos.length; i += 1) {
+      const alvo = alvos[i]!;
+      setProgressoConsulta(`Consultando RG ${alvo} (${i + 1} de ${alvos.length})...`);
+      try {
+        const final = await rodar({ rg: alvo, arma: null, municao: null, colete: null, detalhes: true });
+        if (final.ficha) {
+          const ficha = { ...final.ficha, rg: final.ficha.rg?.replace(/\D/g, "") || alvo };
+          coletadas.push(ficha);
+          setFichas([...coletadas]);
+        }
+      } catch (error) {
+        toast.error(`RG ${alvo}: ${error instanceof Error ? error.message : "falha na consulta."}`);
+      }
+    }
+    setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
+    setConsultandoMateriais(false);
+  }
+
+  function baixarConsulta() {
+    const cabecalho = ["RG", "Nome", "GH", "OPM", "Material", "Numeracao/Lote", "Calibre", "Quantidade", "Autorizacao", "Cautela", "Data", "Validade"];
+    const linhas = itensConsulta.map((item) => [
+      item.rg, item.nome, item.gh, item.opm, item.material, item.numero, item.calibre,
+      item.quantidade, item.autorizacao, item.cautela, item.data, item.validade,
+    ]);
+    const csv = [cabecalho, ...linhas]
+      .map((linha) => linha.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";"))
+      .join("\n");
+    const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "consulta-sismatbel.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
+
 
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
@@ -758,6 +872,91 @@ function AutomacaoOficial() {
             </div>
           )}
         </section>
+
+        <section className="surface-panel space-y-5 p-6 xl:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
+              <p className="text-sm text-muted-foreground">
+                Abre a ficha de cada RG no SisMatBel e traz arma, munição e colete com numeração, lote, calibre,
+                quantidade, autorização, data e número da cautela.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={consultarMateriais} disabled={consultandoMateriais || conectada !== true} className="gap-2">
+                {consultandoMateriais ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                Consultar materiais
+              </Button>
+              <Button variant="outline" onClick={baixarConsulta} disabled={itensConsulta.length === 0} className="gap-2">
+                <Download className="size-4" /> Baixar planilha
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Campo label="RGs para consultar (um por linha) — vazio usa os selecionados da planilha">
+              <textarea
+                value={rgsConsulta}
+                onChange={(e) => setRgsConsulta(e.target.value)}
+                rows={4}
+                placeholder={"113049\n112985"}
+                className="w-full rounded-md border border-border bg-background p-3 text-sm"
+              />
+            </Campo>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Campo label="Filtrar por RG"><Input value={filtroRg} onChange={(e) => setFiltroRg(e.target.value)} placeholder="113" /></Campo>
+              <Campo label="Filtrar por GH"><Input value={filtroGh} onChange={(e) => setFiltroGh(e.target.value)} placeholder="AL CFP" /></Campo>
+              <Campo label="Data da cautela de"><Input type="date" value={filtroDe} onChange={(e) => setFiltroDe(e.target.value)} /></Campo>
+              <Campo label="Data da cautela até"><Input type="date" value={filtroAte} onChange={(e) => setFiltroAte(e.target.value)} /></Campo>
+            </div>
+          </div>
+
+          {progressoConsulta && <p className="text-sm text-muted-foreground">{progressoConsulta}</p>}
+
+          {itensConsulta.length > 0 && (
+            <div className="overflow-x-auto rounded-md border border-border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-left font-display uppercase">
+                  <tr>
+                    <th className="px-3 py-2">RG</th>
+                    <th className="px-3 py-2">Nome</th>
+                    <th className="px-3 py-2">GH</th>
+                    <th className="px-3 py-2">Material</th>
+                    <th className="px-3 py-2">Numeração / Lote</th>
+                    <th className="px-3 py-2">Calibre</th>
+                    <th className="px-3 py-2">Qtd</th>
+                    <th className="px-3 py-2">Autorização</th>
+                    <th className="px-3 py-2">Cautela</th>
+                    <th className="px-3 py-2">Data</th>
+                    <th className="px-3 py-2">Validade</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {itensConsulta.map((item, i) => (
+                    <tr key={`${item.rg}-${item.material}-${i}`} className="border-t border-border">
+                      <td className="px-3 py-2">{item.rg}</td>
+                      <td className="px-3 py-2">{item.nome}</td>
+                      <td className="px-3 py-2">{item.gh}</td>
+                      <td className="px-3 py-2 uppercase">{item.material}</td>
+                      <td className="px-3 py-2">{item.numero}</td>
+                      <td className="px-3 py-2">{item.calibre}</td>
+                      <td className="px-3 py-2">{item.quantidade}</td>
+                      <td className="px-3 py-2">{item.autorizacao}</td>
+                      <td className="px-3 py-2">{item.cautela}</td>
+                      <td className="px-3 py-2">{item.data}</td>
+                      <td className="px-3 py-2">{item.validade}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {fichas.length > 0 && itensConsulta.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nenhum material encontrado com os filtros informados.</p>
+          )}
+        </section>
+
 
         <section className="surface-panel space-y-6 p-6">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
