@@ -349,6 +349,12 @@ function AutomacaoOficial() {
           erro: "",
           anotacao: resposta.texto || "",
         });
+        if (resposta.texto) {
+          setProcessosSei((atual) =>
+            atual.map((p) => (p.numero === numeroProcesso ? { ...p, anotacao: resposta.texto || "" } : p)),
+          );
+        }
+
       } catch (error) {
         const detalhe = (error as { log?: string[] })?.log;
         if (detalhe?.length) setLogSei(detalhe);
