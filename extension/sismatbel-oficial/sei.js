@@ -282,14 +282,17 @@ if (!window.__SEI_RELAY_READY__) {
   }
 
   function botaoIncluirTodos() {
-    return acharEm("a,img,button,input[type=image]", (el) => {
+    return acharEm("a,img,button,input[type=image],div[onclick],span[onclick]", (el) => {
       const rotulo = limpo(
         [el.title, el.alt, el.getAttribute("aria-label"), el.innerText].filter(Boolean).join(" "),
       ).toLowerCase();
+      const src = String(el.getAttribute("src") || el.querySelector?.("img")?.getAttribute("src") || "");
       return (
         rotulo.includes("incluir documento") ||
+        (rotulo.includes("incluir") && rotulo.includes("document")) ||
         /documento_escolher_tipo/.test(String(el.getAttribute("href") || "")) ||
-        /documento_escolher_tipo/.test(String(el.getAttribute("onclick") || ""))
+        /documento_escolher_tipo/.test(String(el.getAttribute("onclick") || "")) ||
+        /documento_incluir|incluir_documento|novo_documento/i.test(src)
       );
     });
   }
