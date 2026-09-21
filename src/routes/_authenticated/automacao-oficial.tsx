@@ -481,10 +481,68 @@ function AutomacaoOficial() {
     };
   }
 
+  /** Marca apenas os policiais do bloco informado (ex.: 20 em 20). */
+  function selecionarBloco(numeroBloco: number) {
+    const tamanho = Math.max(1, Number(tamanhoLote) || 20);
+    const inicio = (numeroBloco - 1) * tamanho;
+    if (inicio >= fila.length) {
+      toast.error("Não há mais policiais nesse bloco.");
+      return;
+    }
+    setBlocoAtual(numeroBloco);
+    setFila((atual) => atual.map((linha, i) => ({ ...linha, selecionada: i >= inicio && i < inicio + tamanho })));
+    const marcados = Math.min(tamanho, fila.length - inicio);
+    toast.success(`Bloco ${numeroBloco}: ${marcados} policial(is) selecionado(s).`);
+  }
+
+  /** Distribui a lista de coletes (um por linha) entre os policiais selecionados. */
+  function aplicarListaColetes() {
+    const numeros = listaColetes.split(/[\n,;]+/).map((v) => v.trim()).filter(Boolean);
+    if (!numeros.length) {
+      toast.error("Informe os números dos coletes, um por linha.");
+      return;
+    }
+    const selecionadas = fila.filter((linha) => linha.selecionada).length;
+    if (numeros.length < selecionadas) {
+      toast.error(`Você selecionou ${selecionadas} policial(is) e informou apenas ${numeros.length} colete(s).`);
+      return;
+    }
+    let indice = 0;
+    setFila((atual) => atual.map((linha) => (linha.selecionada ? { ...linha, colete: numeros[indice++] ?? linha.colete } : linha)));
+    toast.success(`${Math.min(numeros.length, selecionadas)} colete(s) atrelado(s) aos policiais selecionados.`);
+  }
+
+  /** Só consulta a ficha no SisMatBel e mostra o que já está cadastrado. */
+  async function consultarFichas() {
+    const selecionadas = fila.filter((linha) => linha.selecionada);
+    if (!selecionadas.length) {
+      toast.error("Selecione ao menos um policial da lista.");
+      return;
+    }
+    setConsultando(true);
+    for (let i = 0; i < fila.length; i += 1) {
+      const linha = fila[i]!;
+      if (!linha.selecionada) continue;
+      atualizarLinha(i, { situacao: "executando", detalhe: "Consultando a ficha..." });
+      try {
+        const final = await rodar({ ...montarPayload(comPadroes(linha), itens), somenteConsulta: true });
+        atualizarLinha(i, { situacao: "aguardando", detalhe: final.message });
+      } catch (error) {
+        atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha na consulta." });
+      }
+    }
+    setConsultando(false);
+    toast.success("Consulta das fichas finalizada.");
+  }
+
   async function processarFila() {
     const selecionadas = fila.filter((linha) => linha.selecionada);
     if (!selecionadas.length) {
       toast.error("Selecione ao menos um policial da lista.");
+      return;
+    }
+    if (!itens.arma && !itens.municao && !itens.colete) {
+      toast.error("Marque ao menos um material: arma, munição ou colete.");
       return;
     }
     setExecutando(true);
@@ -493,7 +551,7 @@ function AutomacaoOficial() {
       if (!linha.selecionada || linha.situacao === "concluido") continue;
       atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
       try {
-        const final = await rodar(montarPayload(comPadroes(linha)));
+        const final = await rodar(montarPayload(comPadroes(linha), itens));
         const ignorados = Object.entries(final.steps || {})
           .filter(([, valor]) => String(valor).startsWith("ignorado"))
           .map(([nome, valor]) => `${nome}: ${String(valor).replace("ignorado: ", "")}`);
@@ -508,6 +566,7 @@ function AutomacaoOficial() {
     setExecutando(false);
     toast.success("Processamento da planilha finalizado.");
   }
+
 
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
