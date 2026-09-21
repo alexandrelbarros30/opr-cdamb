@@ -577,14 +577,31 @@ if (!window.__SEI_RELAY_READY__) {
     ].filter(Boolean).join(" "));
   }
 
+  function textoVisivelControle(el) {
+    return limpo([
+      el.innerText,
+      el.textContent,
+      el.value,
+      el.title,
+      el.alt,
+      el.getAttribute?.("aria-label"),
+    ].filter(Boolean).join(" "));
+  }
+
   function botaoSalvarAnotacao(campo) {
     const docs = [campo.doc, ...docsTodos().filter((doc) => doc !== campo.doc)];
-    const seletores = "button,input[type=submit],input[type=button],input[type=image],a,img,span[onclick],div[onclick]";
+    const seletores = "button,input,a,img,[role=button],[onclick]";
     for (const doc of docs) {
-      const controles = [...doc.querySelectorAll(seletores)];
-      const exato = controles.find((el) => /^salvar$/i.test(rotuloControle(el)));
+      // No modal do bloco, o Salvar é um pequeno input acima do textarea.
+      // Procuramos primeiro dentro da própria caixa de Anotações e pelo texto
+      // que o usuário vê, sem misturá-lo com id/name internos do SEI.
+      const caixa = campo.el.closest("[role=dialog],.ui-dialog,.modal,.infraBarraComandos,.infraAreaDados") || campo.el.parentElement;
+      const locais = caixa && caixa.ownerDocument === doc ? [caixa, doc] : [doc];
+      const controles = locais.flatMap((raiz) => [...raiz.querySelectorAll(seletores)]);
+      const unicos = [...new Set(controles)];
+      const exato = unicos.find((el) => /^salvar$/i.test(textoVisivelControle(el)));
       if (exato) return exato;
-      const identificado = controles.find((el) => {
+      const identificado = unicos.find((el) => {
         const identificacao = `${el.id || ""} ${el.getAttribute?.("name") || ""} ${el.getAttribute?.("onclick") || ""} ${el.getAttribute?.("href") || ""}`;
         return /salvar/i.test(identificacao) && !/nao.?salvar|cancelar/i.test(identificacao);
       });
@@ -639,7 +656,10 @@ if (!window.__SEI_RELAY_READY__) {
       throw Object.assign(new Error("Não achei o botão escrito Salvar na janela de Anotações."), { log });
     }
     anotar(`botão encontrado: ${rotuloControle(salvar) || salvar.tagName}`);
-    (salvar.closest("button,a") || salvar).click();
+    const alvoSalvar = salvar.closest("button,a,input,[role=button]") || salvar;
+    alvoSalvar.scrollIntoView?.({ block: "center", inline: "center" });
+    alvoSalvar.focus?.();
+    alvoSalvar.click();
     anotar(`anotação salva: ${texto}`);
     await espera(1500);
     return { texto, log };
