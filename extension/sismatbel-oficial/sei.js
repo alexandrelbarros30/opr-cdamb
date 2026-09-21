@@ -1,10 +1,31 @@
-// Leitura do número de autorização (Index) no SEI-RJ.
-// O SEI usa frames: a árvore do processo fica em ifrArvore e o documento em ifrVisualizacao.
+// Leitura e geração do número de autorização (Despacho) no SEI-RJ.
+// O SEI usa frames: a árvore do processo fica em ifrArvore e as telas em ifrVisualizacao.
 if (!window.__SEI_RELAY_READY__) {
   window.__SEI_RELAY_READY__ = true;
 
   const limpo = (valor) =>
     String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+
+  const visivel = (el) => Boolean(el && (el.offsetParent !== null || el.getClientRects().length));
+
+  function disparar(el, ...eventos) {
+    for (const nome of eventos) el.dispatchEvent(new Event(nome, { bubbles: true }));
+  }
+
+  function preencher(el, valor) {
+    if (!el) return false;
+    el.focus();
+    el.value = String(valor ?? "");
+    disparar(el, "input", "change");
+    el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "e" }));
+    return true;
+  }
+
+  function clicar(el) {
+    if (!el) return false;
+    (el.closest("a,button,label") || el).click();
+    return true;
+  }
 
   // Número Index do SEI: 7 a 10 dígitos, normalmente entre parênteses após o tipo do documento.
   function numerosDaPagina() {
@@ -31,6 +52,17 @@ if (!window.__SEI_RELAY_READY__) {
     return itens;
   }
 
+  // O requerimento traz o RG do policial: "Requerimento CAUTELA AL CFP 113.013 (...)"
+  function rgDoProcesso() {
+    for (const link of document.querySelectorAll("a,span,td")) {
+      const texto = limpo(link.innerText);
+      if (!/requerimento/i.test(texto)) continue;
+      const m = /(\d{3}\.?\d{3})/.exec(texto.replace(/\(\d{7,10}\)/g, ""));
+      if (m) return m[1].replace(/\D/g, "");
+    }
+    return "";
+  }
+
   function clicarPorTexto(alvo) {
     const desejado = limpo(alvo).toLowerCase();
     const candidatos = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],td,li")];
@@ -41,6 +73,96 @@ if (!window.__SEI_RELAY_READY__) {
     if (!el) return false;
     (el.closest("a,button") || el).click();
     return true;
+  }
+
+  // ---------- Geração do Despacho ----------
+
+  const textoPagina = () => limpo(document.body?.innerText || "").toLowerCase();
+
+  function botaoIncluirDocumento() {
+    return [...document.querySelectorAll("a,img,button")].find((el) => {
+      const rotulo = limpo(el.title || el.alt || el.getAttribute?.("aria-label") || "").toLowerCase();
+      const href = String(el.getAttribute?.("href") || "");
+      return rotulo.startsWith("incluir documento") || /documento_escolher_tipo/.test(href);
+    });
+  }
+
+  function telaEscolherTipo() {
+    return /escolha o tipo do documento/.test(textoPagina());
+  }
+
+  function telaGerarDocumento() {
+    return /texto inicial/.test(textoPagina()) && /nivel de acesso/.test(textoPagina());
+  }
+
+  function campoFiltroTipo() {
+    return [...document.querySelectorAll("input[type=text]")].find(visivel);
+  }
+
+  function opcaoDespacho() {
+    return [...document.querySelectorAll("a,td,li,div,span")]
+      .filter(visivel)
+      .find((el) => limpo(el.innerText).toLowerCase() === "despacho" && (el.innerText || "").length < 20);
+  }
+
+  function radioPorRotulo(texto) {
+    const alvo = limpo(texto).toLowerCase();
+    for (const radio of document.querySelectorAll("input[type=radio]")) {
+      const label = radio.id ? document.querySelector(`label[for="${radio.id}"]`) : null;
+      const rotulo = limpo(label?.innerText || radio.parentElement?.innerText || "").toLowerCase();
+      if (rotulo.startsWith(alvo)) return radio;
+    }
+    return null;
+  }
+
+  function preencherGerarDocumento(modelo) {
+    const radioModelo = document.getElementById("optDocumentoModelo") || radioPorRotulo("documento modelo");
+    if (radioModelo && !radioModelo.checked) { radioModelo.click(); disparar(radioModelo, "change"); }
+    const campoModelo =
+      document.getElementById("txtProtocoloDocumentoTextoBase") ||
+      [...document.querySelectorAll("input[type=text]")].find((el) => visivel(el) && !el.readOnly);
+    preencher(campoModelo, modelo);
+
+    const radioRestrito = document.getElementById("optRestrito") || radioPorRotulo("restrito");
+    if (radioRestrito && !radioRestrito.checked) { radioRestrito.click(); disparar(radioRestrito, "change"); }
+
+    const hipotese =
+      document.getElementById("selHipoteseLegal") ||
+      [...document.querySelectorAll("select")].find((el) => [...el.options].some((o) => /controle interno/i.test(o.text)));
+    if (hipotese) {
+      const opcao = [...hipotese.options].find((o) => /controle interno/i.test(o.text));
+      if (opcao) { hipotese.value = opcao.value; disparar(hipotese, "change"); }
+    }
+
+    const salvar =
+      document.getElementById("btnSalvar") ||
+      [...document.querySelectorAll("button,input[type=submit],input[type=button]")]
+        .find((el) => visivel(el) && /^salvar$/i.test(limpo(el.innerText || el.value)));
+    if (!salvar) return "formulario";
+    salvar.click();
+    return "salvo";
+  }
+
+  // Cada chamada avança um passo; o SEI recarrega os frames entre eles.
+  function passoDespacho(modelo) {
+    try {
+      if (telaGerarDocumento()) return { etapa: preencherGerarDocumento(modelo) };
+      if (telaEscolherTipo()) {
+        const opcao = opcaoDespacho();
+        if (opcao) { clicar(opcao); return { etapa: "tipo-escolhido" }; }
+        const filtro = campoFiltroTipo();
+        if (filtro && limpo(filtro.value).toLowerCase() !== "despacho") {
+          preencher(filtro, "despacho");
+          return { etapa: "filtrando" };
+        }
+        return { etapa: "escolhendo-tipo" };
+      }
+      const incluir = botaoIncluirDocumento();
+      if (incluir) { clicar(incluir); return { etapa: "incluindo" }; }
+      return { etapa: "aguardando" };
+    } catch (error) {
+      return { etapa: "erro", error: error.message };
+    }
   }
 
   function diagnostico() {
@@ -54,6 +176,7 @@ if (!window.__SEI_RELAY_READY__) {
         .slice(0, 60),
       despachos: despachosDaArvore().slice(0, 30),
       numeros: numerosDaPagina().slice(0, 30),
+      rg: rgDoProcesso(),
     };
   }
 
@@ -64,7 +187,11 @@ if (!window.__SEI_RELAY_READY__) {
       const despachos = despachosDaArvore().filter((item) => item.numero);
       const numeros = numerosDaPagina();
       const numero = despachos.at(-1)?.numero || numeros.at(-1) || "";
-      sendResponse({ ok: Boolean(numero), numero, despachos, numeros });
+      sendResponse({ ok: Boolean(numero), numero, despachos, numeros, rg: rgDoProcesso() });
+      return false;
+    }
+    if (message?.type === "SEI_DESPACHO_PASSO") {
+      sendResponse({ ok: true, ...passoDespacho(message.modelo), url: location.href });
       return false;
     }
     if (message?.type === "SEI_CLICAR") {
