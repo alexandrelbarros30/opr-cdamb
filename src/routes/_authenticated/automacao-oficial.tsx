@@ -37,6 +37,7 @@ type ExtensionResponse = {
   processos?: { numero: string; sequencia: string }[];
   aberto?: string;
   frames?: unknown[];
+  log?: string[];
 };
 type OperationStatus = {
   state: "preparando" | "executando" | "concluido" | "erro";
@@ -69,7 +70,9 @@ function enviar(message: unknown): Promise<ExtensionResponse> {
         return;
       }
       if (!response?.ok) {
-        reject(new Error(response?.error || "A extensão não respondeu."));
+        const erro = new Error(response?.error || "A extensão não respondeu.") as Error & { log?: string[] };
+        erro.log = response?.log;
+        reject(erro);
         return;
       }
       resolve(response);
@@ -129,6 +132,7 @@ function AutomacaoOficial() {
   const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string }[]>([]);
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
   const [gerandoBloco, setGerandoBloco] = useState(false);
+  const [logSei, setLogSei] = useState<string[]>([]);
   const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
@@ -208,14 +212,17 @@ function AutomacaoOficial() {
   /** Gera o Despacho no SEI (documento modelo + acesso restrito) e traz o número criado. */
   async function gerarDespachoSei() {
     setGerandoSei(true);
+    setLogSei([]);
     try {
       const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo, processo });
+      setLogSei(resposta.log || []);
       if (resposta.numero) {
         setAutorizacao(resposta.numero);
         toast.success(`Despacho ${resposta.numero} gerado no SEI.`);
       }
       if (resposta.rg && !rg) setRg(resposta.rg);
     } catch (error) {
+      setLogSei((error as { log?: string[] })?.log || []);
       toast.error(error instanceof Error ? error.message : "Não foi possível gerar o Despacho no SEI.");
     } finally {
       setGerandoSei(false);
@@ -545,6 +552,12 @@ function AutomacaoOficial() {
                     ))}
                   </ul>
                 </div>
+              </div>
+            )}
+            {logSei.length > 0 && (
+              <div className="mt-3 rounded-md border border-border bg-muted/40 p-3">
+                <p className="mb-1 text-xs uppercase text-muted-foreground">O que a automação viu no SEI</p>
+                <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">{logSei.join("\n")}</pre>
               </div>
             )}
             {resultadosSei.length > 0 && (
