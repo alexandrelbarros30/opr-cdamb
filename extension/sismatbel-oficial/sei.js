@@ -63,6 +63,47 @@ if (!window.__SEI_RELAY_READY__) {
     return "";
   }
 
+  // ---------- Lista de processos (bloco interno / listagens) ----------
+
+  const RE_PROCESSO = /(\d{5,7}[-.]?\d{0,7}\/\d{5,7}\/\d{4})/;
+
+  function linhaDaSequencia(el) {
+    const tr = el.closest("tr");
+    if (!tr) return "";
+    const celula = [...tr.querySelectorAll("td")].map((td) => limpo(td.innerText)).find((t) => /^\d{1,5}$/.test(t));
+    return celula || "";
+  }
+
+  function processosDaLista() {
+    const itens = [];
+    for (const link of document.querySelectorAll("a")) {
+      const texto = limpo(link.innerText);
+      const m = /SEI-?\s*([\d./-]{10,})/i.exec(texto) || RE_PROCESSO.exec(texto);
+      if (!m) continue;
+      const numero = texto.replace(/\s+/g, "");
+      if (itens.some((i) => i.numero === numero)) continue;
+      itens.push({ numero, sequencia: linhaDaSequencia(link), href: link.getAttribute("href") || "" });
+    }
+    itens.sort((a, b) => (Number(a.sequencia) || 0) - (Number(b.sequencia) || 0));
+    return itens;
+  }
+
+  function abrirProcesso(numero) {
+    const alvo = String(numero || "").replace(/\s+/g, "");
+    const link = [...document.querySelectorAll("a")].find(
+      (el) => limpo(el.innerText).replace(/\s+/g, "") === alvo,
+    );
+    if (!link) return false;
+    link.click();
+    return true;
+  }
+
+  function processoAberto() {
+    const texto = limpo(document.body?.innerText || "");
+    const m = /SEI-?\s*([\d./-]{10,})/i.exec(texto);
+    return m ? m[0].replace(/\s+/g, "") : "";
+  }
+
   function clicarPorTexto(alvo) {
     const desejado = limpo(alvo).toLowerCase();
     const candidatos = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],td,li")];
@@ -188,6 +229,15 @@ if (!window.__SEI_RELAY_READY__) {
       const numeros = numerosDaPagina();
       const numero = despachos.at(-1)?.numero || numeros.at(-1) || "";
       sendResponse({ ok: Boolean(numero), numero, despachos, numeros, rg: rgDoProcesso() });
+      return false;
+    }
+    if (message?.type === "SEI_PROCESSOS") {
+      const processos = processosDaLista();
+      sendResponse({ ok: processos.length > 0, processos, aberto: processoAberto(), url: location.href });
+      return false;
+    }
+    if (message?.type === "SEI_ABRIR_PROCESSO") {
+      sendResponse({ ok: abrirProcesso(message.processo), aberto: processoAberto() });
       return false;
     }
     if (message?.type === "SEI_DESPACHO_PASSO") {
