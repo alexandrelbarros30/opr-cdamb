@@ -32,6 +32,7 @@ type ExtensionResponse = {
   error?: string;
   status?: OperationStatus | null;
   numero?: string;
+  rg?: string;
   despachos?: { texto: string; numero: string }[];
   frames?: unknown[];
 };
