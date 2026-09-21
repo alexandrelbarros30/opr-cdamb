@@ -520,12 +520,27 @@ function AutomacaoOficial() {
                   <FileSpreadsheet className="size-4" /> Carregar planilha
                 </span>
               </label>
-              <Button onClick={processarFila} disabled={executando || conectada !== true || fila.length === 0} className="gap-2">
+              <Button onClick={processarFila} disabled={executando || conectada !== true || selecionadasFila === 0} className="gap-2">
                 {executando ? <LoaderCircle className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
-                Cadastrar {fila.length > 0 ? `${fila.length} militar(es)` : "lista"}
+                Cadastrar {selecionadasFila > 0 ? `${selecionadasFila} militar(es)` : "lista"}
               </Button>
             </div>
           </div>
+
+          {fila.length > 0 && (
+            <div className="grid gap-4 md:grid-cols-3">
+              <Campo label="Lote da munição (padrão)">
+                <Input value={lotePadrao} onChange={(e) => setLotePadrao(e.target.value)} placeholder="ENE94" />
+              </Campo>
+              <Campo label="Quantidade de munição (padrão)">
+                <Input inputMode="numeric" value={quantidadePadrao} onChange={(e) => setQuantidadePadrao(e.target.value)} />
+              </Campo>
+              <Campo label="Nº do colete (padrão)">
+                <Input value={coletePadrao} onChange={(e) => setColetePadrao(e.target.value)} placeholder="OC00518570435" />
+              </Campo>
+            </div>
+          )}
+
 
           {fila.length > 0 && (
             <div className="overflow-x-auto rounded-md border border-border">
