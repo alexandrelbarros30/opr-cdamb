@@ -52,19 +52,22 @@ type Ficha = {
   coletes: { cautela: string; numero: string; autorizacao: string; data: string; validade: string }[];
 };
 
-type ItemConsulta = {
+type LinhaConsulta = {
   rg: string;
   nome: string;
   gh: string;
-  opm: string;
-  material: "arma" | "munição" | "colete";
-  numero: string;
-  calibre: string;
-  quantidade: string;
-  autorizacao: string;
-  cautela: string;
-  data: string;
-  validade: string;
+  arma: string;
+  calibreArma: string;
+  autorizacaoArma: string;
+  cautelaArma: string;
+  dataArma: string;
+  loteMunicao: string;
+  calibreMunicao: string;
+  quantidadeMunicao: string;
+  colete: string;
+  autorizacaoColete: string;
+  cautelaColete: string;
+  dataColete: string;
 };
 
 /** Converte "21-09-2026" ou "21/09/2026" em "2026-09-21" para comparar datas. */
@@ -73,22 +76,32 @@ function dataIso(valor: string) {
   return partes ? `${partes[3]}-${partes[2]}-${partes[1]}` : "";
 }
 
-function itensDaFicha(ficha: Ficha): ItemConsulta[] {
-  const base = { rg: ficha.rg, nome: ficha.nome, gh: ficha.gh, opm: ficha.opm };
-  return [
-    ...(ficha.armas ?? []).map((a) => ({
-      ...base, material: "arma" as const, numero: a.numero, calibre: "", quantidade: "1",
-      autorizacao: a.autorizacao, cautela: a.cautela, data: a.data, validade: a.validade,
-    })),
-    ...(ficha.municoes ?? []).map((m) => ({
-      ...base, material: "munição" as const, numero: m.lote, calibre: m.calibre, quantidade: m.quantidade,
-      autorizacao: "", cautela: m.cautela, data: m.data, validade: m.validade,
-    })),
-    ...(ficha.coletes ?? []).map((c) => ({
-      ...base, material: "colete" as const, numero: c.numero, calibre: "", quantidade: "1",
-      autorizacao: c.autorizacao, cautela: c.cautela, data: c.data, validade: c.validade,
-    })),
-  ];
+/** Uma linha por policial: arma + munição + colete lado a lado. */
+function linhaDaFicha(ficha: Ficha): LinhaConsulta {
+  const arma = (ficha.armas ?? [])[0];
+  const colete = (ficha.coletes ?? [])[0];
+  const municoes = ficha.municoes ?? [];
+  const quantidadeTotal = municoes.reduce((soma, m) => {
+    const numero = Number(String(m.quantidade).replace(/[^0-9,.-]/g, "").replace(",", "."));
+    return soma + (Number.isFinite(numero) ? numero : 0);
+  }, 0);
+  return {
+    rg: ficha.rg,
+    nome: ficha.nome,
+    gh: ficha.gh,
+    arma: arma?.numero ?? "",
+    calibreArma: "",
+    autorizacaoArma: arma?.autorizacao ?? "",
+    cautelaArma: arma?.cautela ?? "",
+    dataArma: arma?.data ?? "",
+    loteMunicao: municoes.map((m) => m.lote).filter(Boolean).join(" | "),
+    calibreMunicao: municoes.map((m) => m.calibre).filter(Boolean).join(" | "),
+    quantidadeMunicao: municoes.length ? String(quantidadeTotal) : "",
+    colete: colete?.numero ?? "",
+    autorizacaoColete: colete?.autorizacao ?? "",
+    cautelaColete: colete?.cautela ?? "",
+    dataColete: colete?.data ?? "",
+  };
 }
 
 type OperationStatus = {
