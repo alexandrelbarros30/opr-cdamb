@@ -53,15 +53,24 @@ if (!window.__SEI_RELAY_READY__) {
   }
 
   // O requerimento traz o RG do policial: "Requerimento CAUTELA AL CFP 113.013 (...)"
+  // Na árvore o nome costuma vir cortado ("... CFP 113"), então também olhamos o
+  // título (tooltip) do link, que guarda o nome completo do documento.
   function rgDoProcesso() {
-    for (const link of document.querySelectorAll("a,span,td")) {
-      const texto = limpo(link.innerText);
-      if (!/requerimento/i.test(texto)) continue;
-      const m = /(\d{3}\.?\d{3})/.exec(texto.replace(/\(\d{7,10}\)/g, ""));
+    const textos = [];
+    for (const el of document.querySelectorAll("a,span,td")) {
+      for (const bruto of [el.getAttribute?.("title"), el.getAttribute?.("aria-label"), limpo(el.innerText)]) {
+        const texto = limpo(bruto || "");
+        if (texto && /requerimento/i.test(texto)) textos.push(texto);
+      }
+    }
+    // Primeiro os textos completos (com RG no formato 113.087 ou 113087).
+    for (const texto of textos) {
+      const m = /(\d{3}\.\d{3}|\d{6})/.exec(texto.replace(/\(\d{7,10}\)/g, ""));
       if (m) return m[1].replace(/\D/g, "");
     }
     return "";
   }
+
 
   // ---------- Lista de processos (bloco interno / listagens) ----------
 
