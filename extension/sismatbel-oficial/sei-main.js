@@ -270,7 +270,7 @@
     console.log("Despachos já existentes:", [...antes]);
 
     if (!telaTipo() && !telaForm()) {
-      const incluir = botaoIncluir();
+      const incluir = await esperarBotaoIncluir();
       if (!incluir) throw new Error("Não achei o botão 'Incluir Documento'. Abra o processo e tente de novo.");
       clicar(incluir.el);
       for (let i = 0; i < 20 && !telaTipo() && !telaForm(); i += 1) await espera(500);
