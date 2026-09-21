@@ -547,6 +547,15 @@ function AutomacaoOficial() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-left font-display uppercase">
                   <tr>
+                    <th className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label="Selecionar todos"
+                        checked={fila.length > 0 && fila.every((linha) => linha.selecionada)}
+                        onChange={alternarTodasLinhas}
+                        disabled={executando}
+                      />
+                    </th>
                     <th className="px-3 py-2">RG</th>
                     <th className="px-3 py-2">Autorização</th>
                     <th className="px-3 py-2">Arma</th>
