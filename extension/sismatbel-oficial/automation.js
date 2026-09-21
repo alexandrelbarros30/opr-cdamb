@@ -210,7 +210,7 @@
     clickTab("ARMAS"); await wait(900);
     const jaTem = contarLinhas("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
     if (jaTem > 0) return `ignorado: policial ja possui arma cadastrada (${jaTem})`;
-    const scope = await showModal("ModalArma");
+    const scope = await abrirFormulario("ModalArma");
     setValue(field(scope, "oficio"), data.autorizacao);
     await wait(1200);
     await selectValue(field(scope, "nr_arma"), data.numero);
@@ -230,7 +230,7 @@
     const amount = Number(data.quantidade);
     if (current > 0) return `ignorado: policial já possui ${current} munição(ões) cadastrada(s)`;
     if (!Number.isFinite(amount) || amount <= 0 || current + amount > 50) throw new Error(`O total de munições do RG não pode ultrapassar 50 (atual: ${current}).`);
-    const scope = await showModal("ModalMunicao");
+    const scope = await abrirFormulario("ModalMunicao");
     const lot = field(scope, "lote", "nr_lote", "lotemun", "id_munic");
     await selectValue(lot, data.lote);
     const quantity = scope.querySelector('[name="qnt"],#qnt') || field(scope, "qnt", "qtd", "quantidade");
@@ -244,7 +244,7 @@
     clickTab("COLETE"); await wait(900);
     const jaTemColete = contarLinhas("Coletes Acautelados", "Colete Acautelado", "Coletes Acautelados do Policial");
     if (jaTemColete > 0) return `ignorado: policial ja possui colete cadastrado (${jaTemColete})`;
-    const scope = await showModal("ModalColete");
+    const scope = await abrirFormulario("ModalColete");
     setValue(field(scope, "noficio", "oficio"), data.autorizacao);
     await wait(1500);
     const labels = [...scope.querySelectorAll("label,span,div")];
