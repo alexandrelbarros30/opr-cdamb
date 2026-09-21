@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, CircleAlert, Download, FileSpreadsheet, LoaderCircle, PlugZap, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -180,12 +180,21 @@ function achar(linha: Record<string, unknown>, ...termos: string[]) {
   return chave ? String(linha[chave] ?? "").trim() : "";
 }
 
-function montarPayload(linha: Linha, itens: Itens): Payload {
+/** Lê "Autorização 141994968 - RG 112983" e devolve { rg, autorizacao }. */
+function lerAnotacao(texto: string) {
+  const achado = String(texto ?? "").match(/autoriza\S*\s*[:nº°]*\s*([\d.\-/]+)\s*[-–—]\s*rg\s*[:nº°]*\s*([\d.]+)/i);
+  if (!achado) return null;
+  return { autorizacao: (achado[1] ?? "").replace(/\D/g, ""), rg: (achado[2] ?? "").replace(/\D/g, "") };
+}
+
+function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, string> = {}): Payload {
+  const rg = linha.rg.replace(/\D/g, "");
+  const autorizacao = linha.autorizacao?.trim() || autorizacoes[rg] || "";
   return {
-    rg: linha.rg.replace(/\D/g, ""),
-    arma: itens.arma && linha.arma ? { autorizacao: linha.autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
+    rg,
+    arma: itens.arma && linha.arma ? { autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
     municao: itens.municao && linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
-    colete: itens.colete && linha.colete ? { autorizacao: linha.autorizacao, numero: linha.colete } : null,
+    colete: itens.colete && linha.colete ? { autorizacao, numero: linha.colete } : null,
   };
 }
 
@@ -239,6 +248,22 @@ function AutomacaoOficial() {
   const [blocoAtual, setBlocoAtual] = useState(1);
   const [listaColetes, setListaColetes] = useState("");
   const [consultando, setConsultando] = useState(false);
+
+  /** Autorizações lidas das anotações do bloco interno: { "112983": "141994968" }. */
+  const autorizacoesPorRg = useMemo(() => {
+    const mapa: Record<string, string> = {};
+    const textos = [
+      ...processosSei.map((p) => p.anotacao ?? ""),
+      ...resultadosSei.map((r) => r.anotacao ?? ""),
+      ...resultadosSei.map((r) => (r.rg && r.numero ? `Autorização ${r.numero} - RG ${r.rg}` : "")),
+    ];
+    for (const texto of textos) {
+      const lido = lerAnotacao(texto);
+      if (lido?.rg && lido.autorizacao) mapa[lido.rg] = lido.autorizacao;
+    }
+    return mapa;
+  }, [processosSei, resultadosSei]);
+
 
 
   async function testarConexao(mostrarAviso = true) {
@@ -491,7 +516,10 @@ function AutomacaoOficial() {
   }
 
   async function executar() {
-    if (!rg || !autorizacao || (incluirArma && !arma) || (incluirMunicao && !lote) || (incluirColete && !colete)) {
+    const rgLimpo = rg.replace(/\D/g, "");
+    const daLista = autorizacoesPorRg[rgLimpo] ?? "";
+    const autorizacaoFinal = autorizacao.trim() || daLista;
+    if (!rgLimpo || (incluirArma && !arma) || (incluirMunicao && !lote) || (incluirColete && !colete)) {
       toast.error("Preencha os dados selecionados antes de executar.");
       return;
     }
@@ -499,14 +527,22 @@ function AutomacaoOficial() {
       toast.error("Selecione ao menos um cadastro.");
       return;
     }
+    if ((incluirArma || incluirColete) && !autorizacaoFinal) {
+      toast.error(`Sem nº de autorização para o RG ${rgLimpo}. Rode "Anotar no bloco" ou informe o número.`);
+      return;
+    }
+    if (!autorizacao.trim() && daLista) {
+      setAutorizacao(daLista);
+      toast.success(`Autorização ${daLista} encontrada na listagem do bloco interno.`);
+    }
     setExecutando(true);
     setStatus({ state: "preparando", message: "Conectando ao SisMatBel oficial...", steps: { arma: "aguardando", municao: "aguardando", colete: "aguardando" } });
     try {
       const final = await rodar({
-        rg: rg.replace(/\D/g, ""),
-        arma: incluirArma ? { autorizacao, numero: arma.trim(), carregadores: Number(carregadores) } : null,
+        rg: rgLimpo,
+        arma: incluirArma ? { autorizacao: autorizacaoFinal, numero: arma.trim(), carregadores: Number(carregadores) } : null,
         municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
-        colete: incluirColete ? { autorizacao, numero: colete.trim() } : null,
+        colete: incluirColete ? { autorizacao: autorizacaoFinal, numero: colete.trim() } : null,
       });
       toast.success(final.message);
     } catch (error) {
@@ -615,7 +651,7 @@ function AutomacaoOficial() {
       if (!linha.selecionada) continue;
       atualizarLinha(i, { situacao: "executando", detalhe: "Consultando a ficha..." });
       try {
-        const final = await rodar({ ...montarPayload(comPadroes(linha), itens), somenteConsulta: true });
+        const final = await rodar({ ...montarPayload(comPadroes(linha), itens, autorizacoesPorRg), somenteConsulta: true });
         atualizarLinha(i, { situacao: "aguardando", detalhe: final.message });
       } catch (error) {
         atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha na consulta." });
@@ -639,9 +675,17 @@ function AutomacaoOficial() {
     for (let i = 0; i < fila.length; i += 1) {
       const linha = fila[i]!;
       if (!linha.selecionada || linha.situacao === "concluido") continue;
+      const payload = montarPayload(comPadroes(linha), itens, autorizacoesPorRg);
+      if ((payload.arma && !payload.arma.autorizacao) || (payload.colete && !payload.colete.autorizacao)) {
+        atualizarLinha(i, {
+          situacao: "erro",
+          detalhe: `Sem nº de autorização para o RG ${payload.rg}. Rode "Anotar no bloco" para trazer a autorização do SEI.`,
+        });
+        continue;
+      }
       atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
       try {
-        const final = await rodar(montarPayload(comPadroes(linha), itens));
+        const final = await rodar(payload);
         const ignorados = Object.entries(final.steps || {})
           .filter(([, valor]) => String(valor).startsWith("ignorado"))
           .map(([nome, valor]) => `${nome}: ${String(valor).replace("ignorado: ", "")}`);
@@ -881,7 +925,11 @@ function AutomacaoOficial() {
                         />
                       </td>
                       <td className="px-3 py-2">{linha.rg}</td>
-                      <td className="px-3 py-2">{linha.autorizacao}</td>
+                      <td className="px-3 py-2">
+                        {linha.autorizacao || autorizacoesPorRg[linha.rg.replace(/\D/g, "")] || (
+                          <span className="text-xs text-warning">sem autorização</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2">{linha.arma}</td>
                       <td className="px-3 py-2">{linha.carregadores}</td>
                       <td className="px-3 py-2">{linha.lote}</td>
