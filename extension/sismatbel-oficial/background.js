@@ -209,17 +209,53 @@ async function gerarDespachoSei(modelo, processo) {
       target: { tabId: tab.id },
       world: "MAIN",
       args: [modelo],
-      func: (modeloDespacho) =>
-        window.SEI.gerar(modeloDespacho)
-          .then((dados) => ({ ok: true, numero: dados.autorizacao, rg: dados.rg || "" }))
-          .catch((erro) => ({ ok: false, erro: String(erro?.message || erro) })),
+      func: (modeloDespacho) => {
+        window.__seiNaoFecharAba = true;
+        return window.SEI.gerar(modeloDespacho)
+          .then((dados) => {
+            const saida = { ok: true, numero: dados.autorizacao, rg: dados.rg || "" };
+            try { localStorage.setItem("SEI_ULTIMO_RESULTADO", JSON.stringify(saida)); } catch (_) {}
+            return saida;
+          })
+          .catch((erro) => ({ ok: false, erro: String(erro?.message || erro) }));
+      },
     })
-    .catch((error) => falhar(`A automação não rodou na aba do SEI: ${error.message}`));
-  const resposta = resultados?.[0]?.result;
+    .catch(() => null);
+  let resposta = resultados?.[0]?.result;
+  // Se a aba/frame sumiu durante o fechamento das janelas, buscamos o resultado guardado.
+  if (!resposta) resposta = await resultadoGuardado(tab.id);
   if (!resposta) falhar("A aba do SEI não respondeu. Recarregue a página do processo e tente de novo.");
   if (!resposta.ok) falhar(resposta.erro || "Não consegui gerar o Despacho.");
   anotar(`autorização gerada: ${resposta.numero}`);
+  if (processo) await chrome.tabs.remove(tab.id).catch(() => {});
   return { numero: resposta.numero, rg: resposta.rg || "", log };
+}
+
+// Lê o último resultado guardado pelo motor, em qualquer aba do SEI ainda aberta.
+async function resultadoGuardado(tabPreferido) {
+  const tabs = await abasSei();
+  const ordem = [...tabs].sort((a) => (a.id === tabPreferido ? -1 : 1));
+  for (const tab of ordem) {
+    const r = await chrome.scripting
+      .executeScript({
+        target: { tabId: tab.id },
+        world: "MAIN",
+        func: () => {
+          try {
+            const bruto = localStorage.getItem("SEI_ULTIMO_RESULTADO");
+            if (!bruto) return null;
+            localStorage.removeItem("SEI_ULTIMO_RESULTADO");
+            return JSON.parse(bruto);
+          } catch (_) {
+            return null;
+          }
+        },
+      })
+      .catch(() => null);
+    const dado = r?.[0]?.result;
+    if (dado?.numero) return dado;
+  }
+  return null;
 }
 
 // eslint-disable-next-line no-unused-vars
