@@ -213,7 +213,13 @@ async function gerarDespachoSei(modelo, processo) {
         window.__seiNaoFecharAba = true;
         return window.SEI.gerar(modeloDespacho)
           .then((dados) => {
-            const saida = { ok: true, numero: dados.autorizacao, rg: dados.rg || "" };
+            const saida = {
+              ok: true,
+              numero: dados.autorizacao,
+              rg: dados.rg || "",
+              anotacao: dados.anotacao || "",
+              anotacaoErro: dados.anotacaoErro || "",
+            };
             try { localStorage.setItem("SEI_ULTIMO_RESULTADO", JSON.stringify(saida)); } catch (_) {}
             return saida;
           })
