@@ -293,15 +293,93 @@
         const dados = { autorizacao: novo, rg: rg() };
         console.log("%cNº de autorização: " + novo + (dados.rg ? " — RG " + dados.rg : ""), "color:#0a0;font-weight:bold");
         await espera(2000);
-        await fecharJanelas();
+        await fecharDespacho();
+        try {
+          await anotarProcesso(`Autorização ${novo}${dados.rg ? " - RG " + dados.rg : ""}`);
+        } catch (e) {
+          console.warn("Não consegui registrar a anotação:", e.message);
+        }
+        await fecharAba();
         return dados;
       }
     }
     throw new Error("O documento foi salvo, mas não consegui ler o novo número na árvore.");
   }
 
+  // ---------- Anotações do processo ----------
+
+  function janelasAuxiliares() {
+    const lista = [];
+    for (const w of abertas) {
+      try { if (w && !w.closed && w.document) lista.push(w.document); } catch {}
+    }
+    return [...docs(), ...lista];
+  }
+
+  function campoAnotacao() {
+    for (const doc of janelasAuxiliares()) {
+      const el =
+        doc.getElementById?.("txaDescricao") ||
+        [...doc.querySelectorAll("textarea")].find((t) => visivel(t));
+      if (el) return { el, doc };
+    }
+    return null;
+  }
+
+  function botaoAnotacoes() {
+    return achar("a,img,button,input[type=image],div[onclick],span[onclick]", (el) => {
+      const rotulo = limpo(
+        [el.title, el.alt, el.getAttribute("aria-label"), el.innerText].filter(Boolean).join(" "),
+      ).toLowerCase();
+      const href = String(el.getAttribute("href") || "");
+      const onclick = String(el.getAttribute("onclick") || "");
+      const src = String(el.getAttribute("src") || el.querySelector?.("img")?.getAttribute("src") || "");
+      return (
+        /anotac/i.test(rotulo) ||
+        /criar uma nota/i.test(rotulo) ||
+        /anotacao_registrar|anotacao_cadastrar/i.test(href + " " + onclick) ||
+        /anotacao/i.test(src)
+      );
+    });
+  }
+
+  async function anotarProcesso(texto) {
+    vigiarAberturas();
+    let campo = campoAnotacao();
+    if (!campo) {
+      const botao = botaoAnotacoes();
+      if (!botao) throw new Error("Não achei o botão 'Anotações'.");
+      clicar(botao.el);
+      for (let i = 0; i < 24 && !campo; i += 1) {
+        await espera(500);
+        campo = campoAnotacao();
+      }
+    }
+    if (!campo) throw new Error("A tela de anotação não abriu.");
+
+    const atual = limpo(campo.el.value);
+    preencher(campo.el, atual ? `${atual}\n${texto}` : texto);
+    await espera(300);
+
+    const doc = campo.doc;
+    const salvar =
+      doc.getElementById?.("btnSalvar") ||
+      [...doc.querySelectorAll("button,input[type=submit],input[type=button],a")].find(
+        (el) => visivel(el) && /^(salvar|gravar|ok)$/i.test(limpo(el.innerText || el.value)),
+      );
+    if (!salvar) throw new Error("Não achei o botão Salvar da anotação.");
+    salvar.click();
+    await espera(1500);
+    console.log("Anotação registrada:", texto);
+  }
+
   // Fecha a janela do Despacho (janela separada do navegador) e a aba do processo
   async function fecharJanelas() {
+    await fecharDespacho();
+    await fecharAba();
+  }
+
+  async function fecharDespacho() {
     // 1) janelas abertas pelo SEI (editor do Despacho)
     let fechou = 0;
     for (const w of abertas.splice(0)) {
@@ -336,12 +414,12 @@
     }
 
     await espera(800);
+    console.log("Fechamento: " + fechou + " janela(s) do despacho.");
+  }
 
-    // 3) fecha a aba do processo no navegador (a extensão fecha por conta própria)
-    if (window.__seiNaoFecharAba) {
-      console.log("Fechamento: " + fechou + " janela(s) do despacho (aba mantida).");
-      return;
-    }
+  async function fecharAba() {
+    // a extensão fecha a aba por conta própria quando roda pela plataforma
+    if (window.__seiNaoFecharAba) return;
     try { window.top.opener = window.top.opener || window.top; } catch {}
     try { window.top.close(); } catch {}
     await espera(600);
@@ -351,7 +429,6 @@
           "Feche esta aba com Ctrl+W (ou Alt+F4 na janela do despacho).",
       );
     }
-    console.log("Fechamento: " + fechou + " janela(s) do despacho.");
   }
 
   function ver() {
@@ -384,6 +461,6 @@
   }
   vigiarAberturas();
 
-  window.SEI = { gerar, numero: despachos, rg, ver, fechar: fecharJanelas, MODELO_PADRAO };
-  console.log("%cSEI pronto (v3). Rode: SEI.gerar()", "color:#09f;font-weight:bold");
+  window.SEI = { gerar, numero: despachos, rg, ver, fechar: fecharJanelas, anotar: anotarProcesso, MODELO_PADRAO };
+  console.log("%cSEI pronto (v4). Rode: SEI.gerar()", "color:#09f;font-weight:bold");
 })();
