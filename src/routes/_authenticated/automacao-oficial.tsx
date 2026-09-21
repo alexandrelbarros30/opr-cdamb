@@ -516,7 +516,10 @@ function AutomacaoOficial() {
   }
 
   async function executar() {
-    if (!rg || !autorizacao || (incluirArma && !arma) || (incluirMunicao && !lote) || (incluirColete && !colete)) {
+    const rgLimpo = rg.replace(/\D/g, "");
+    const daLista = autorizacoesPorRg[rgLimpo] ?? "";
+    const autorizacaoFinal = autorizacao.trim() || daLista;
+    if (!rgLimpo || (incluirArma && !arma) || (incluirMunicao && !lote) || (incluirColete && !colete)) {
       toast.error("Preencha os dados selecionados antes de executar.");
       return;
     }
@@ -524,14 +527,22 @@ function AutomacaoOficial() {
       toast.error("Selecione ao menos um cadastro.");
       return;
     }
+    if ((incluirArma || incluirColete) && !autorizacaoFinal) {
+      toast.error(`Sem nº de autorização para o RG ${rgLimpo}. Rode "Anotar no bloco" ou informe o número.`);
+      return;
+    }
+    if (!autorizacao.trim() && daLista) {
+      setAutorizacao(daLista);
+      toast.success(`Autorização ${daLista} encontrada na listagem do bloco interno.`);
+    }
     setExecutando(true);
     setStatus({ state: "preparando", message: "Conectando ao SisMatBel oficial...", steps: { arma: "aguardando", municao: "aguardando", colete: "aguardando" } });
     try {
       const final = await rodar({
-        rg: rg.replace(/\D/g, ""),
-        arma: incluirArma ? { autorizacao, numero: arma.trim(), carregadores: Number(carregadores) } : null,
+        rg: rgLimpo,
+        arma: incluirArma ? { autorizacao: autorizacaoFinal, numero: arma.trim(), carregadores: Number(carregadores) } : null,
         municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
-        colete: incluirColete ? { autorizacao, numero: colete.trim() } : null,
+        colete: incluirColete ? { autorizacao: autorizacaoFinal, numero: colete.trim() } : null,
       });
       toast.success(final.message);
     } catch (error) {
