@@ -919,7 +919,7 @@ function AutomacaoOficial() {
                 {consultandoMateriais ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                 Consultar materiais
               </Button>
-              <Button variant="outline" onClick={baixarConsulta} disabled={itensConsulta.length === 0} className="gap-2">
+              <Button variant="outline" onClick={baixarConsulta} disabled={linhasConsulta.length === 0} className="gap-2">
                 <Download className="size-4" /> Baixar planilha
               </Button>
             </div>
