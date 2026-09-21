@@ -429,7 +429,6 @@
           "Feche esta aba com Ctrl+W (ou Alt+F4 na janela do despacho).",
       );
     }
-    console.log("Fechamento: " + fechou + " janela(s) do despacho.");
   }
 
   function ver() {
