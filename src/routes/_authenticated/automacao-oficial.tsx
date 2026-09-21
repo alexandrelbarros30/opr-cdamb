@@ -34,6 +34,8 @@ type ExtensionResponse = {
   numero?: string;
   rg?: string;
   despachos?: { texto: string; numero: string }[];
+  processos?: { numero: string; sequencia: string }[];
+  aberto?: string;
   frames?: unknown[];
 };
 type OperationStatus = {
@@ -122,6 +124,9 @@ function AutomacaoOficial() {
   const [gerandoSei, setGerandoSei] = useState(false);
   const [modelo, setModelo] = useState("131735462");
   const [despachosSei, setDespachosSei] = useState<{ texto: string; numero: string }[]>([]);
+  const [listandoSei, setListandoSei] = useState(false);
+  const [processo, setProcesso] = useState("");
+  const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
   const [carregadores, setCarregadores] = useState("4");
@@ -181,11 +186,27 @@ function AutomacaoOficial() {
     }
   }
 
+  /** Lista os processos da tela do SEI (bloco interno / pesquisa). */
+  async function listarProcessosSei() {
+    setListandoSei(true);
+    try {
+      const resposta = await enviar({ type: "SEI_PROCESSOS" });
+      const lista = resposta.processos ?? [];
+      setProcessosSei(lista);
+      if (!processo && lista[0]) setProcesso(lista[0].numero);
+      toast.success(`${lista.length} processo(s) encontrado(s) na tela do SEI.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível listar os processos do SEI.");
+    } finally {
+      setListandoSei(false);
+    }
+  }
+
   /** Gera o Despacho no SEI (documento modelo + acesso restrito) e traz o número criado. */
   async function gerarDespachoSei() {
     setGerandoSei(true);
     try {
-      const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo });
+      const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo, processo });
       if (resposta.numero) {
         setAutorizacao(resposta.numero);
         toast.success(`Despacho ${resposta.numero} gerado no SEI.`);
