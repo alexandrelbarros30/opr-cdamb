@@ -161,25 +161,41 @@ async function abrirProcessoSei(processo) {
 
 // Gera o Despacho (documento modelo + acesso restrito) e devolve o número criado.
 async function gerarDespachoSei(modelo, processo) {
-  if (processo) await abrirProcessoSei(processo);
+  const log = [];
+  const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
+  const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
+
+  if (processo) {
+    anotar(`Abrindo processo ${processo}`);
+    try { await abrirProcessoSei(processo); } catch (error) { anotar(error.message); falhar(error.message); }
+    anotar("Processo aberto");
+  }
   const antes = await despachosAtuais();
   let salvo = false;
   const fim = Date.now() + 90000;
   while (Date.now() < fim && !salvo) {
     const respostas = await perguntarAoSei({ type: "SEI_DESPACHO_PASSO", modelo }).catch(() => []);
+    for (const r of respostas) {
+      if (!r?.etapa || r.etapa === "aguardando") continue;
+      anotar(`${r.etapa} — ${(r.tela?.titulo || r.url || "").slice(0, 60)}`);
+    }
+    if (!respostas.some((r) => r?.etapa && r.etapa !== "aguardando")) {
+      const tela = respostas.map((r) => r.tela).filter(Boolean).at(-1);
+      anotar(`sem ação — botões vistos: ${(tela?.botoes || []).join(" | ").slice(0, 160) || "nenhum"}`);
+    }
     salvo = respostas.some((r) => r.etapa === "salvo");
     if (!salvo) await espera(1200);
   }
-  if (!salvo) throw new Error("Não consegui concluir a geração do Despacho. Deixe o processo aberto no SEI e tente de novo.");
+  if (!salvo) falhar("Não consegui concluir a geração do Despacho. Deixe o processo aberto no SEI e tente de novo.");
   const limite = Date.now() + 45000;
   while (Date.now() < limite) {
     await espera(1500);
     const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }).catch(() => []);
     const novos = [];
     for (const r of respostas) for (const d of r.despachos || []) if (d.numero && !antes.has(d.numero)) novos.push(d.numero);
-    if (novos.length) return { numero: novos.at(-1), rg: respostas.map((r) => r.rg).find(Boolean) || "" };
+    if (novos.length) return { numero: novos.at(-1), rg: respostas.map((r) => r.rg).find(Boolean) || "", log };
   }
-  throw new Error("O Despacho foi salvo, mas não consegui ler o novo número na árvore do processo.");
+  falhar("O Despacho foi salvo, mas não consegui ler o novo número na árvore do processo.");
 }
 
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
@@ -242,7 +258,7 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       return;
     }
     sendResponse({ ok: false, error: "Comando desconhecido." });
-  })().catch((error) => sendResponse({ ok: false, error: error.message }));
+  })().catch((error) => sendResponse({ ok: false, log: error?.log, error: error.message }));
   return true;
 });
 
