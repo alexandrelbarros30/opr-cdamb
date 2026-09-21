@@ -583,7 +583,11 @@ function AutomacaoOficial() {
               <Campo label="Documento modelo">
                 <Input value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="131735462" />
               </Campo>
+              <Campo label="Bloco interno">
+                <Input value={bloco} onChange={(e) => setBloco(e.target.value)} placeholder="1413413" inputMode="numeric" />
+              </Campo>
             </div>
+
             {processosSei.length > 0 && (
               <div className="mt-3 rounded-md border border-border">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
