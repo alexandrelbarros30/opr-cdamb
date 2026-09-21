@@ -197,19 +197,28 @@ async function gerarDespachoSei(modelo, processo) {
     try { tabProcessoId = await abrirProcessoSei(processo); } catch (error) { anotar(error.message); falhar(error.message); }
     anotar("Processo aberto");
   }
-  // Motor completo (igual ao script do DevTools): roda tudo no frame principal da aba.
+  // Motor completo: roda o MESMO script do DevTools (sei-main.js) no contexto da página
+  // (mundo principal), para que os avisos e janelas do SEI sejam controlados como no Console.
   const tab = tabProcessoId ? await chrome.tabs.get(tabProcessoId).catch(() => null) : await abaSei();
   if (!tab?.id) falhar("Abra o SEI no Chrome, dentro do processo, e tente de novo.");
-  try { await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["sei.js"] }); } catch (_) { /* já injetado */ }
-  const resposta = await new Promise((resolve) => {
-    chrome.tabs.sendMessage(tab.id, { type: "SEI_GERAR", modelo, fechar: true }, { frameId: 0 }, (r) => {
-      void chrome.runtime.lastError;
-      resolve(r);
-    });
-  });
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["sei-main.js"], world: "MAIN" })
+    .catch((error) => falhar(`Não consegui preparar a automação na aba do SEI: ${error.message}`));
+  anotar("motor do DevTools carregado na página");
+  const resultados = await chrome.scripting
+    .executeScript({
+      target: { tabId: tab.id },
+      world: "MAIN",
+      args: [modelo],
+      func: (modeloDespacho) =>
+        window.SEI.gerar(modeloDespacho)
+          .then((dados) => ({ ok: true, numero: dados.autorizacao, rg: dados.rg || "" }))
+          .catch((erro) => ({ ok: false, erro: String(erro?.message || erro) })),
+    })
+    .catch((error) => falhar(`A automação não rodou na aba do SEI: ${error.message}`));
+  const resposta = resultados?.[0]?.result;
   if (!resposta) falhar("A aba do SEI não respondeu. Recarregue a página do processo e tente de novo.");
-  for (const linha of resposta.log || []) anotar(linha);
   if (!resposta.ok) falhar(resposta.erro || "Não consegui gerar o Despacho.");
+  anotar(`autorização gerada: ${resposta.numero}`);
   return { numero: resposta.numero, rg: resposta.rg || "", log };
 }
 
