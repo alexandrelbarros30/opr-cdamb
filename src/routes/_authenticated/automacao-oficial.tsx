@@ -131,6 +131,8 @@ function AutomacaoOficial() {
   const [processo, setProcesso] = useState("");
   const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string }[]>([]);
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
+  const [faixaDe, setFaixaDe] = useState("");
+  const [faixaAte, setFaixaAte] = useState("");
   const [gerandoBloco, setGerandoBloco] = useState(false);
   const [logSei, setLogSei] = useState<string[]>([]);
   const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string }[]>([]);
@@ -239,6 +241,30 @@ function AutomacaoOficial() {
     setSelecionadosSei((atual) =>
       atual.length === processosSei.length ? [] : processosSei.map((p) => p.numero),
     );
+  }
+
+  /** Marca todos os processos cuja posição esteja entre os dois números informados. */
+  function selecionarFaixa() {
+    const a = Number(faixaDe);
+    const b = Number(faixaAte);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || !faixaDe || !faixaAte) {
+      toast.error("Informe as duas posições, por exemplo de 336 até 170.");
+      return;
+    }
+    const menor = Math.min(a, b);
+    const maior = Math.max(a, b);
+    const escolhidos = processosSei
+      .filter((p) => {
+        const s = Number(p.sequencia);
+        return Number.isFinite(s) && s >= menor && s <= maior;
+      })
+      .map((p) => p.numero);
+    if (!escolhidos.length) {
+      toast.error("Nenhum processo encontrado nessa faixa de posições.");
+      return;
+    }
+    setSelecionadosSei(escolhidos);
+    toast.success(`${escolhidos.length} processos selecionados (da posição ${menor} até ${maior}).`);
   }
 
   /** Gera o Despacho em todos os processos selecionados, um após o outro. */
@@ -528,6 +554,30 @@ function AutomacaoOficial() {
                   <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || !selecionadosSei.length}>
                     {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                     {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-end gap-2 border-b border-border px-3 py-2">
+                  <span className="text-sm text-muted-foreground">Selecionar da posição</span>
+                  <Input
+                    value={faixaDe}
+                    onChange={(e) => setFaixaDe(e.target.value)}
+                    placeholder="336"
+                    inputMode="numeric"
+                    className="h-8 w-24"
+                  />
+                  <span className="text-sm text-muted-foreground">até</span>
+                  <Input
+                    value={faixaAte}
+                    onChange={(e) => setFaixaAte(e.target.value)}
+                    placeholder="170"
+                    inputMode="numeric"
+                    className="h-8 w-24"
+                  />
+                  <Button type="button" size="sm" variant="secondary" onClick={selecionarFaixa}>
+                    Aplicar faixa
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setSelecionadosSei([])}>
+                    Limpar seleção
                   </Button>
                 </div>
                 <div className="max-h-56 overflow-auto">
