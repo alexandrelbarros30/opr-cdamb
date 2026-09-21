@@ -698,6 +698,16 @@ function AutomacaoOficial() {
 
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
+  const itensConsulta = fichas.flatMap(itensDaFicha).filter((item) => {
+    if (filtroRg && !item.rg.includes(filtroRg.replace(/\D/g, ""))) return false;
+    if (filtroGh && !semAcento(item.gh).includes(semAcento(filtroGh))) return false;
+    const iso = dataIso(item.data);
+    if (filtroDe && (!iso || iso < filtroDe)) return false;
+    if (filtroAte && (!iso || iso > filtroAte)) return false;
+    return true;
+  });
+
+
 
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
