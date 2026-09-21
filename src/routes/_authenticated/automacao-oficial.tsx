@@ -679,12 +679,12 @@ function AutomacaoOficial() {
                         >
                           Autorização {item.numero}{item.rg ? ` — RG ${item.rg}` : ""}
                         </button>
-                      ) : (
-                        <span className="text-destructive">{item.erro}</span>
-                      )}
+                      ) : null}
+                      {item.erro ? <span className="text-destructive">{item.erro}</span> : null}
                       {item.anotacao ? (
                         <span className="text-xs text-muted-foreground">anotado: {item.anotacao}</span>
                       ) : null}
+
                     </li>
                   ))}
                 </ul>
