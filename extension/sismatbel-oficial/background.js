@@ -135,8 +135,33 @@ async function despachosAtuais() {
   return numeros;
 }
 
+async function listarProcessosSei() {
+  const respostas = await perguntarAoSei({ type: "SEI_PROCESSOS" });
+  const processos = [];
+  for (const r of respostas) {
+    for (const p of r.processos || []) if (!processos.some((i) => i.numero === p.numero)) processos.push(p);
+  }
+  processos.sort((a, b) => (Number(a.sequencia) || 0) - (Number(b.sequencia) || 0));
+  return { processos, aberto: respostas.map((r) => r.aberto).find(Boolean) || "" };
+}
+
+// Abre o processo na listagem do bloco e espera a árvore do processo carregar.
+async function abrirProcessoSei(processo) {
+  const respostas = await perguntarAoSei({ type: "SEI_ABRIR_PROCESSO", processo });
+  if (!respostas.some((r) => r.ok)) throw new Error(`Não encontrei o processo ${processo} na listagem aberta do SEI.`);
+  const limite = Date.now() + 30000;
+  while (Date.now() < limite) {
+    await espera(1500);
+    const r = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }).catch(() => []);
+    const temArvore = r.some((item) => (item.dados?.despachos || []).length || item.dados?.rg);
+    if (temArvore) return true;
+  }
+  throw new Error("O processo foi aberto, mas a árvore de documentos não carregou a tempo.");
+}
+
 // Gera o Despacho (documento modelo + acesso restrito) e devolve o número criado.
-async function gerarDespachoSei(modelo) {
+async function gerarDespachoSei(modelo, processo) {
+  if (processo) await abrirProcessoSei(processo);
   const antes = await despachosAtuais();
   let salvo = false;
   const fim = Date.now() + 90000;
@@ -191,8 +216,23 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       sendResponse({ ok: Boolean(rg), rg, error: rg ? undefined : "Não encontrei o RG no requerimento do processo aberto." });
       return;
     }
+    if (message?.type === "SEI_PROCESSOS") {
+      const { processos, aberto } = await listarProcessosSei();
+      sendResponse({
+        ok: processos.length > 0,
+        processos,
+        aberto,
+        error: processos.length ? undefined : "Não encontrei processos na tela do SEI aberta.",
+      });
+      return;
+    }
+    if (message?.type === "SEI_ABRIR_PROCESSO") {
+      await abrirProcessoSei(message.processo);
+      sendResponse({ ok: true });
+      return;
+    }
     if (message?.type === "SEI_GERAR_DESPACHO") {
-      const resultado = await gerarDespachoSei(message.modelo || "131735462");
+      const resultado = await gerarDespachoSei(message.modelo || "131735462", message.processo || "");
       sendResponse({ ok: true, ...resultado });
       return;
     }
