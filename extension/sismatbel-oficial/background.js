@@ -321,9 +321,15 @@ async function anotarBlocoSei(processo, bloco) {
     anotar("aba do processo fechada");
   }
 
+  // Voltamos para a listagem do bloco ANTES de anotar. Quando o SEI abre o
+  // processo na mesma aba, a aba de origem deixou de mostrar a lista e o
+  // ícone de Anotações não existe mais nela.
+  const tabListagem = await voltarParaListagem(abertura.tabOrigemId, bloco, anotar);
+  await chrome.tabs.update(tabListagem, { active: true }).catch(() => {});
+  await espera(500);
 
   const texto = `Autorização ${numero}${rg ? ` - RG ${formatarRg(rg)}` : ""}`;
-  const respostas = await perguntarNaAbaSei({ id: abertura.tabOrigemId }, { type: "SEI_ANOTAR_BLOCO", processo, texto });
+  const respostas = await perguntarNaAbaSei({ id: tabListagem }, { type: "SEI_ANOTAR_BLOCO", processo, texto });
   const boa = respostas.find((r) => r?.ok);
   if (!boa) {
     const erro = respostas.find((r) => r && !r.ignorar && r.erro);
@@ -331,6 +337,36 @@ async function anotarBlocoSei(processo, bloco) {
   }
   for (const t of boa.log || []) anotar(t);
   return { numero, rg: formatarRg(rg), texto, repetida: Boolean(boa.repetida), log };
+}
+
+// Garante que a aba informada esteja de novo na listagem do bloco interno,
+// com a lista de processos carregada. Se ela navegou para dentro do processo,
+// recarregamos a listagem do bloco na própria aba.
+async function voltarParaListagem(tabId, bloco, anotar = () => {}) {
+  const temLista = async (id) => {
+    const r = await perguntarNaAbaSei({ id }, { type: "SEI_PROCESSOS" }).catch(() => []);
+    return r.some((x) => (x.processos || []).length);
+  };
+  if (await temLista(tabId)) return tabId;
+
+  const numeroBloco = String(bloco || "").replace(/\D/g, "");
+  if (numeroBloco) {
+    anotar("voltando para a listagem do bloco");
+    const url = `https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_bloco_listar&id_bloco=${numeroBloco}`;
+    await chrome.tabs.update(tabId, { url }).catch(() => {});
+    const limite = Date.now() + 30000;
+    while (Date.now() < limite) {
+      await espera(1500);
+      if (await temLista(tabId)) return tabId;
+    }
+  }
+  // Última tentativa: qualquer outra aba do SEI que ainda mostre a listagem.
+  for (const tab of await abasSei()) {
+    if (tab.id !== tabId && (await temLista(tab.id))) return tab.id;
+  }
+  const erro = new Error("Não consegui voltar para a listagem do bloco interno para gravar a anotação.");
+  erro.log = [];
+  throw erro;
 }
 
 // Lê o último resultado guardado pelo motor, em qualquer aba do SEI ainda aberta.
