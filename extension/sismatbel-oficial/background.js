@@ -126,6 +126,37 @@ async function perguntarAoSei(message) {
   return respostas;
 }
 
+const espera = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function despachosAtuais() {
+  const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }).catch(() => []);
+  const numeros = new Set();
+  for (const r of respostas) for (const d of r.despachos || []) if (d.numero) numeros.add(d.numero);
+  return numeros;
+}
+
+// Gera o Despacho (documento modelo + acesso restrito) e devolve o número criado.
+async function gerarDespachoSei(modelo) {
+  const antes = await despachosAtuais();
+  let salvo = false;
+  const fim = Date.now() + 90000;
+  while (Date.now() < fim && !salvo) {
+    const respostas = await perguntarAoSei({ type: "SEI_DESPACHO_PASSO", modelo }).catch(() => []);
+    salvo = respostas.some((r) => r.etapa === "salvo");
+    if (!salvo) await espera(1200);
+  }
+  if (!salvo) throw new Error("Não consegui concluir a geração do Despacho. Deixe o processo aberto no SEI e tente de novo.");
+  const limite = Date.now() + 45000;
+  while (Date.now() < limite) {
+    await espera(1500);
+    const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }).catch(() => []);
+    const novos = [];
+    for (const r of respostas) for (const d of r.despachos || []) if (d.numero && !antes.has(d.numero)) novos.push(d.numero);
+    if (novos.length) return { numero: novos.at(-1), rg: respostas.map((r) => r.rg).find(Boolean) || "" };
+  }
+  throw new Error("O Despacho foi salvo, mas não consegui ler o novo número na árvore do processo.");
+}
+
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
   (async () => {
     if (message?.type === "SISMATBEL_PING") {
@@ -152,6 +183,17 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
         despachos: respostas.flatMap((r) => r.despachos || []),
         error: melhor.numero ? undefined : "Não encontrei o número do Despacho na tela do SEI aberta.",
       });
+      return;
+    }
+    if (message?.type === "SEI_RG") {
+      const respostas = await perguntarAoSei({ type: "SEI_NUMERO" });
+      const rg = respostas.map((r) => r.rg).find(Boolean) || "";
+      sendResponse({ ok: Boolean(rg), rg, error: rg ? undefined : "Não encontrei o RG no requerimento do processo aberto." });
+      return;
+    }
+    if (message?.type === "SEI_GERAR_DESPACHO") {
+      const resultado = await gerarDespachoSei(message.modelo || "131735462");
+      sendResponse({ ok: true, ...resultado });
       return;
     }
     if (message?.type === "SEI_DIAGNOSTICO") {

@@ -32,6 +32,7 @@ type ExtensionResponse = {
   error?: string;
   status?: OperationStatus | null;
   numero?: string;
+  rg?: string;
   despachos?: { texto: string; numero: string }[];
   frames?: unknown[];
 };
@@ -118,6 +119,8 @@ function AutomacaoOficial() {
   const [rg, setRg] = useState("");
   const [autorizacao, setAutorizacao] = useState("");
   const [buscandoSei, setBuscandoSei] = useState(false);
+  const [gerandoSei, setGerandoSei] = useState(false);
+  const [modelo, setModelo] = useState("131735462");
   const [despachosSei, setDespachosSei] = useState<{ texto: string; numero: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
@@ -175,6 +178,23 @@ function AutomacaoOficial() {
       toast.error(error instanceof Error ? error.message : "Não foi possível ler o SEI.");
     } finally {
       setBuscandoSei(false);
+    }
+  }
+
+  /** Gera o Despacho no SEI (documento modelo + acesso restrito) e traz o número criado. */
+  async function gerarDespachoSei() {
+    setGerandoSei(true);
+    try {
+      const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo });
+      if (resposta.numero) {
+        setAutorizacao(resposta.numero);
+        toast.success(`Despacho ${resposta.numero} gerado no SEI.`);
+      }
+      if (resposta.rg && !rg) setRg(resposta.rg);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível gerar o Despacho no SEI.");
+    } finally {
+      setGerandoSei(false);
     }
   }
 
@@ -386,16 +406,25 @@ function AutomacaoOficial() {
               <div>
                 <h3 className="font-display uppercase">Número do SEI</h3>
                 <p className="text-sm text-muted-foreground">
-                  Abra o processo no SEI com o Despacho já gerado e traga o número para o campo de autorização.
+                  Com o processo aberto no SEI, gere o Despacho automaticamente ou traga um número já existente.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={gerarDespachoSei} disabled={gerandoSei}>
+                  {gerandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                  Gerar Despacho no SEI
+                </Button>
                 <Button type="button" variant="outline" onClick={lerNumeroSei} disabled={buscandoSei}>
                   {buscandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                   Trazer número do SEI
                 </Button>
                 <Button type="button" variant="ghost" onClick={inspecionarSei}>Inspecionar tela do SEI</Button>
               </div>
+            </div>
+            <div className="mt-3 max-w-xs">
+              <Campo label="Documento modelo">
+                <Input value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="131735462" />
+              </Campo>
             </div>
             {despachosSei.length > 0 && (
               <ul className="mt-3 space-y-1 text-sm">
