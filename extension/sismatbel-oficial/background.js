@@ -274,10 +274,8 @@ async function gerarDespachoSei(modelo, processo, bloco) {
   return { numero: resposta.numero, rg: resposta.rg || "", anotacao: resposta.anotacao || "", anotacaoErro: resposta.anotacaoErro || "", log };
 }
 
-const formatarRg = (rg) => {
-  const digitos = String(rg || "").replace(/\D/g, "");
-  return digitos.length === 6 ? `${digitos.slice(0, 3)}.${digitos.slice(3)}` : digitos;
-};
+// A anotação usa o RG só com dígitos (ex.: "Autorização 141978018 - RG 112996").
+const formatarRg = (rg) => String(rg || "").replace(/\D/g, "");
 
 // 3º fluxo: abre o processo, lê o Despacho (autorização) e o RG do Requerimento,
 // fecha a aba e grava a anotação na linha daquele processo dentro do bloco interno.
