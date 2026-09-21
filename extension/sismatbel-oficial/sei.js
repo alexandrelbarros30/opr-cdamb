@@ -83,6 +83,17 @@ if (!window.__SEI_RELAY_READY__) {
     return celula || "";
   }
 
+  // Lê a anotação já gravada na linha do bloco interno (coluna "Anotações").
+  function anotacaoDaLinha(link) {
+    const tr = link.closest("tr");
+    if (!tr) return "";
+    for (const td of tr.querySelectorAll("td")) {
+      const texto = limpo(td.innerText || "");
+      if (/autoriza|RG\s*\d/i.test(texto)) return texto;
+    }
+    return "";
+  }
+
   function processosDaLista() {
     const itens = [];
     for (const link of document.querySelectorAll("a")) {
@@ -91,11 +102,17 @@ if (!window.__SEI_RELAY_READY__) {
       if (!m) continue;
       const numero = texto.replace(/\s+/g, "");
       if (itens.some((i) => i.numero === numero)) continue;
-      itens.push({ numero, sequencia: linhaDaSequencia(link), href: link.getAttribute("href") || "" });
+      itens.push({
+        numero,
+        sequencia: linhaDaSequencia(link),
+        href: link.getAttribute("href") || "",
+        anotacao: anotacaoDaLinha(link),
+      });
     }
     itens.sort((a, b) => (Number(a.sequencia) || 0) - (Number(b.sequencia) || 0));
     return itens;
   }
+
 
   function abrirProcesso(numero) {
     const alvo = String(numero || "").replace(/\s+/g, "");
