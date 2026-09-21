@@ -332,9 +332,16 @@ function AutomacaoOficial() {
     setResultadosSei([]);
     const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
     for (const numeroProcesso of selecionadosSei) {
+      const jaAnotado = processosSei.find((p) => p.numero === numeroProcesso)?.anotacao;
+      if (jaAnotado) {
+        resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: "", anotacao: `já anotado: ${jaAnotado}` });
+        setResultadosSei([...resultados]);
+        continue;
+      }
       try {
         const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso, bloco });
         setLogSei(resposta.log ?? []);
+
         resultados.push({
           processo: numeroProcesso,
           numero: resposta.numero || "",
