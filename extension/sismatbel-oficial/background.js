@@ -180,7 +180,7 @@ async function abrirProcessoSei(processo) {
     await espera(1500);
     const r = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }, tabProcessoId).catch(() => []);
     const temArvore = r.some((item) => (item.dados?.despachos || []).length || item.dados?.rg);
-    if (temArvore) return tabProcessoId;
+    if (temArvore) return { tabProcessoId, tabOrigemId: tabOrigem.id };
   }
   throw new Error("O processo foi aberto, mas a árvore de documentos não carregou a tempo.");
 }
@@ -194,7 +194,10 @@ async function gerarDespachoSei(modelo, processo) {
   let tabProcessoId;
   if (processo) {
     anotar(`Abrindo processo ${processo}`);
-    try { tabProcessoId = await abrirProcessoSei(processo); } catch (error) { anotar(error.message); falhar(error.message); }
+    try {
+      const abertura = await abrirProcessoSei(processo);
+      tabProcessoId = abertura.tabProcessoId;
+    } catch (error) { anotar(error.message); falhar(error.message); }
     anotar("Processo aberto");
   }
   // Motor completo: roda o MESMO script do DevTools (sei-main.js) no contexto da página
