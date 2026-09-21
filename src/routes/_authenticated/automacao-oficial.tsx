@@ -127,6 +127,9 @@ function AutomacaoOficial() {
   const [listandoSei, setListandoSei] = useState(false);
   const [processo, setProcesso] = useState("");
   const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string }[]>([]);
+  const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
+  const [gerandoBloco, setGerandoBloco] = useState(false);
+  const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
   const [carregadores, setCarregadores] = useState("4");
@@ -216,6 +219,55 @@ function AutomacaoOficial() {
       toast.error(error instanceof Error ? error.message : "Não foi possível gerar o Despacho no SEI.");
     } finally {
       setGerandoSei(false);
+    }
+  }
+
+  function alternarSelecao(numero: string) {
+    setSelecionadosSei((atual) =>
+      atual.includes(numero) ? atual.filter((n) => n !== numero) : [...atual, numero],
+    );
+  }
+
+  function alternarTodos() {
+    setSelecionadosSei((atual) =>
+      atual.length === processosSei.length ? [] : processosSei.map((p) => p.numero),
+    );
+  }
+
+  /** Gera o Despacho em todos os processos selecionados, um após o outro. */
+  async function gerarBlocoSei() {
+    if (!selecionadosSei.length) {
+      toast.error("Selecione ao menos um processo da lista.");
+      return;
+    }
+    setGerandoBloco(true);
+    setResultadosSei([]);
+    const resultados: { processo: string; numero: string; rg: string; erro: string }[] = [];
+    for (const numeroProcesso of selecionadosSei) {
+      try {
+        const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo, processo: numeroProcesso });
+        resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: resposta.rg || "", erro: "" });
+      } catch (error) {
+        resultados.push({
+          processo: numeroProcesso,
+          numero: "",
+          rg: "",
+          erro: error instanceof Error ? error.message : "Falha ao gerar o Despacho.",
+        });
+      }
+      setResultadosSei([...resultados]);
+    }
+    setGerandoBloco(false);
+    const ok = resultados.filter((r) => r.numero).length;
+    if (ok) {
+      const primeiro = resultados.find((r) => r.numero);
+      if (primeiro) {
+        setAutorizacao(primeiro.numero);
+        if (primeiro.rg) setRg(primeiro.rg);
+      }
+      toast.success(`${ok} Despacho(s) gerado(s). Clique em um resultado para usar o número.`);
+    } else {
+      toast.error("Nenhum Despacho foi gerado. Veja o motivo em cada linha.");
     }
   }
 
@@ -455,20 +507,63 @@ function AutomacaoOficial() {
               </Campo>
             </div>
             {processosSei.length > 0 && (
-              <div className="mt-3 max-h-56 overflow-auto rounded-md border border-border">
+              <div className="mt-3 rounded-md border border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      checked={selecionadosSei.length === processosSei.length && processosSei.length > 0}
+                      onChange={alternarTodos}
+                    />
+                    Selecionar todos ({selecionadosSei.length}/{processosSei.length})
+                  </label>
+                  <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || !selecionadosSei.length}>
+                    {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                    {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
+                  </Button>
+                </div>
+                <div className="max-h-56 overflow-auto">
+                  <ul className="divide-y divide-border text-sm">
+                    {processosSei.map((item) => (
+                      <li key={item.numero} className="flex items-center gap-3 px-3 py-2 hover:bg-muted">
+                        <input
+                          type="checkbox"
+                          className="size-4 shrink-0 accent-primary"
+                          checked={selecionadosSei.includes(item.numero)}
+                          onChange={() => alternarSelecao(item.numero)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setProcesso(item.numero)}
+                          className={`flex flex-1 items-center gap-3 text-left ${processo === item.numero ? "font-semibold" : ""}`}
+                        >
+                          <span className="w-10 text-muted-foreground">{item.sequencia}</span>
+                          <span>{item.numero}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {resultadosSei.length > 0 && (
+              <div className="mt-3 rounded-md border border-border">
                 <ul className="divide-y divide-border text-sm">
-                  {processosSei.map((item) => (
-                    <li key={item.numero}>
-                      <button
-                        type="button"
-                        onClick={() => setProcesso(item.numero)}
-                        className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted ${
-                          processo === item.numero ? "bg-muted font-semibold" : ""
-                        }`}
-                      >
-                        <span className="w-10 text-muted-foreground">{item.sequencia}</span>
-                        <span>{item.numero}</span>
-                      </button>
+                  {resultadosSei.map((item) => (
+                    <li key={item.processo} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                      <span className="text-muted-foreground">{item.processo}</span>
+                      {item.numero ? (
+                        <button
+                          type="button"
+                          className="font-semibold underline-offset-2 hover:underline"
+                          onClick={() => { setAutorizacao(item.numero); if (item.rg) setRg(item.rg); }}
+                        >
+                          Autorização {item.numero}{item.rg ? ` — RG ${item.rg}` : ""}
+                        </button>
+                      ) : (
+                        <span className="text-destructive">{item.erro}</span>
+                      )}
                     </li>
                   ))}
                 </ul>
