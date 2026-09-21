@@ -203,7 +203,7 @@ function AutomacaoOficial() {
   async function listarProcessosSei() {
     setListandoSei(true);
     try {
-      const resposta = await enviar({ type: "SEI_PROCESSOS" });
+      const resposta = await enviar({ type: "SEI_PROCESSOS", bloco });
       const lista = resposta.processos ?? [];
       setProcessosSei(lista);
       if (!processo && lista[0]) setProcesso(lista[0].numero);
@@ -220,7 +220,7 @@ function AutomacaoOficial() {
     setGerandoSei(true);
     setLogSei([]);
     try {
-      const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo, processo });
+      const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", bloco, modelo, processo });
       setLogSei(resposta.log || []);
       if (resposta.numero) {
         setAutorizacao(resposta.numero);
@@ -282,7 +282,7 @@ function AutomacaoOficial() {
     const resultados: { processo: string; numero: string; rg: string; erro: string }[] = [];
     for (const numeroProcesso of selecionadosSei) {
       try {
-        const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo, processo: numeroProcesso });
+        const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", bloco, modelo, processo: numeroProcesso });
         resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: resposta.rg || "", erro: "" });
       } catch (error) {
         resultados.push({
