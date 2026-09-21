@@ -616,7 +616,14 @@ if (!window.__SEI_RELAY_READY__) {
       const locais = caixa && caixa.ownerDocument === doc ? [caixa, doc] : [doc];
       const controles = locais.flatMap((raiz) => [...raiz.querySelectorAll(seletores)]);
       const unicos = [...new Set(controles)];
-      const exato = unicos.find((el) => /^salvar$/i.test(textoVisivelControle(el)));
+      const exato = unicos.find((el) => [
+        el.innerText,
+        el.textContent,
+        el.value,
+        el.title,
+        el.alt,
+        el.getAttribute?.("aria-label"),
+      ].filter(Boolean).some((rotulo) => /^salvar$/i.test(limpo(rotulo))) && visivel(el));
       if (exato) return exato;
       const identificado = unicos.find((el) => {
         const identificacao = `${el.id || ""} ${el.getAttribute?.("name") || ""} ${el.getAttribute?.("onclick") || ""} ${el.getAttribute?.("href") || ""}`;
@@ -689,7 +696,7 @@ if (!window.__SEI_RELAY_READY__) {
     const alvoSalvar = salvar.closest("button,a,input,[role=button]") || salvar;
     alvoSalvar.scrollIntoView?.({ block: "center", inline: "center" });
     alvoSalvar.focus?.();
-    alvoSalvar.click();
+    campo.doc.defaultView.HTMLElement.prototype.click.call(alvoSalvar);
     await espera(1200);
     if (campo.el.isConnected && visivel(campo.el)) {
       for (const tipo of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {

@@ -312,16 +312,19 @@ async function salvarAnotacaoDireto(tabId, texto) {
         return { ok: false, erro: "O texto não permaneceu na área de Anotações." };
       }
 
-      const controles = [...document.querySelectorAll("button,input[type=button],input[type=submit],a,[role=button]")];
-      const salvar = controles.find((el) => {
-        const rotulo = normalizar([el.innerText, el.textContent, el.value, el.title, el.getAttribute("aria-label")].filter(Boolean).join(" "));
-        return /^salvar$/i.test(rotulo) && visivel(el);
-      });
+      const ehSalvar = (el) => [el.innerText, el.textContent, el.value, el.title, el.getAttribute("aria-label")]
+        .filter(Boolean)
+        .some((rotulo) => /^salvar$/i.test(normalizar(rotulo)));
+      const seletorControle = "button,input[type=button],input[type=submit],a,[role=button]";
+      const caixa = campo.closest("[role=dialog],.ui-dialog,.modal,.infraAreaDados") || campo.parentElement;
+      const controlesDaCaixa = caixa ? [...caixa.querySelectorAll(seletorControle)] : [];
+      const controles = [...controlesDaCaixa, ...document.querySelectorAll(seletorControle)];
+      const salvar = [...new Set(controles)].find((el) => ehSalvar(el) && visivel(el));
       if (!salvar) return { ok: false, erro: "O texto foi inserido, mas não achei o botão Salvar acima da anotação." };
 
       salvar.scrollIntoView?.({ block: "center", inline: "center" });
       salvar.focus?.();
-      salvar.click();
+      HTMLElement.prototype.click.call(salvar);
       await esperar(1200);
 
       // O SEI às vezes ignora click() simples nesse botão. Se a caixa continuar
