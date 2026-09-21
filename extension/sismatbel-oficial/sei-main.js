@@ -309,17 +309,23 @@
   // ---------- Anotações do processo ----------
 
   function janelasAuxiliares() {
-    const lista = [];
-    for (const w of abertas) {
-      try { if (w && !w.closed && w.document) lista.push(w.document); } catch {}
-    }
-    return [...docs(), ...lista];
+    const lista = [...docs()];
+    const varrer = (win) => {
+      try {
+        if (!win || win.closed || !win.document) return;
+        if (!lista.includes(win.document)) lista.push(win.document);
+        for (let i = 0; i < win.frames.length; i += 1) varrer(win.frames[i]);
+      } catch {}
+    };
+    for (const w of abertas) varrer(w);
+    return lista;
   }
 
   function campoAnotacao() {
     for (const doc of janelasAuxiliares()) {
       const el =
         doc.getElementById?.("txaDescricao") ||
+        doc.getElementById?.("txaAnotacao") ||
         [...doc.querySelectorAll("textarea")].find((t) => visivel(t));
       if (el) return { el, doc };
     }
@@ -327,30 +333,43 @@
   }
 
   function botaoAnotacoes() {
-    return achar("a,img,button,input[type=image],div[onclick],span[onclick]", (el) => {
-      const rotulo = limpo(
-        [el.title, el.alt, el.getAttribute("aria-label"), el.innerText].filter(Boolean).join(" "),
-      ).toLowerCase();
-      const href = String(el.getAttribute("href") || "");
-      const onclick = String(el.getAttribute("onclick") || "");
-      const src = String(el.getAttribute("src") || el.querySelector?.("img")?.getAttribute("src") || "");
-      return (
-        /anotac/i.test(rotulo) ||
-        /criar uma nota/i.test(rotulo) ||
-        /anotacao_registrar|anotacao_cadastrar/i.test(href + " " + onclick) ||
-        /anotacao/i.test(src)
-      );
-    });
+    for (const doc of janelasAuxiliares()) {
+      for (const el of doc.querySelectorAll(
+        "a,img,button,input[type=image],div[onclick],span[onclick]",
+      )) {
+        const rotulo = limpo(
+          [el.title, el.alt, el.getAttribute("aria-label"), el.innerText].filter(Boolean).join(" "),
+        ).toLowerCase();
+        const href = String(el.getAttribute("href") || "");
+        const onclick = String(el.getAttribute("onclick") || "");
+        const src = String(
+          el.getAttribute("src") || el.querySelector?.("img")?.getAttribute("src") || "",
+        );
+        const alvo = `${href} ${onclick} ${src}`;
+        if (
+          /anotac/i.test(rotulo) ||
+          /criar uma nota|nota do processo/i.test(rotulo) ||
+          /anotacao/i.test(alvo)
+        ) {
+          return { el, doc };
+        }
+      }
+    }
+    return null;
   }
 
   async function anotarProcesso(texto) {
     vigiarAberturas();
     let campo = campoAnotacao();
     if (!campo) {
-      const botao = botaoAnotacoes();
+      let botao = botaoAnotacoes();
+      for (let i = 0; i < 10 && !botao; i += 1) {
+        await espera(500);
+        botao = botaoAnotacoes();
+      }
       if (!botao) throw new Error("Não achei o botão 'Anotações'.");
       clicar(botao.el);
-      for (let i = 0; i < 24 && !campo; i += 1) {
+      for (let i = 0; i < 30 && !campo; i += 1) {
         await espera(500);
         campo = campoAnotacao();
       }
@@ -363,6 +382,7 @@
 
     const doc = campo.doc;
     const salvar =
+      doc.getElementById?.("sbmSalvar") ||
       doc.getElementById?.("btnSalvar") ||
       [...doc.querySelectorAll("button,input[type=submit],input[type=button],a")].find(
         (el) => visivel(el) && /^(salvar|gravar|ok)$/i.test(limpo(el.innerText || el.value)),
