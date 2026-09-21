@@ -516,6 +516,14 @@ if (!window.__SEI_RELAY_READY__) {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
     if (message?.type === "SEI_PING") { sendResponse({ ok: true, url: location.href }); return false; }
+    if (message?.type === "SEI_GERAR") {
+      if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
+      gerarDespacho(message.modelo, message.fechar)
+        .then((dados) => sendResponse({ ok: true, ...dados }))
+        .catch((erro) => sendResponse({ ok: false, erro: erro.message, log: erro.log || [] }));
+      return true;
+    }
+
     if (message?.type === "SEI_DIAGNOSTICO") { sendResponse({ ok: true, dados: diagnostico() }); return false; }
     if (message?.type === "SEI_NUMERO") {
       const despachos = despachosDaArvore().filter((item) => item.numero);
