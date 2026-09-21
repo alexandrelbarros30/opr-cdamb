@@ -55,6 +55,35 @@
     return el;
   }
 
+  /** Fluxo oficial: clica no "+ Adicionar" da aba para o próprio SisMatBel abrir e preparar o modal. */
+  function botaoAdicionar() {
+    return [...document.querySelectorAll("button,a,input[type=button],input[type=submit]")]
+      .filter(visible)
+      .find((el) => {
+        const texto = normalized(el.innerText || el.value || el.title || el.getAttribute("aria-label"));
+        return /^(\+\s*)?(ADICIONAR|INCLUIR|NOVO|NOVA|CADASTRAR)( .*)?$/.test(texto) && !/DEVOLV|CONSUM/.test(texto);
+      });
+  }
+
+  async function abrirFormulario(prefix) {
+    const botao = botaoAdicionar();
+    if (botao) {
+      botao.click();
+      const aberto = await (async () => {
+        const fim = Date.now() + 6000;
+        while (Date.now() < fim) {
+          const el = modal(prefix);
+          if (el && visible(el)) return el;
+          await wait(200);
+        }
+        return null;
+      })();
+      if (aberto) return aberto;
+    }
+    return showModal(prefix);
+  }
+
+
   function option(select, target) {
     const wanted = normalized(target);
     return [...select.options].find((item) => normalized(item.value) === wanted || normalized(item.text).includes(wanted));
