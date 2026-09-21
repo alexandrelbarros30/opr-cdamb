@@ -507,20 +507,63 @@ function AutomacaoOficial() {
               </Campo>
             </div>
             {processosSei.length > 0 && (
-              <div className="mt-3 max-h-56 overflow-auto rounded-md border border-border">
+              <div className="mt-3 rounded-md border border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      checked={selecionadosSei.length === processosSei.length && processosSei.length > 0}
+                      onChange={alternarTodos}
+                    />
+                    Selecionar todos ({selecionadosSei.length}/{processosSei.length})
+                  </label>
+                  <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || !selecionadosSei.length}>
+                    {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                    {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
+                  </Button>
+                </div>
+                <div className="max-h-56 overflow-auto">
+                  <ul className="divide-y divide-border text-sm">
+                    {processosSei.map((item) => (
+                      <li key={item.numero} className="flex items-center gap-3 px-3 py-2 hover:bg-muted">
+                        <input
+                          type="checkbox"
+                          className="size-4 shrink-0 accent-primary"
+                          checked={selecionadosSei.includes(item.numero)}
+                          onChange={() => alternarSelecao(item.numero)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setProcesso(item.numero)}
+                          className={`flex flex-1 items-center gap-3 text-left ${processo === item.numero ? "font-semibold" : ""}`}
+                        >
+                          <span className="w-10 text-muted-foreground">{item.sequencia}</span>
+                          <span>{item.numero}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {resultadosSei.length > 0 && (
+              <div className="mt-3 rounded-md border border-border">
                 <ul className="divide-y divide-border text-sm">
-                  {processosSei.map((item) => (
-                    <li key={item.numero}>
-                      <button
-                        type="button"
-                        onClick={() => setProcesso(item.numero)}
-                        className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted ${
-                          processo === item.numero ? "bg-muted font-semibold" : ""
-                        }`}
-                      >
-                        <span className="w-10 text-muted-foreground">{item.sequencia}</span>
-                        <span>{item.numero}</span>
-                      </button>
+                  {resultadosSei.map((item) => (
+                    <li key={item.processo} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                      <span className="text-muted-foreground">{item.processo}</span>
+                      {item.numero ? (
+                        <button
+                          type="button"
+                          className="font-semibold underline-offset-2 hover:underline"
+                          onClick={() => { setAutorizacao(item.numero); if (item.rg) setRg(item.rg); }}
+                        >
+                          Autorização {item.numero}{item.rg ? ` — RG ${item.rg}` : ""}
+                        </button>
+                      ) : (
+                        <span className="text-destructive">{item.erro}</span>
+                      )}
                     </li>
                   ))}
                 </ul>
