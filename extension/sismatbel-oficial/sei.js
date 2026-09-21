@@ -627,10 +627,14 @@ if (!window.__SEI_RELAY_READY__) {
     return null;
   }
 
-  async function anotarNoBloco(processo, texto) {
+  async function abrirAnotacaoNoBloco(processo) {
     const log = [];
     const anotar = (t) => log.push(t);
-    const linha = linhaDoProcesso(processo);
+    let linha = linhaDoProcesso(processo);
+    for (let i = 0; i < 20 && !linha; i += 1) {
+      await espera(500);
+      linha = linhaDoProcesso(processo);
+    }
     if (!linha) {
       const total = docsTodos().reduce((soma, d) => soma + d.querySelectorAll("tr").length, 0);
       anotar(`linhas visíveis na tela: ${total}`);
@@ -639,18 +643,27 @@ if (!window.__SEI_RELAY_READY__) {
     anotar("achei a linha do processo na listagem");
 
 
-    let campo = campoAnotacaoAberto();
-    if (!campo) {
-      const icone = iconeAnotacao(linha.tr);
-      if (!icone) throw Object.assign(new Error("Não achei o ícone de Anotações na linha do processo."), { log });
-      (icone.closest("a,button") || icone).click();
-      anotar("abri a janela de Anotações");
-      for (let i = 0; i < 30 && !campo; i += 1) {
-        await espera(500);
-        campo = campoAnotacaoAberto();
-      }
+    let icone = iconeAnotacao(linha.tr);
+    for (let i = 0; i < 10 && !icone; i += 1) {
+      await espera(500);
+      linha = linhaDoProcesso(processo) || linha;
+      icone = iconeAnotacao(linha.tr);
     }
-    if (!campo) throw Object.assign(new Error("A janela de Anotações não abriu."), { log });
+    if (!icone) throw Object.assign(new Error("Não achei o ícone de Anotações na linha do processo."), { log });
+    (icone.closest("a,button") || icone).click();
+    anotar("cliquei no ícone amarelo de Anotações");
+    return { log };
+  }
+
+  async function salvarAnotacao(texto) {
+    const log = [];
+    const anotar = (t) => log.push(t);
+    let campo = campoAnotacaoAberto();
+    for (let i = 0; i < 30 && !campo; i += 1) {
+      await espera(500);
+      campo = campoAnotacaoAberto();
+    }
+    if (!campo) throw Object.assign(new Error("A área de texto de Anotações não apareceu."), { log });
 
     const atual = limpo(campo.el.value);
     if (atual.includes(texto)) {
@@ -682,10 +695,35 @@ if (!window.__SEI_RELAY_READY__) {
     return { texto, log };
   }
 
+  async function anotarNoBloco(processo, texto) {
+    const abertura = await abrirAnotacaoNoBloco(processo);
+    const salvo = await salvarAnotacao(texto);
+    return { ...salvo, log: [...abertura.log, ...salvo.log] };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "SEI_ANOTAR_BLOCO") {
       if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
       anotarNoBloco(message.processo, message.texto)
+        .then((dados) => sendResponse({ ok: true, ...dados }))
+        .catch((erro) => sendResponse({ ok: false, erro: erro.message, log: erro.log || [] }));
+      return true;
+    }
+    if (message?.type === "SEI_ABRIR_ANOTACAO_BLOCO") {
+      if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
+      abrirAnotacaoNoBloco(message.processo)
+        .then((dados) => sendResponse({ ok: true, ...dados }))
+        .catch((erro) => sendResponse({ ok: false, erro: erro.message, log: erro.log || [] }));
+      return true;
+    }
+    if (message?.type === "SEI_ANOTACAO_PRONTA") {
+      if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
+      sendResponse({ ok: Boolean(campoAnotacaoAberto()) });
+      return false;
+    }
+    if (message?.type === "SEI_SALVAR_ANOTACAO") {
+      if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
+      salvarAnotacao(message.texto)
         .then((dados) => sendResponse({ ok: true, ...dados }))
         .catch((erro) => sendResponse({ ok: false, erro: erro.message, log: erro.log || [] }));
       return true;

@@ -198,20 +198,26 @@ async function abrirProcessoSei(processo, bloco, anotar = () => {}) {
   }
   if (!tabOrigem?.id) throw new Error(`Não encontrei o processo ${processo} em nenhuma listagem aberta do SEI.`);
 
-  let tabProcessoId = tabOrigem.id;
-  const idsAntes = new Set(tabsAntes.map((tab) => tab.id));
-  const limiteNovaAba = Date.now() + 10000;
-  while (Date.now() < limiteNovaAba) {
-    await espera(500);
-    const nova = (await abasSei()).find((tab) => tab.id && !idsAntes.has(tab.id));
-    if (nova?.id) { tabProcessoId = nova.id; break; }
-  }
+  let tabProcessoId = null;
+  const processoAlvo = String(processo || "").replace(/\s+/g, "").toLowerCase();
   const limite = Date.now() + 45000;
   while (Date.now() < limite) {
-    await espera(1500);
-    const r = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }, tabProcessoId).catch(() => []);
-    const temArvore = r.some((item) => (item.dados?.despachos || []).length || item.dados?.rg);
-    if (temArvore) return { tabProcessoId, tabOrigemId: tabOrigem.id };
+    await espera(1000);
+    // O SEI pode abrir uma aba nova, reutilizar uma aba antiga ou navegar na
+    // própria listagem. Identificamos a aba pelo processo realmente aberto,
+    // nunca apenas pelo primeiro id de aba que apareceu.
+    for (const candidata of await abasSei()) {
+      if (!candidata.id) continue;
+      const estado = await perguntarNaAbaSei(candidata, { type: "SEI_PROCESSOS" }).catch(() => []);
+      const abriuAlvo = estado.some(
+        (item) => String(item.aberto || "").replace(/\s+/g, "").toLowerCase() === processoAlvo,
+      );
+      if (!abriuAlvo) continue;
+      const diagnostico = await perguntarNaAbaSei(candidata, { type: "SEI_DIAGNOSTICO" }).catch(() => []);
+      const temArvore = diagnostico.some((item) => (item.dados?.despachos || []).length || item.dados?.rg);
+      if (temArvore) { tabProcessoId = candidata.id; break; }
+    }
+    if (tabProcessoId) return { tabProcessoId, tabOrigemId: tabOrigem.id };
   }
   throw new Error("O processo foi aberto, mas a árvore de documentos não carregou a tempo.");
 }
@@ -290,10 +296,12 @@ async function anotarBlocoSei(processo, bloco) {
 
   let numero = "";
   let rg = "";
+  let leituraEstavel = "";
+  let repeticoesEstaveis = 0;
   // Espera o processo carregar de verdade: só saímos quando temos número E RG
   // (ou quando o tempo acaba). A aba só é fechada depois de copiar os dados.
   const limite = Date.now() + 45000;
-  while (Date.now() < limite && (!numero || !rg)) {
+  while (Date.now() < limite && repeticoesEstaveis < 2) {
     const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, abertura.tabProcessoId).catch(() => []);
     for (const r of respostas) {
       const ultimo = (r.despachos || []).filter((d) => d.numero).at(-1);
@@ -310,11 +318,21 @@ async function anotarBlocoSei(processo, bloco) {
         if (!rg && dados.rg) rg = dados.rg;
       }
     }
-    if (!numero || !rg) await espera(1500);
+    if (numero && rg) {
+      const leituraAtual = `${numero}|${formatarRg(rg)}`;
+      repeticoesEstaveis = leituraAtual === leituraEstavel ? repeticoesEstaveis + 1 : 1;
+      leituraEstavel = leituraAtual;
+    } else {
+      repeticoesEstaveis = 0;
+    }
+    if (repeticoesEstaveis < 2) await espera(1500);
   }
   anotar(`copiado do processo: despacho ${numero || "(não achei)"} / RG ${rg ? formatarRg(rg) : "(não achei)"}`);
   if (!numero) {
     falhar("Não consegui copiar o número do Despacho dentro do processo. A aba do processo ficou aberta para conferência.");
+  }
+  if (!rg) {
+    falhar("Não consegui copiar o RG do Requerimento dentro do processo. A aba do processo ficou aberta para conferência.");
   }
   if (abertura.tabProcessoId !== abertura.tabOrigemId) {
     await chrome.tabs.remove(abertura.tabProcessoId).catch(() => {});
@@ -329,13 +347,53 @@ async function anotarBlocoSei(processo, bloco) {
   await espera(500);
 
   const texto = `Autorização ${numero}${rg ? ` - RG ${formatarRg(rg)}` : ""}`;
-  const respostas = await perguntarNaAbaSei({ id: tabListagem }, { type: "SEI_ANOTAR_BLOCO", processo, texto });
+  const abasAntes = new Set((await abasSei()).map((tab) => tab.id));
+  let aberturaAnotacao = [];
+  let abriu = null;
+  const limiteAbrirAnotacao = Date.now() + 20000;
+  while (Date.now() < limiteAbrirAnotacao && !abriu) {
+    aberturaAnotacao = await perguntarNaAbaSei(
+      { id: tabListagem },
+      { type: "SEI_ABRIR_ANOTACAO_BLOCO", processo },
+    ).catch(() => []);
+    abriu = aberturaAnotacao.find((r) => r?.ok) || null;
+    if (!abriu) await espera(1000);
+  }
+  if (!abriu) {
+    const erro = aberturaAnotacao.find((r) => r && !r.ignorar && r.erro);
+    falhar(erro?.erro || "Não consegui abrir o ícone amarelo de Anotações na linha do processo.");
+  }
+  anotar("janela de Anotações aberta");
+
+  // A caixa de Anotações pode aparecer na própria página, num quadro interno
+  // ou numa janela separada. Esperamos encontrá-la antes de escrever e salvar.
+  let abaAnotacao = null;
+  const limiteAnotacao = Date.now() + 30000;
+  while (Date.now() < limiteAnotacao && !abaAnotacao) {
+    await espera(500);
+    const candidatas = await abasSei();
+    const ordem = [
+      ...candidatas.filter((tab) => tab.id === tabListagem),
+      ...candidatas.filter((tab) => tab.id !== tabListagem && !abasAntes.has(tab.id)),
+      ...candidatas.filter((tab) => tab.id !== tabListagem && abasAntes.has(tab.id)),
+    ];
+    for (const tab of ordem) {
+      const estado = await perguntarNaAbaSei(tab, { type: "SEI_ANOTACAO_PRONTA" }).catch(() => []);
+      if (estado.some((r) => r?.ok)) { abaAnotacao = tab; break; }
+    }
+  }
+  if (!abaAnotacao?.id) falhar("A janela de Anotações não abriu após clicar no ícone amarelo.");
+
+  const respostas = await perguntarNaAbaSei(abaAnotacao, { type: "SEI_SALVAR_ANOTACAO", texto });
   const boa = respostas.find((r) => r?.ok);
   if (!boa) {
     const erro = respostas.find((r) => r && !r.ignorar && r.erro);
-    falhar(erro?.erro || "Não consegui gravar a anotação na listagem do bloco.");
+    falhar(erro?.erro || "Não consegui escrever e salvar a anotação.");
   }
   for (const t of boa.log || []) anotar(t);
+  if (abaAnotacao.id !== tabListagem && !abasAntes.has(abaAnotacao.id)) {
+    await chrome.tabs.remove(abaAnotacao.id).catch(() => {});
+  }
   return { numero, rg: formatarRg(rg), texto, repetida: Boolean(boa.repetida), log };
 }
 
