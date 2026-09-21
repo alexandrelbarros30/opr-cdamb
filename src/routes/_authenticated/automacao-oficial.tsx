@@ -35,7 +35,7 @@ type ExtensionResponse = {
   rg?: string;
   texto?: string;
   despachos?: { texto: string; numero: string }[];
-  processos?: { numero: string; sequencia: string }[];
+  processos?: { numero: string; sequencia: string; anotacao?: string }[];
   aberto?: string;
   frames?: unknown[];
   log?: string[];
@@ -137,7 +137,7 @@ function AutomacaoOficial() {
   const [processo, setProcesso] = useState("");
   const [bloco, setBloco] = useState("");
 
-  const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string }[]>([]);
+  const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string; anotacao?: string }[]>([]);
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
   const [faixaDe, setFaixaDe] = useState("");
   const [faixaAte, setFaixaAte] = useState("");
