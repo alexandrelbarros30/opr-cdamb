@@ -233,8 +233,10 @@ async function gerarDespachoSei(modelo, processo) {
   if (!resposta) falhar("A aba do SEI não respondeu. Recarregue a página do processo e tente de novo.");
   if (!resposta.ok) falhar(resposta.erro || "Não consegui gerar o Despacho.");
   anotar(`autorização gerada: ${resposta.numero}`);
+  if (resposta.anotacao) anotar(`anotação registrada: ${resposta.anotacao}`);
+  if (resposta.anotacaoErro) anotar(`anotação NÃO registrada: ${resposta.anotacaoErro}`);
   if (processo) await chrome.tabs.remove(tab.id).catch(() => {});
-  return { numero: resposta.numero, rg: resposta.rg || "", log };
+  return { numero: resposta.numero, rg: resposta.rg || "", anotacao: resposta.anotacao || "", anotacaoErro: resposta.anotacaoErro || "", log };
 }
 
 // Lê o último resultado guardado pelo motor, em qualquer aba do SEI ainda aberta.
