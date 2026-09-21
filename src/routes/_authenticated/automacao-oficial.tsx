@@ -241,6 +241,30 @@ function AutomacaoOficial() {
     );
   }
 
+  /** Marca todos os processos cuja posição esteja entre os dois números informados. */
+  function selecionarFaixa() {
+    const a = Number(faixaDe);
+    const b = Number(faixaAte);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || !faixaDe || !faixaAte) {
+      toast.error("Informe as duas posições, por exemplo de 336 até 170.");
+      return;
+    }
+    const menor = Math.min(a, b);
+    const maior = Math.max(a, b);
+    const escolhidos = processosSei
+      .filter((p) => {
+        const s = Number(p.sequencia);
+        return Number.isFinite(s) && s >= menor && s <= maior;
+      })
+      .map((p) => p.numero);
+    if (!escolhidos.length) {
+      toast.error("Nenhum processo encontrado nessa faixa de posições.");
+      return;
+    }
+    setSelecionadosSei(escolhidos);
+    toast.success(`${escolhidos.length} processos selecionados (da posição ${menor} até ${maior}).`);
+  }
+
   /** Gera o Despacho em todos os processos selecionados, um após o outro. */
   async function gerarBlocoSei() {
     if (!selecionadosSei.length) {
