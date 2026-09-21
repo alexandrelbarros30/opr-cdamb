@@ -138,6 +138,15 @@ function AutomacaoOficial() {
   const [bloco, setBloco] = useState("");
 
   const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string; anotacao?: string }[]>([]);
+  const [fichas, setFichas] = useState<Ficha[]>([]);
+  const [rgsConsulta, setRgsConsulta] = useState("");
+  const [consultandoMateriais, setConsultandoMateriais] = useState(false);
+  const [progressoConsulta, setProgressoConsulta] = useState("");
+  const [filtroRg, setFiltroRg] = useState("");
+  const [filtroGh, setFiltroGh] = useState("");
+  const [filtroDe, setFiltroDe] = useState("");
+  const [filtroAte, setFiltroAte] = useState("");
+
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
   const [faixaDe, setFaixaDe] = useState("");
   const [faixaAte, setFaixaAte] = useState("");
