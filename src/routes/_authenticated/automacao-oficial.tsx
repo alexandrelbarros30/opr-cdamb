@@ -150,6 +150,9 @@ function AutomacaoOficial() {
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
   const [fila, setFila] = useState<Linha[]>([]);
+  const [lotePadrao, setLotePadrao] = useState("");
+  const [quantidadePadrao, setQuantidadePadrao] = useState("50");
+  const [coletePadrao, setColetePadrao] = useState("");
 
   async function testarConexao(mostrarAviso = true) {
     try {
