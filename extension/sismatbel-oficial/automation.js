@@ -1,6 +1,7 @@
 (() => {
-  if (window.__SISMATBEL_EXTENSION_READY__) return;
-  window.__SISMATBEL_EXTENSION_READY__ = true;
+  const AUTOMATION_VERSION = "3.1.4";
+  if (window.__SISMATBEL_EXTENSION_VERSION__ === AUTOMATION_VERSION) return;
+  window.__SISMATBEL_EXTENSION_VERSION__ = AUTOMATION_VERSION;
   // O SisMatBel pergunta "Deseja realmente realizar isso?" ao salvar.
   // Se a pergunta for nativa do navegador, respondemos "Sim" automaticamente.
   window.confirm = () => true;
@@ -55,32 +56,69 @@
     return el;
   }
 
-  /** Fluxo oficial: clica no "+ Adicionar" da aba para o próprio SisMatBel abrir e preparar o modal. */
-  function botaoAdicionar() {
-    return [...document.querySelectorAll("button,a,input[type=button],input[type=submit]")]
+  function botoesAdicionar(prefix, scope = document) {
+    const alvo = normalized(prefix);
+    return [...scope.querySelectorAll("a,button,input[type=button],input[type=submit],[onclick],[data-toggle],[data-bs-toggle]")]
       .filter(visible)
-      .find((el) => {
-        const texto = normalized(el.innerText || el.value || el.title || el.getAttribute("aria-label"));
-        return /^(\+\s*)?(ADICIONAR|INCLUIR|NOVO|NOVA|CADASTRAR)( .*)?$/.test(texto) && !/DEVOLV|CONSUM/.test(texto);
+      .filter((el) => {
+        const texto = normalized([
+          el.innerText,
+          el.value,
+          el.title,
+          el.getAttribute("aria-label"),
+          el.getAttribute("onclick"),
+          el.getAttribute("data-target"),
+          el.getAttribute("data-bs-target"),
+          el.getAttribute("href"),
+        ].filter(Boolean).join(" "));
+        return (/ADICIONAR|INCLUIR|NOVO|NOVA|CADASTRAR/.test(texto) || /MODAL(ARMA|MUNIC|COLETE)/.test(texto)) &&
+          !/DEVOLV|CONSUM/.test(texto);
+      })
+      .sort((a, b) => {
+        const textoA = normalized([a.getAttribute("data-target"), a.getAttribute("data-bs-target"), a.getAttribute("href"), a.getAttribute("onclick")].join(" "));
+        const textoB = normalized([b.getAttribute("data-target"), b.getAttribute("data-bs-target"), b.getAttribute("href"), b.getAttribute("onclick")].join(" "));
+        return Number(textoB.includes(alvo)) - Number(textoA.includes(alvo));
       });
   }
 
-  async function abrirFormulario(prefix) {
-    const botao = botaoAdicionar();
-    if (botao) {
-      botao.click();
-      const aberto = await (async () => {
-        const fim = Date.now() + 6000;
-        while (Date.now() < fim) {
-          const el = modal(prefix);
-          if (el && visible(el)) return el;
-          await wait(200);
-        }
-        return null;
-      })();
+  async function abrirFormulario(prefix, campoEsperado, tabScope = document) {
+    const esperarModal = async (timeout = 5000) => {
+      const fim = Date.now() + timeout;
+      while (Date.now() < fim) {
+        const el = modal(prefix);
+        if (el && visible(el)) return el;
+        await wait(200);
+      }
+      return null;
+    };
+
+    const candidatosDaAba = botoesAdicionar(prefix, tabScope);
+    const candidatos = candidatosDaAba.length ? candidatosDaAba : botoesAdicionar(prefix);
+    for (const botao of candidatos.slice(0, 5)) {
+      const ref = botao.getAttribute("data-target") || botao.getAttribute("data-bs-target") ||
+        ((botao.getAttribute("href") || "").startsWith("#") ? botao.getAttribute("href") : "");
+      if (ref && normalized(ref).includes(normalized(prefix))) {
+        botao.click();
+      } else {
+        botao.click();
+      }
+      const aberto = await esperarModal();
       if (aberto) return aberto;
     }
-    return showModal(prefix);
+
+    const existente = modal(prefix) || [...document.querySelectorAll(".modal,[role=dialog]")].find((item) =>
+      [...item.querySelectorAll("input,select,textarea")].some((el) =>
+        (el.name || "").toLowerCase().startsWith(campoEsperado) || (el.id || "").toLowerCase().startsWith(campoEsperado)
+      )
+    );
+    if (existente) {
+      if (window.jQuery?.fn?.modal) window.jQuery(existente).modal("show");
+      else if (window.bootstrap?.Modal) window.bootstrap.Modal.getOrCreateInstance(existente).show();
+      else { existente.classList.add("show", "in"); existente.style.display = "block"; existente.removeAttribute("aria-hidden"); }
+      const aberto = await esperarModal(3000);
+      if (aberto) return aberto;
+    }
+    throw new Error(`Não consegui acionar o botão Adicionar de ${prefix.replace("Modal", "")}.`);
   }
 
 
@@ -149,10 +187,32 @@
     await confirmOnce(saveButton);
   }
 
-  function clickTab(text) {
-    const el = [...document.querySelectorAll("a,button,li,span")]
-      .filter(visible).find((node) => normalized(node.innerText) === normalized(text));
-    (el?.closest("a,button,[role=tab]") || el)?.click();
+  async function clickTab(text) {
+    const wanted = normalized(text);
+    const nodes = [...document.querySelectorAll("a,button,[role=tab],li,span")]
+      .filter(visible)
+      .filter((node) => {
+        const value = normalized(node.innerText || node.textContent);
+        return value === wanted || value.startsWith(`${wanted} `);
+      })
+      .sort((a, b) => normalized(a.innerText).length - normalized(b.innerText).length);
+    const el = nodes[0];
+    const clickable = el?.closest("a,button,[role=tab],[data-toggle=tab],[data-bs-toggle=tab]") || el;
+    if (!clickable) throw new Error(`Não encontrei a aba ${text}.`);
+    const target = clickable.getAttribute("data-target") || clickable.getAttribute("data-bs-target") ||
+      ((clickable.getAttribute("href") || "").startsWith("#") ? clickable.getAttribute("href") : "");
+    clickable.click();
+    if (window.jQuery?.fn?.tab && clickable.matches?.("[data-toggle=tab],[data-bs-toggle=tab],a")) {
+      try { window.jQuery(clickable).tab("show"); } catch (_) { /* o clique normal continua válido */ }
+    }
+    if (!target) { await wait(900); return document; }
+    const panel = await until(() => {
+      try {
+        const item = document.querySelector(target);
+        return item && visible(item) ? item : null;
+      } catch (_) { return null; }
+    }, `a abertura da aba ${text}`, 6000);
+    return panel;
   }
 
   function tableAfterTitle(title) {
@@ -171,9 +231,22 @@
     const alvos = titulos.map(normalized);
     const heading = [...document.querySelectorAll("h1,h2,h3,h4,h5,div,span,legend,caption")]
       .find((el) => alvos.some((alvo) => normalized(el.innerText).startsWith(alvo)) && (el.innerText || "").length < 80);
-    let block = heading?.parentElement;
+    if (!heading) return null;
+    let sibling = heading.nextElementSibling;
+    while (sibling) {
+      if (sibling.matches?.("table")) return sibling;
+      const table = sibling.querySelector?.("table");
+      if (table) return table;
+      sibling = sibling.nextElementSibling;
+    }
+    let block = heading.parentElement;
     while (block && block !== document.body) {
-      const table = block.querySelector("table");
+      const tables = [...block.querySelectorAll("table")];
+      const table = tables.find((item) => {
+        const rect = item.getBoundingClientRect();
+        const headingRect = heading.getBoundingClientRect();
+        return rect.top >= headingRect.top && visible(item);
+      });
       if (table) return table;
       block = block.parentElement;
     }
@@ -207,10 +280,10 @@
 
   async function addWeapon(data) {
     if (!data?.numero) return "ignorado";
-    clickTab("ARMAS"); await wait(900);
+    const tab = await clickTab("ARMAS");
     const jaTem = contarLinhas("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
     if (jaTem > 0) return `ignorado: policial ja possui arma cadastrada (${jaTem})`;
-    const scope = await abrirFormulario("ModalArma");
+    const scope = await abrirFormulario("ModalArma", "nr_arma", tab);
     setValue(field(scope, "oficio"), data.autorizacao);
     await wait(1200);
     await selectValue(field(scope, "nr_arma"), data.numero);
@@ -225,12 +298,12 @@
 
   async function addAmmo(data) {
     if (!data?.lote) return "ignorado";
-    clickTab("MUNIÇÕES"); await wait(800);
+    const tab = await clickTab("MUNIÇÕES");
     const current = totalAmmo();
     const amount = Number(data.quantidade);
     if (current > 0) return `ignorado: policial já possui ${current} munição(ões) cadastrada(s)`;
     if (!Number.isFinite(amount) || amount <= 0 || current + amount > 50) throw new Error(`O total de munições do RG não pode ultrapassar 50 (atual: ${current}).`);
-    const scope = await abrirFormulario("ModalMunicao");
+    const scope = await abrirFormulario("ModalMunicao", "lote", tab);
     const lot = field(scope, "lote", "nr_lote", "lotemun", "id_munic");
     await selectValue(lot, data.lote);
     const quantity = scope.querySelector('[name="qnt"],#qnt') || field(scope, "qnt", "qtd", "quantidade");
@@ -241,10 +314,10 @@
 
   async function addVest(data) {
     if (!data?.numero) return "ignorado";
-    clickTab("COLETE"); await wait(900);
+    const tab = await clickTab("COLETE");
     const jaTemColete = contarLinhas("Coletes Acautelados", "Colete Acautelado", "Coletes Acautelados do Policial");
     if (jaTemColete > 0) return `ignorado: policial ja possui colete cadastrado (${jaTemColete})`;
-    const scope = await abrirFormulario("ModalColete");
+    const scope = await abrirFormulario("ModalColete", "noficio", tab);
     setValue(field(scope, "noficio", "oficio"), data.autorizacao);
     await wait(1500);
     const labels = [...scope.querySelectorAll("label,span,div")];
@@ -301,7 +374,7 @@
 
   /** Consulta detalhada: números, lotes, calibres, quantidades, autorizações e datas. */
   async function detalharFicha() {
-    clickTab("ARMAS"); await wait(1000);
+    await clickTab("ARMAS");
     const armas = linhasDaTabela("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial").map((item) => ({
       cautela: pegar(item, "CAUTELA"),
       numero: pegar(item, "ARMA"),
@@ -309,7 +382,7 @@
       data: pegar(item, "DATA"),
       validade: pegar(item, "VALIDADE"),
     }));
-    clickTab("MUNIÇÕES"); await wait(900);
+    await clickTab("MUNIÇÕES");
     const municoes = linhasDaTabela("Munições Acauteladas", "Municao Acautelada", "Munições Acauteladas do Policial").map((item) => ({
       cautela: pegar(item, "CAUTELA"),
       lote: pegar(item, "LOTE"),
@@ -318,7 +391,7 @@
       data: pegar(item, "DATA"),
       validade: pegar(item, "VALIDADE"),
     }));
-    clickTab("COLETE"); await wait(1000);
+    await clickTab("COLETE");
     const coletes = linhasDaTabela("Coletes Acautelados", "Colete Acautelado", "Coletes Acautelados do Policial").map((item) => ({
       cautela: pegar(item, "CAUTELA"),
       numero: pegar(item, "COLETE"),
@@ -330,11 +403,11 @@
   }
 
   async function conferirFicha() {
-    clickTab("ARMAS"); await wait(900);
+    await clickTab("ARMAS");
     const arma = contarLinhas("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
-    clickTab("MUNIÇÕES"); await wait(800);
+    await clickTab("MUNIÇÕES");
     const municao = totalAmmo();
-    clickTab("COLETE"); await wait(900);
+    await clickTab("COLETE");
     const colete = contarLinhas("Coletes Acautelados", "Colete Acautelado", "Coletes Acautelados do Policial");
     return { arma, municao, colete };
   }
@@ -364,6 +437,7 @@
     }
 
 
+    const falhas = [];
     for (const [name, fn, data] of [["arma",addWeapon,payload.arma],["municao",addAmmo,payload.municao],["colete",addVest,payload.colete]]) {
       if (!data) { steps[name] = "ignorado"; continue; }
       steps[name] = "executando";
@@ -371,9 +445,14 @@
       try { steps[name] = await fn(data); }
       catch (error) {
         steps[name] = `erro: ${error.message}`;
-        notify(operationId, { state: "erro", message: `Falha em ${stepLabel[name]}.`, steps: { ...steps }, error: error.message });
-        throw error;
+        falhas.push(`${stepLabel[name]}: ${error.message}`);
+        notify(operationId, { state: "executando", message: `Falha em ${stepLabel[name]}; seguindo para o próximo material.`, steps: { ...steps } });
       }
+    }
+    if (falhas.length) {
+      const error = falhas.join(" | ");
+      notify(operationId, { state: "erro", message: "O cadastro terminou com pendências.", steps, error });
+      throw new Error(error);
     }
     notify(operationId, { state: "concluido", message: "Cadastro finalizado no SisMatBel oficial.", steps });
     return { ok: true, steps };
