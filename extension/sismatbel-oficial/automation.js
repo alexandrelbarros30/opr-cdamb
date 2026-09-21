@@ -1,5 +1,5 @@
 (() => {
-  const AUTOMATION_VERSION = "3.1.3";
+  const AUTOMATION_VERSION = "3.1.4";
   if (window.__SISMATBEL_EXTENSION_VERSION__ === AUTOMATION_VERSION) return;
   window.__SISMATBEL_EXTENSION_VERSION__ = AUTOMATION_VERSION;
   // O SisMatBel pergunta "Deseja realmente realizar isso?" ao salvar.
@@ -56,9 +56,9 @@
     return el;
   }
 
-  function botoesAdicionar(prefix) {
+  function botoesAdicionar(prefix, scope = document) {
     const alvo = normalized(prefix);
-    return [...document.querySelectorAll("a,button,input[type=button],input[type=submit],[onclick],[data-toggle],[data-bs-toggle]")]
+    return [...scope.querySelectorAll("a,button,input[type=button],input[type=submit],[onclick],[data-toggle],[data-bs-toggle]")]
       .filter(visible)
       .filter((el) => {
         const texto = normalized([
@@ -81,7 +81,7 @@
       });
   }
 
-  async function abrirFormulario(prefix, campoEsperado) {
+  async function abrirFormulario(prefix, campoEsperado, tabScope = document) {
     const esperarModal = async (timeout = 5000) => {
       const fim = Date.now() + timeout;
       while (Date.now() < fim) {
@@ -92,7 +92,9 @@
       return null;
     };
 
-    for (const botao of botoesAdicionar(prefix).slice(0, 5)) {
+    const candidatosDaAba = botoesAdicionar(prefix, tabScope);
+    const candidatos = candidatosDaAba.length ? candidatosDaAba : botoesAdicionar(prefix);
+    for (const botao of candidatos.slice(0, 5)) {
       const ref = botao.getAttribute("data-target") || botao.getAttribute("data-bs-target") ||
         ((botao.getAttribute("href") || "").startsWith("#") ? botao.getAttribute("href") : "");
       if (ref && normalized(ref).includes(normalized(prefix))) {
@@ -197,8 +199,20 @@
     const el = nodes[0];
     const clickable = el?.closest("a,button,[role=tab],[data-toggle=tab],[data-bs-toggle=tab]") || el;
     if (!clickable) throw new Error(`Não encontrei a aba ${text}.`);
+    const target = clickable.getAttribute("data-target") || clickable.getAttribute("data-bs-target") ||
+      ((clickable.getAttribute("href") || "").startsWith("#") ? clickable.getAttribute("href") : "");
     clickable.click();
-    await wait(900);
+    if (window.jQuery?.fn?.tab && clickable.matches?.("[data-toggle=tab],[data-bs-toggle=tab],a")) {
+      try { window.jQuery(clickable).tab("show"); } catch (_) { /* o clique normal continua válido */ }
+    }
+    if (!target) { await wait(900); return document; }
+    const panel = await until(() => {
+      try {
+        const item = document.querySelector(target);
+        return item && visible(item) ? item : null;
+      } catch (_) { return null; }
+    }, `a abertura da aba ${text}`, 6000);
+    return panel;
   }
 
   function tableAfterTitle(title) {
@@ -266,10 +280,10 @@
 
   async function addWeapon(data) {
     if (!data?.numero) return "ignorado";
-    await clickTab("ARMAS");
+    const tab = await clickTab("ARMAS");
     const jaTem = contarLinhas("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
     if (jaTem > 0) return `ignorado: policial ja possui arma cadastrada (${jaTem})`;
-    const scope = await abrirFormulario("ModalArma", "nr_arma");
+    const scope = await abrirFormulario("ModalArma", "nr_arma", tab);
     setValue(field(scope, "oficio"), data.autorizacao);
     await wait(1200);
     await selectValue(field(scope, "nr_arma"), data.numero);
@@ -284,12 +298,12 @@
 
   async function addAmmo(data) {
     if (!data?.lote) return "ignorado";
-    await clickTab("MUNIÇÕES");
+    const tab = await clickTab("MUNIÇÕES");
     const current = totalAmmo();
     const amount = Number(data.quantidade);
     if (current > 0) return `ignorado: policial já possui ${current} munição(ões) cadastrada(s)`;
     if (!Number.isFinite(amount) || amount <= 0 || current + amount > 50) throw new Error(`O total de munições do RG não pode ultrapassar 50 (atual: ${current}).`);
-    const scope = await abrirFormulario("ModalMunicao", "lote");
+    const scope = await abrirFormulario("ModalMunicao", "lote", tab);
     const lot = field(scope, "lote", "nr_lote", "lotemun", "id_munic");
     await selectValue(lot, data.lote);
     const quantity = scope.querySelector('[name="qnt"],#qnt') || field(scope, "qnt", "qtd", "quantidade");
@@ -300,10 +314,10 @@
 
   async function addVest(data) {
     if (!data?.numero) return "ignorado";
-    await clickTab("COLETE");
+    const tab = await clickTab("COLETE");
     const jaTemColete = contarLinhas("Coletes Acautelados", "Colete Acautelado", "Coletes Acautelados do Policial");
     if (jaTemColete > 0) return `ignorado: policial ja possui colete cadastrado (${jaTemColete})`;
-    const scope = await abrirFormulario("ModalColete", "noficio");
+    const scope = await abrirFormulario("ModalColete", "noficio", tab);
     setValue(field(scope, "noficio", "oficio"), data.autorizacao);
     await wait(1500);
     const labels = [...scope.querySelectorAll("label,span,div")];
@@ -423,6 +437,7 @@
     }
 
 
+    const falhas = [];
     for (const [name, fn, data] of [["arma",addWeapon,payload.arma],["municao",addAmmo,payload.municao],["colete",addVest,payload.colete]]) {
       if (!data) { steps[name] = "ignorado"; continue; }
       steps[name] = "executando";
@@ -430,9 +445,14 @@
       try { steps[name] = await fn(data); }
       catch (error) {
         steps[name] = `erro: ${error.message}`;
-        notify(operationId, { state: "erro", message: `Falha em ${stepLabel[name]}.`, steps: { ...steps }, error: error.message });
-        throw error;
+        falhas.push(`${stepLabel[name]}: ${error.message}`);
+        notify(operationId, { state: "executando", message: `Falha em ${stepLabel[name]}; seguindo para o próximo material.`, steps: { ...steps } });
       }
+    }
+    if (falhas.length) {
+      const error = falhas.join(" | ");
+      notify(operationId, { state: "erro", message: "O cadastro terminou com pendências.", steps, error });
+      throw new Error(error);
     }
     notify(operationId, { state: "concluido", message: "Cadastro finalizado no SisMatBel oficial.", steps });
     return { ok: true, steps };
