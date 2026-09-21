@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, CircleAlert, Download, FileSpreadsheet, LoaderCircle, PlugZap, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -180,12 +180,21 @@ function achar(linha: Record<string, unknown>, ...termos: string[]) {
   return chave ? String(linha[chave] ?? "").trim() : "";
 }
 
-function montarPayload(linha: Linha, itens: Itens): Payload {
+/** Lê "Autorização 141994968 - RG 112983" e devolve { rg, autorizacao }. */
+function lerAnotacao(texto: string) {
+  const achado = String(texto ?? "").match(/autoriza\S*\s*[:nº°]*\s*([\d.\-/]+)\s*[-–—]\s*rg\s*[:nº°]*\s*([\d.]+)/i);
+  if (!achado) return null;
+  return { autorizacao: (achado[1] ?? "").replace(/\D/g, ""), rg: (achado[2] ?? "").replace(/\D/g, "") };
+}
+
+function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, string> = {}): Payload {
+  const rg = linha.rg.replace(/\D/g, "");
+  const autorizacao = linha.autorizacao?.trim() || autorizacoes[rg] || "";
   return {
-    rg: linha.rg.replace(/\D/g, ""),
-    arma: itens.arma && linha.arma ? { autorizacao: linha.autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
+    rg,
+    arma: itens.arma && linha.arma ? { autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
     municao: itens.municao && linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
-    colete: itens.colete && linha.colete ? { autorizacao: linha.autorizacao, numero: linha.colete } : null,
+    colete: itens.colete && linha.colete ? { autorizacao, numero: linha.colete } : null,
   };
 }
 
