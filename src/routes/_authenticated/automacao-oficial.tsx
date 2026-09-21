@@ -432,6 +432,7 @@ function AutomacaoOficial() {
           lote: achar(item, "lote"),
           quantidade: Number(achar(item, "quantidade")) || 0,
           colete: achar(item, "colete"),
+          selecionada: true,
           situacao: "aguardando" as const,
           detalhe: "",
         }))
