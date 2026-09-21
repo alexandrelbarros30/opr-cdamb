@@ -693,10 +693,17 @@ function AutomacaoOficial() {
   }
 
   function baixarConsulta() {
-    const cabecalho = ["RG", "Nome", "GH", "OPM", "Material", "Numeracao/Lote", "Calibre", "Quantidade", "Autorizacao", "Cautela", "Data", "Validade"];
-    const linhas = itensConsulta.map((item) => [
-      item.rg, item.nome, item.gh, item.opm, item.material, item.numero, item.calibre,
-      item.quantidade, item.autorizacao, item.cautela, item.data, item.validade,
+    const cabecalho = [
+      "RG", "Nome", "Graduacao",
+      "Arma", "Calibre", "Autorizacao (arma)", "Cautela (arma)", "Data da cautela (arma)",
+      "Municao (lote)", "Calibre (municao)", "Quantidade",
+      "Colete", "Autorizacao (colete)", "Cautela (colete)", "Data da cautela (colete)",
+    ];
+    const linhas = linhasConsulta.map((item) => [
+      item.rg, item.nome, item.gh,
+      item.arma, item.calibreArma, item.autorizacaoArma, item.cautelaArma, item.dataArma,
+      item.loteMunicao, item.calibreMunicao, item.quantidadeMunicao,
+      item.colete, item.autorizacaoColete, item.cautelaColete, item.dataColete,
     ]);
     const csv = [cabecalho, ...linhas]
       .map((linha) => linha.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";"))
@@ -711,12 +718,12 @@ function AutomacaoOficial() {
 
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
-  const itensConsulta = fichas.flatMap(itensDaFicha).filter((item) => {
+  const linhasConsulta = fichas.map(linhaDaFicha).filter((item) => {
     if (filtroRg && !item.rg.includes(filtroRg.replace(/\D/g, ""))) return false;
     if (filtroGh && !semAcento(item.gh).includes(semAcento(filtroGh))) return false;
-    const iso = dataIso(item.data);
-    if (filtroDe && (!iso || iso < filtroDe)) return false;
-    if (filtroAte && (!iso || iso > filtroAte)) return false;
+    const datas = [dataIso(item.dataArma), dataIso(item.dataColete)].filter(Boolean);
+    if (filtroDe && !datas.some((iso) => iso >= filtroDe)) return false;
+    if (filtroAte && !datas.some((iso) => iso <= filtroAte)) return false;
     return true;
   });
 
