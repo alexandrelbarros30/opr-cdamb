@@ -848,9 +848,18 @@ function AutomacaoOficial() {
                   <Button type="button" size="sm" variant="secondary" onClick={selecionarFaixa}>
                     Aplicar faixa
                   </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setSelecionadosSei(processosSei.filter((p) => !p.anotacao).map((p) => p.numero))}
+                  >
+                    Selecionar sem anotação
+                  </Button>
                   <Button type="button" size="sm" variant="ghost" onClick={() => setSelecionadosSei([])}>
                     Limpar seleção
                   </Button>
+
                 </div>
                 <div className="max-h-56 overflow-auto">
                   <ul className="divide-y divide-border text-sm">
@@ -869,6 +878,12 @@ function AutomacaoOficial() {
                         >
                           <span className="w-10 text-muted-foreground">{item.sequencia}</span>
                           <span>{item.numero}</span>
+                          {item.anotacao ? (
+                            <span className="text-xs text-emerald-400">{item.anotacao}</span>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">sem anotação</span>
+                          )}
+
                         </button>
                       </li>
                     ))}
