@@ -146,8 +146,13 @@ async function despachosAtuais(tabId) {
   return numeros;
 }
 
-async function listarProcessosSei() {
-  const tabs = await abasSei();
+async function listarProcessosSei(bloco) {
+  let tabs = await abasSei();
+  const temLista = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat().some((r) => (r.processos || []).length);
+  if (!temLista && String(bloco || "").replace(/\D/g, "")) {
+    await garantirListagemBloco(bloco).catch(() => {});
+    tabs = await abasSei();
+  }
   const respostas = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat();
   const processos = [];
   for (const r of respostas) {
@@ -157,11 +162,37 @@ async function listarProcessosSei() {
   return { processos, aberto: respostas.map((r) => r.aberto).find(Boolean) || "" };
 }
 
+// Garante que a listagem do bloco interno esteja aberta numa aba do SEI.
+// Se nenhuma aba mostrar a lista de processos, abrimos o bloco informado.
+async function garantirListagemBloco(bloco, anotar = () => {}) {
+  const tabs = await abasSei();
+  for (const tab of tabs) {
+    const respostas = await perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" });
+    if (respostas.some((r) => (r.processos || []).length)) return tab;
+  }
+  const numeroBloco = String(bloco || "").replace(/\D/g, "");
+  if (!numeroBloco) {
+    throw new Error("Abra a listagem do bloco interno no SEI (ou informe o número do bloco) e tente de novo.");
+  }
+  anotar(`Abrindo o bloco interno ${numeroBloco}`);
+  const url = `https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_bloco_listar&id_bloco=${numeroBloco}`;
+  const nova = await chrome.tabs.create({ url, active: true });
+  const limite = Date.now() + 30000;
+  while (Date.now() < limite) {
+    await espera(1500);
+    const respostas = await perguntarNaAbaSei({ id: nova.id }, { type: "SEI_PROCESSOS" }).catch(() => []);
+    if (respostas.some((r) => (r.processos || []).length)) return await chrome.tabs.get(nova.id);
+  }
+  throw new Error(`Abri o bloco ${numeroBloco}, mas a lista de processos não carregou a tempo.`);
+}
+
 // Abre o processo na listagem do bloco e espera a árvore do processo carregar.
-async function abrirProcessoSei(processo) {
+async function abrirProcessoSei(processo, bloco, anotar = () => {}) {
+  const listagem = await garantirListagemBloco(bloco, anotar);
   const tabsAntes = await abasSei();
+  const ordem = [listagem, ...tabsAntes.filter((t) => t.id !== listagem.id)];
   let tabOrigem = null;
-  for (const tab of tabsAntes) {
+  for (const tab of ordem) {
     const respostas = await perguntarNaAbaSei(tab, { type: "SEI_ABRIR_PROCESSO", processo });
     if (respostas.some((r) => r.ok)) { tabOrigem = tab; break; }
   }
@@ -169,13 +200,13 @@ async function abrirProcessoSei(processo) {
 
   let tabProcessoId = tabOrigem.id;
   const idsAntes = new Set(tabsAntes.map((tab) => tab.id));
-  const limiteNovaAba = Date.now() + 6000;
+  const limiteNovaAba = Date.now() + 10000;
   while (Date.now() < limiteNovaAba) {
     await espera(500);
     const nova = (await abasSei()).find((tab) => tab.id && !idsAntes.has(tab.id));
     if (nova?.id) { tabProcessoId = nova.id; break; }
   }
-  const limite = Date.now() + 30000;
+  const limite = Date.now() + 45000;
   while (Date.now() < limite) {
     await espera(1500);
     const r = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }, tabProcessoId).catch(() => []);
@@ -185,8 +216,9 @@ async function abrirProcessoSei(processo) {
   throw new Error("O processo foi aberto, mas a árvore de documentos não carregou a tempo.");
 }
 
+
 // Gera o Despacho (documento modelo + acesso restrito) e devolve o número criado.
-async function gerarDespachoSei(modelo, processo) {
+async function gerarDespachoSei(modelo, processo, bloco) {
   const log = [];
   const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
   const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
@@ -195,7 +227,7 @@ async function gerarDespachoSei(modelo, processo) {
   if (processo) {
     anotar(`Abrindo processo ${processo}`);
     try {
-      const abertura = await abrirProcessoSei(processo);
+      const abertura = await abrirProcessoSei(processo, bloco, anotar);
       tabProcessoId = abertura.tabProcessoId;
     } catch (error) { anotar(error.message); falhar(error.message); }
     anotar("Processo aberto");
@@ -249,18 +281,20 @@ const formatarRg = (rg) => {
 
 // 3º fluxo: abre o processo, lê o Despacho (autorização) e o RG do Requerimento,
 // fecha a aba e grava a anotação na linha daquele processo dentro do bloco interno.
-async function anotarBlocoSei(processo) {
+async function anotarBlocoSei(processo, bloco) {
   const log = [];
   const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
   const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
 
   anotar(`Abrindo processo ${processo}`);
   let abertura;
-  try { abertura = await abrirProcessoSei(processo); } catch (error) { anotar(error.message); falhar(error.message); }
+  try { abertura = await abrirProcessoSei(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
 
   let numero = "";
   let rg = "";
-  const limite = Date.now() + 20000;
+  // Espera o processo carregar de verdade: só saímos quando temos número E RG
+  // (ou quando o tempo acaba). A aba só é fechada depois de copiar os dados.
+  const limite = Date.now() + 45000;
   while (Date.now() < limite && (!numero || !rg)) {
     const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, abertura.tabProcessoId).catch(() => []);
     for (const r of respostas) {
@@ -269,13 +303,26 @@ async function anotarBlocoSei(processo) {
       if (!numero && r.numero) numero = r.numero;
       if (!rg && r.rg) rg = r.rg;
     }
-    if (!numero || !rg) await espera(1200);
+    if (!numero || !rg) {
+      const diag = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }, abertura.tabProcessoId).catch(() => []);
+      for (const d of diag) {
+        const dados = d.dados || {};
+        const ultimo = (dados.despachos || []).filter((x) => x.numero).at(-1);
+        if (!numero && ultimo) numero = ultimo.numero;
+        if (!rg && dados.rg) rg = dados.rg;
+      }
+    }
+    if (!numero || !rg) await espera(1500);
+  }
+  anotar(`copiado do processo: despacho ${numero || "(não achei)"} / RG ${rg ? formatarRg(rg) : "(não achei)"}`);
+  if (!numero) {
+    falhar("Não consegui copiar o número do Despacho dentro do processo. A aba do processo ficou aberta para conferência.");
   }
   if (abertura.tabProcessoId !== abertura.tabOrigemId) {
     await chrome.tabs.remove(abertura.tabProcessoId).catch(() => {});
+    anotar("aba do processo fechada");
   }
-  if (!numero) falhar("Não encontrei o número do Despacho dentro do processo.");
-  anotar(`autorização ${numero}${rg ? ` — RG ${formatarRg(rg)}` : ""}`);
+
 
   const texto = `Autorização ${numero}${rg ? ` - RG ${formatarRg(rg)}` : ""}`;
   const respostas = await perguntarNaAbaSei({ id: abertura.tabOrigemId }, { type: "SEI_ANOTAR_BLOCO", processo, texto });
@@ -376,7 +423,7 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       return;
     }
     if (message?.type === "SEI_PROCESSOS") {
-      const { processos, aberto } = await listarProcessosSei();
+      const { processos, aberto } = await listarProcessosSei(message.bloco || "");
       sendResponse({
         ok: processos.length > 0,
         processos,
@@ -386,17 +433,18 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       return;
     }
     if (message?.type === "SEI_ABRIR_PROCESSO") {
-      await abrirProcessoSei(message.processo);
+      await abrirProcessoSei(message.processo, message.bloco || "");
       sendResponse({ ok: true });
       return;
     }
     if (message?.type === "SEI_ANOTAR_BLOCO") {
-      const resultado = await anotarBlocoSei(message.processo || "");
+      const resultado = await anotarBlocoSei(message.processo || "", message.bloco || "");
       sendResponse({ ok: true, ...resultado });
       return;
     }
+
     if (message?.type === "SEI_GERAR_DESPACHO") {
-      const resultado = await gerarDespachoSei(message.modelo || "131735462", message.processo || "");
+      const resultado = await gerarDespachoSei(message.modelo || "131735462", message.processo || "", message.bloco || "");
       sendResponse({ ok: true, ...resultado });
       return;
     }
