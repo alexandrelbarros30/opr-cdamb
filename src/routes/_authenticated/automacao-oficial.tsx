@@ -499,6 +499,8 @@ function AutomacaoOficial() {
     toast.success("Processamento da planilha finalizado.");
   }
 
+  const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
+
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
