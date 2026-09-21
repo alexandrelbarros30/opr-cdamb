@@ -40,12 +40,65 @@ type ExtensionResponse = {
   frames?: unknown[];
   log?: string[];
 };
+type Ficha = {
+  rg: string;
+  nome: string;
+  gh: string;
+  opm: string;
+  comportamento?: string;
+  sitSanitaria?: string;
+  armas: { cautela: string; numero: string; autorizacao: string; data: string; validade: string }[];
+  municoes: { cautela: string; lote: string; calibre: string; quantidade: string; data: string; validade: string }[];
+  coletes: { cautela: string; numero: string; autorizacao: string; data: string; validade: string }[];
+};
+
+type ItemConsulta = {
+  rg: string;
+  nome: string;
+  gh: string;
+  opm: string;
+  material: "arma" | "munição" | "colete";
+  numero: string;
+  calibre: string;
+  quantidade: string;
+  autorizacao: string;
+  cautela: string;
+  data: string;
+  validade: string;
+};
+
+/** Converte "21-09-2026" ou "21/09/2026" em "2026-09-21" para comparar datas. */
+function dataIso(valor: string) {
+  const partes = String(valor || "").match(/(\d{2})[-/](\d{2})[-/](\d{4})/);
+  return partes ? `${partes[3]}-${partes[2]}-${partes[1]}` : "";
+}
+
+function itensDaFicha(ficha: Ficha): ItemConsulta[] {
+  const base = { rg: ficha.rg, nome: ficha.nome, gh: ficha.gh, opm: ficha.opm };
+  return [
+    ...(ficha.armas ?? []).map((a) => ({
+      ...base, material: "arma" as const, numero: a.numero, calibre: "", quantidade: "1",
+      autorizacao: a.autorizacao, cautela: a.cautela, data: a.data, validade: a.validade,
+    })),
+    ...(ficha.municoes ?? []).map((m) => ({
+      ...base, material: "munição" as const, numero: m.lote, calibre: m.calibre, quantidade: m.quantidade,
+      autorizacao: "", cautela: m.cautela, data: m.data, validade: m.validade,
+    })),
+    ...(ficha.coletes ?? []).map((c) => ({
+      ...base, material: "colete" as const, numero: c.numero, calibre: "", quantidade: "1",
+      autorizacao: c.autorizacao, cautela: c.cautela, data: c.data, validade: c.validade,
+    })),
+  ];
+}
+
 type OperationStatus = {
   state: "preparando" | "executando" | "concluido" | "erro";
   message: string;
   steps: Record<"arma" | "municao" | "colete", string>;
   error?: string;
+  ficha?: Ficha;
 };
+
 
 type ChromeRuntime = {
   runtime?: {
