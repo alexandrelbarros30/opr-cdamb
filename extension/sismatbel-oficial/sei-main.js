@@ -80,18 +80,30 @@
     /pesquisa|pesquisar|txtpesquisa/i.test(`${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`);
 
   function botaoIncluir() {
-    return achar("a,img,button,input[type=image]", (el) => {
+    return achar("a,img,button,input[type=image],div[onclick],span[onclick]", (el) => {
       const rotulo = limpo(
         [el.title, el.alt, el.getAttribute("aria-label"), el.innerText].filter(Boolean).join(" "),
       ).toLowerCase();
       const href = String(el.getAttribute("href") || "");
       const onclick = String(el.getAttribute("onclick") || "");
+      const src = String(el.getAttribute("src") || el.querySelector?.("img")?.getAttribute("src") || "");
       return (
         rotulo.includes("incluir documento") ||
+        (rotulo.includes("incluir") && rotulo.includes("document")) ||
         /documento_escolher_tipo/.test(href) ||
-        /documento_escolher_tipo/.test(onclick)
+        /documento_escolher_tipo/.test(onclick) ||
+        /documento_incluir|incluir_documento|novo_documento/i.test(src)
       );
     });
+  }
+
+  async function esperarBotaoIncluir(tentativas = 20) {
+    for (let i = 0; i < tentativas; i += 1) {
+      const achado = botaoIncluir();
+      if (achado) return achado;
+      await espera(500);
+    }
+    return null;
   }
 
   function despachos() {
@@ -258,7 +270,7 @@
     console.log("Despachos já existentes:", [...antes]);
 
     if (!telaTipo() && !telaForm()) {
-      const incluir = botaoIncluir();
+      const incluir = await esperarBotaoIncluir();
       if (!incluir) throw new Error("Não achei o botão 'Incluir Documento'. Abra o processo e tente de novo.");
       clicar(incluir.el);
       for (let i = 0; i < 20 && !telaTipo() && !telaForm(); i += 1) await espera(500);
