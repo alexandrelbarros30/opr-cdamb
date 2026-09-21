@@ -461,6 +461,6 @@
   }
   vigiarAberturas();
 
-  window.SEI = { gerar, numero: despachos, rg, ver, fechar: fecharJanelas, MODELO_PADRAO };
-  console.log("%cSEI pronto (v3). Rode: SEI.gerar()", "color:#09f;font-weight:bold");
+  window.SEI = { gerar, numero: despachos, rg, ver, fechar: fecharJanelas, anotar: anotarProcesso, MODELO_PADRAO };
+  console.log("%cSEI pronto (v4). Rode: SEI.gerar()", "color:#09f;font-weight:bold");
 })();
