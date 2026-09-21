@@ -449,15 +449,45 @@ function AutomacaoOficial() {
     setFila((atual) => atual.map((linha, i) => (i === indice ? { ...linha, ...dados } : linha)));
   }
 
+  function alternarLinha(indice: number) {
+    setFila((atual) => atual.map((linha, i) => (i === indice ? { ...linha, selecionada: !linha.selecionada } : linha)));
+  }
+
+  function alternarTodasLinhas() {
+    const marcarTudo = fila.some((linha) => !linha.selecionada);
+    setFila((atual) => atual.map((linha) => ({ ...linha, selecionada: marcarTudo })));
+  }
+
+  function comPadroes(linha: Linha): Linha {
+    return {
+      ...linha,
+      lote: linha.lote || lotePadrao.trim(),
+      quantidade: linha.quantidade || Number(quantidadePadrao) || 0,
+      colete: linha.colete || coletePadrao.trim(),
+      carregadores: linha.carregadores || Number(carregadores) || 1,
+    };
+  }
+
   async function processarFila() {
+    const selecionadas = fila.filter((linha) => linha.selecionada);
+    if (!selecionadas.length) {
+      toast.error("Selecione ao menos um policial da lista.");
+      return;
+    }
     setExecutando(true);
     for (let i = 0; i < fila.length; i += 1) {
       const linha = fila[i]!;
-      if (linha.situacao === "concluido") continue;
+      if (!linha.selecionada || linha.situacao === "concluido") continue;
       atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
       try {
-        const final = await rodar(montarPayload(linha));
-        atualizarLinha(i, { situacao: "concluido", detalhe: final.message });
+        const final = await rodar(montarPayload(comPadroes(linha)));
+        const ignorados = Object.entries(final.steps || {})
+          .filter(([, valor]) => String(valor).startsWith("ignorado"))
+          .map(([nome, valor]) => `${nome}: ${String(valor).replace("ignorado: ", "")}`);
+        atualizarLinha(i, {
+          situacao: "concluido",
+          detalhe: ignorados.length ? `${final.message} (${ignorados.join(" | ")})` : final.message,
+        });
       } catch (error) {
         atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha no cadastro." });
       }
