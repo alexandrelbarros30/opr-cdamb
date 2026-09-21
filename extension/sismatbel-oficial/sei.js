@@ -516,7 +516,94 @@ if (!window.__SEI_RELAY_READY__) {
     throw Object.assign(new Error("O Despacho foi salvo, mas não consegui ler o novo número na árvore."), { log });
   }
 
+  // ---------- Anotação na listagem do bloco interno ----------
+
+  function linhaDoProcesso(processo) {
+    const alvo = limpo(processo).replace(/\s+/g, "");
+    for (const doc of docsTodos()) {
+      for (const link of doc.querySelectorAll("a")) {
+        if (limpo(link.innerText).replace(/\s+/g, "") !== alvo) continue;
+        const tr = link.closest("tr");
+        if (tr) return { tr, doc };
+      }
+    }
+    return null;
+  }
+
+  function iconeAnotacao(tr) {
+    return [...tr.querySelectorAll("a,img,button,input[type=image],span[onclick],div[onclick]")].find((el) => {
+      const rotulo = limpo(
+        [el.title, el.alt, el.getAttribute?.("aria-label"), el.querySelector?.("img")?.getAttribute("title")]
+          .filter(Boolean)
+          .join(" "),
+      ).toLowerCase();
+      const alvo = `${el.getAttribute?.("href") || ""} ${el.getAttribute?.("onclick") || ""} ${
+        el.getAttribute?.("src") || el.querySelector?.("img")?.getAttribute("src") || ""
+      }`;
+      return /anotac/i.test(rotulo) || /anotacao|anotaçao|anotacoes/i.test(alvo);
+    });
+  }
+
+  function campoAnotacaoAberto() {
+    for (const doc of docsTodos()) {
+      const el =
+        doc.getElementById?.("txaDescricao") ||
+        doc.getElementById?.("txaAnotacao") ||
+        [...doc.querySelectorAll("textarea")].find((t) => visivel(t));
+      if (el) return { el, doc };
+    }
+    return null;
+  }
+
+  async function anotarNoBloco(processo, texto) {
+    const log = [];
+    const anotar = (t) => log.push(t);
+    const linha = linhaDoProcesso(processo);
+    if (!linha) throw Object.assign(new Error(`Não achei a linha do processo ${processo} na listagem do bloco.`), { log });
+
+    let campo = campoAnotacaoAberto();
+    if (!campo) {
+      const icone = iconeAnotacao(linha.tr);
+      if (!icone) throw Object.assign(new Error("Não achei o ícone de Anotações na linha do processo."), { log });
+      (icone.closest("a,button") || icone).click();
+      anotar("abri a janela de Anotações");
+      for (let i = 0; i < 30 && !campo; i += 1) {
+        await espera(500);
+        campo = campoAnotacaoAberto();
+      }
+    }
+    if (!campo) throw Object.assign(new Error("A janela de Anotações não abriu."), { log });
+
+    const atual = limpo(campo.el.value);
+    if (atual.includes(texto)) {
+      anotar("a anotação já estava registrada");
+      return { texto, log, repetida: true };
+    }
+    preencher(campo.el, atual ? `${atual}\n${texto}` : texto);
+    await espera(300);
+
+    const doc = campo.doc;
+    const salvar =
+      doc.getElementById?.("sbmSalvar") ||
+      doc.getElementById?.("btnSalvar") ||
+      [...doc.querySelectorAll("button,input[type=submit],input[type=button],a")].find(
+        (el) => visivel(el) && /^(salvar|gravar|ok)$/i.test(limpo(el.innerText || el.value)),
+      );
+    if (!salvar) throw Object.assign(new Error("Não achei o botão Salvar da anotação."), { log });
+    salvar.click();
+    anotar(`anotação salva: ${texto}`);
+    await espera(1500);
+    return { texto, log };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "SEI_ANOTAR_BLOCO") {
+      if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
+      anotarNoBloco(message.processo, message.texto)
+        .then((dados) => sendResponse({ ok: true, ...dados }))
+        .catch((erro) => sendResponse({ ok: false, erro: erro.message, log: erro.log || [] }));
+      return true;
+    }
 
     if (message?.type === "SEI_PING") { sendResponse({ ok: true, url: location.href }); return false; }
     if (message?.type === "SEI_GERAR") {

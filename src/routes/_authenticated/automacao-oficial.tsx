@@ -33,6 +33,7 @@ type ExtensionResponse = {
   status?: OperationStatus | null;
   numero?: string;
   rg?: string;
+  texto?: string;
   despachos?: { texto: string; numero: string }[];
   processos?: { numero: string; sequencia: string }[];
   aberto?: string;
@@ -135,7 +136,8 @@ function AutomacaoOficial() {
   const [faixaAte, setFaixaAte] = useState("");
   const [gerandoBloco, setGerandoBloco] = useState(false);
   const [logSei, setLogSei] = useState<string[]>([]);
-  const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string }[]>([]);
+  const [anotandoBloco, setAnotandoBloco] = useState(false);
+  const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string; anotacao?: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
   const [carregadores, setCarregadores] = useState("4");
@@ -303,6 +305,43 @@ function AutomacaoOficial() {
       toast.error("Nenhum Despacho foi gerado. Veja o motivo em cada linha.");
     }
   }
+
+  /** 3º fluxo: grava a anotação "Autorização X - RG Y" em cada processo do bloco interno. */
+  async function anotarBlocoSei() {
+    if (!selecionadosSei.length) {
+      toast.error("Selecione ao menos um processo da lista.");
+      return;
+    }
+    setAnotandoBloco(true);
+    setResultadosSei([]);
+    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
+    for (const numeroProcesso of selecionadosSei) {
+      try {
+        const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso });
+        resultados.push({
+          processo: numeroProcesso,
+          numero: resposta.numero || "",
+          rg: resposta.rg || "",
+          erro: "",
+          anotacao: resposta.texto || "",
+        });
+      } catch (error) {
+        resultados.push({
+          processo: numeroProcesso,
+          numero: "",
+          rg: "",
+          erro: error instanceof Error ? error.message : "Falha ao gravar a anotação.",
+        });
+      }
+      setResultadosSei([...resultados]);
+    }
+    setAnotandoBloco(false);
+    const ok = resultados.filter((r) => r.anotacao).length;
+    if (ok) toast.success(`${ok} anotação(ões) gravada(s) no bloco interno.`);
+    else toast.error("Nenhuma anotação foi gravada. Veja o motivo em cada linha.");
+  }
+
+
 
   /** Mostra o que a extensão está enxergando na tela do SEI (para ajustes). */
   async function inspecionarSei() {
@@ -551,10 +590,22 @@ function AutomacaoOficial() {
                     />
                     Selecionar todos ({selecionadosSei.length}/{processosSei.length})
                   </label>
-                  <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || !selecionadosSei.length}>
-                    {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
-                    {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}>
+                      {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                      {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={anotarBlocoSei}
+                      disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}
+                    >
+                      {anotandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                      {anotandoBloco ? "Anotando..." : `Anotar no bloco (${selecionadosSei.length})`}
+                    </Button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-end gap-2 border-b border-border px-3 py-2">
                   <span className="text-sm text-muted-foreground">Selecionar da posição</span>
@@ -627,6 +678,9 @@ function AutomacaoOficial() {
                       ) : (
                         <span className="text-destructive">{item.erro}</span>
                       )}
+                      {item.anotacao ? (
+                        <span className="text-xs text-muted-foreground">anotado: {item.anotacao}</span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
