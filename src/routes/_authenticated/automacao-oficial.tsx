@@ -569,6 +569,15 @@ function AutomacaoOficial() {
                 <tbody>
                   {fila.map((linha, i) => (
                     <tr key={`${linha.rg}-${i}`} className="border-t border-border">
+                      <td className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label={`Selecionar RG ${linha.rg}`}
+                          checked={linha.selecionada}
+                          onChange={() => alternarLinha(i)}
+                          disabled={executando}
+                        />
+                      </td>
                       <td className="px-3 py-2">{linha.rg}</td>
                       <td className="px-3 py-2">{linha.autorizacao}</td>
                       <td className="px-3 py-2">{linha.arma}</td>
