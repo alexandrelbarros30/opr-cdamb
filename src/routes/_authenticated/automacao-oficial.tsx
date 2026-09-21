@@ -127,6 +127,9 @@ function AutomacaoOficial() {
   const [listandoSei, setListandoSei] = useState(false);
   const [processo, setProcesso] = useState("");
   const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string }[]>([]);
+  const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
+  const [gerandoBloco, setGerandoBloco] = useState(false);
+  const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
   const [carregadores, setCarregadores] = useState("4");
@@ -216,6 +219,55 @@ function AutomacaoOficial() {
       toast.error(error instanceof Error ? error.message : "Não foi possível gerar o Despacho no SEI.");
     } finally {
       setGerandoSei(false);
+    }
+  }
+
+  function alternarSelecao(numero: string) {
+    setSelecionadosSei((atual) =>
+      atual.includes(numero) ? atual.filter((n) => n !== numero) : [...atual, numero],
+    );
+  }
+
+  function alternarTodos() {
+    setSelecionadosSei((atual) =>
+      atual.length === processosSei.length ? [] : processosSei.map((p) => p.numero),
+    );
+  }
+
+  /** Gera o Despacho em todos os processos selecionados, um após o outro. */
+  async function gerarBlocoSei() {
+    if (!selecionadosSei.length) {
+      toast.error("Selecione ao menos um processo da lista.");
+      return;
+    }
+    setGerandoBloco(true);
+    setResultadosSei([]);
+    const resultados: { processo: string; numero: string; rg: string; erro: string }[] = [];
+    for (const numeroProcesso of selecionadosSei) {
+      try {
+        const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo, processo: numeroProcesso });
+        resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: resposta.rg || "", erro: "" });
+      } catch (error) {
+        resultados.push({
+          processo: numeroProcesso,
+          numero: "",
+          rg: "",
+          erro: error instanceof Error ? error.message : "Falha ao gerar o Despacho.",
+        });
+      }
+      setResultadosSei([...resultados]);
+    }
+    setGerandoBloco(false);
+    const ok = resultados.filter((r) => r.numero).length;
+    if (ok) {
+      const primeiro = resultados.find((r) => r.numero);
+      if (primeiro) {
+        setAutorizacao(primeiro.numero);
+        if (primeiro.rg) setRg(primeiro.rg);
+      }
+      toast.success(`${ok} Despacho(s) gerado(s). Clique em um resultado para usar o número.`);
+    } else {
+      toast.error("Nenhum Despacho foi gerado. Veja o motivo em cada linha.");
     }
   }
 
