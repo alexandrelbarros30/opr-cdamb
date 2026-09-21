@@ -414,12 +414,12 @@
     }
 
     await espera(800);
+    console.log("Fechamento: " + fechou + " janela(s) do despacho.");
+  }
 
-    // 3) fecha a aba do processo no navegador (a extensão fecha por conta própria)
-    if (window.__seiNaoFecharAba) {
-      console.log("Fechamento: " + fechou + " janela(s) do despacho (aba mantida).");
-      return;
-    }
+  async function fecharAba() {
+    // a extensão fecha a aba por conta própria quando roda pela plataforma
+    if (window.__seiNaoFecharAba) return;
     try { window.top.opener = window.top.opener || window.top; } catch {}
     try { window.top.close(); } catch {}
     await espera(600);
