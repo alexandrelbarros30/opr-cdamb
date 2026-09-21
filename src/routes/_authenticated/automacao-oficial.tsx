@@ -52,19 +52,22 @@ type Ficha = {
   coletes: { cautela: string; numero: string; autorizacao: string; data: string; validade: string }[];
 };
 
-type ItemConsulta = {
+type LinhaConsulta = {
   rg: string;
   nome: string;
   gh: string;
-  opm: string;
-  material: "arma" | "munição" | "colete";
-  numero: string;
-  calibre: string;
-  quantidade: string;
-  autorizacao: string;
-  cautela: string;
-  data: string;
-  validade: string;
+  arma: string;
+  calibreArma: string;
+  autorizacaoArma: string;
+  cautelaArma: string;
+  dataArma: string;
+  loteMunicao: string;
+  calibreMunicao: string;
+  quantidadeMunicao: string;
+  colete: string;
+  autorizacaoColete: string;
+  cautelaColete: string;
+  dataColete: string;
 };
 
 /** Converte "21-09-2026" ou "21/09/2026" em "2026-09-21" para comparar datas. */
@@ -73,22 +76,32 @@ function dataIso(valor: string) {
   return partes ? `${partes[3]}-${partes[2]}-${partes[1]}` : "";
 }
 
-function itensDaFicha(ficha: Ficha): ItemConsulta[] {
-  const base = { rg: ficha.rg, nome: ficha.nome, gh: ficha.gh, opm: ficha.opm };
-  return [
-    ...(ficha.armas ?? []).map((a) => ({
-      ...base, material: "arma" as const, numero: a.numero, calibre: "", quantidade: "1",
-      autorizacao: a.autorizacao, cautela: a.cautela, data: a.data, validade: a.validade,
-    })),
-    ...(ficha.municoes ?? []).map((m) => ({
-      ...base, material: "munição" as const, numero: m.lote, calibre: m.calibre, quantidade: m.quantidade,
-      autorizacao: "", cautela: m.cautela, data: m.data, validade: m.validade,
-    })),
-    ...(ficha.coletes ?? []).map((c) => ({
-      ...base, material: "colete" as const, numero: c.numero, calibre: "", quantidade: "1",
-      autorizacao: c.autorizacao, cautela: c.cautela, data: c.data, validade: c.validade,
-    })),
-  ];
+/** Uma linha por policial: arma + munição + colete lado a lado. */
+function linhaDaFicha(ficha: Ficha): LinhaConsulta {
+  const arma = (ficha.armas ?? [])[0];
+  const colete = (ficha.coletes ?? [])[0];
+  const municoes = ficha.municoes ?? [];
+  const quantidadeTotal = municoes.reduce((soma, m) => {
+    const numero = Number(String(m.quantidade).replace(/[^0-9,.-]/g, "").replace(",", "."));
+    return soma + (Number.isFinite(numero) ? numero : 0);
+  }, 0);
+  return {
+    rg: ficha.rg,
+    nome: ficha.nome,
+    gh: ficha.gh,
+    arma: arma?.numero ?? "",
+    calibreArma: "",
+    autorizacaoArma: arma?.autorizacao ?? "",
+    cautelaArma: arma?.cautela ?? "",
+    dataArma: arma?.data ?? "",
+    loteMunicao: municoes.map((m) => m.lote).filter(Boolean).join(" | "),
+    calibreMunicao: municoes.map((m) => m.calibre).filter(Boolean).join(" | "),
+    quantidadeMunicao: municoes.length ? String(quantidadeTotal) : "",
+    colete: colete?.numero ?? "",
+    autorizacaoColete: colete?.autorizacao ?? "",
+    cautelaColete: colete?.cautela ?? "",
+    dataColete: colete?.data ?? "",
+  };
 }
 
 type OperationStatus = {
@@ -680,10 +693,17 @@ function AutomacaoOficial() {
   }
 
   function baixarConsulta() {
-    const cabecalho = ["RG", "Nome", "GH", "OPM", "Material", "Numeracao/Lote", "Calibre", "Quantidade", "Autorizacao", "Cautela", "Data", "Validade"];
-    const linhas = itensConsulta.map((item) => [
-      item.rg, item.nome, item.gh, item.opm, item.material, item.numero, item.calibre,
-      item.quantidade, item.autorizacao, item.cautela, item.data, item.validade,
+    const cabecalho = [
+      "RG", "Nome", "Graduacao",
+      "Arma", "Calibre", "Autorizacao (arma)", "Cautela (arma)", "Data da cautela (arma)",
+      "Municao (lote)", "Calibre (municao)", "Quantidade",
+      "Colete", "Autorizacao (colete)", "Cautela (colete)", "Data da cautela (colete)",
+    ];
+    const linhas = linhasConsulta.map((item) => [
+      item.rg, item.nome, item.gh,
+      item.arma, item.calibreArma, item.autorizacaoArma, item.cautelaArma, item.dataArma,
+      item.loteMunicao, item.calibreMunicao, item.quantidadeMunicao,
+      item.colete, item.autorizacaoColete, item.cautelaColete, item.dataColete,
     ]);
     const csv = [cabecalho, ...linhas]
       .map((linha) => linha.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";"))
@@ -698,12 +718,12 @@ function AutomacaoOficial() {
 
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
-  const itensConsulta = fichas.flatMap(itensDaFicha).filter((item) => {
+  const linhasConsulta = fichas.map(linhaDaFicha).filter((item) => {
     if (filtroRg && !item.rg.includes(filtroRg.replace(/\D/g, ""))) return false;
     if (filtroGh && !semAcento(item.gh).includes(semAcento(filtroGh))) return false;
-    const iso = dataIso(item.data);
-    if (filtroDe && (!iso || iso < filtroDe)) return false;
-    if (filtroAte && (!iso || iso > filtroAte)) return false;
+    const datas = [dataIso(item.dataArma), dataIso(item.dataColete)].filter(Boolean);
+    if (filtroDe && !datas.some((iso) => iso >= filtroDe)) return false;
+    if (filtroAte && !datas.some((iso) => iso <= filtroAte)) return false;
     return true;
   });
 
@@ -899,7 +919,7 @@ function AutomacaoOficial() {
                 {consultandoMateriais ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                 Consultar materiais
               </Button>
-              <Button variant="outline" onClick={baixarConsulta} disabled={itensConsulta.length === 0} className="gap-2">
+              <Button variant="outline" onClick={baixarConsulta} disabled={linhasConsulta.length === 0} className="gap-2">
                 <Download className="size-4" /> Baixar planilha
               </Button>
             </div>
@@ -925,38 +945,51 @@ function AutomacaoOficial() {
 
           {progressoConsulta && <p className="text-sm text-muted-foreground">{progressoConsulta}</p>}
 
-          {itensConsulta.length > 0 && (
+          {linhasConsulta.length > 0 && (
             <div className="overflow-x-auto rounded-md border border-border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-left font-display uppercase">
                   <tr>
-                    <th className="px-3 py-2">RG</th>
-                    <th className="px-3 py-2">Nome</th>
-                    <th className="px-3 py-2">GH</th>
-                    <th className="px-3 py-2">Material</th>
-                    <th className="px-3 py-2">Numeração / Lote</th>
+                    <th className="px-3 py-2" rowSpan={2}>RG</th>
+                    <th className="px-3 py-2" rowSpan={2}>Nome</th>
+                    <th className="px-3 py-2" rowSpan={2}>Graduação</th>
+                    <th className="px-3 py-2 text-center" colSpan={5}>Arma</th>
+                    <th className="px-3 py-2 text-center" colSpan={3}>Munição</th>
+                    <th className="px-3 py-2 text-center" colSpan={4}>Colete</th>
+                  </tr>
+                  <tr>
+                    <th className="px-3 py-2">Numeração</th>
                     <th className="px-3 py-2">Calibre</th>
-                    <th className="px-3 py-2">Qtd</th>
                     <th className="px-3 py-2">Autorização</th>
                     <th className="px-3 py-2">Cautela</th>
-                    <th className="px-3 py-2">Data</th>
-                    <th className="px-3 py-2">Validade</th>
+                    <th className="px-3 py-2">Data da cautela</th>
+                    <th className="px-3 py-2">Lote</th>
+                    <th className="px-3 py-2">Calibre</th>
+                    <th className="px-3 py-2">Quantidade</th>
+                    <th className="px-3 py-2">Numeração</th>
+                    <th className="px-3 py-2">Autorização</th>
+                    <th className="px-3 py-2">Cautela</th>
+                    <th className="px-3 py-2">Data da cautela</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {itensConsulta.map((item, i) => (
-                    <tr key={`${item.rg}-${item.material}-${i}`} className="border-t border-border">
+                  {linhasConsulta.map((item) => (
+                    <tr key={item.rg} className="border-t border-border">
                       <td className="px-3 py-2">{item.rg}</td>
                       <td className="px-3 py-2">{item.nome}</td>
                       <td className="px-3 py-2">{item.gh}</td>
-                      <td className="px-3 py-2 uppercase">{item.material}</td>
-                      <td className="px-3 py-2">{item.numero}</td>
-                      <td className="px-3 py-2">{item.calibre}</td>
-                      <td className="px-3 py-2">{item.quantidade}</td>
-                      <td className="px-3 py-2">{item.autorizacao}</td>
-                      <td className="px-3 py-2">{item.cautela}</td>
-                      <td className="px-3 py-2">{item.data}</td>
-                      <td className="px-3 py-2">{item.validade}</td>
+                      <td className="px-3 py-2">{item.arma}</td>
+                      <td className="px-3 py-2">{item.calibreArma}</td>
+                      <td className="px-3 py-2">{item.autorizacaoArma}</td>
+                      <td className="px-3 py-2">{item.cautelaArma}</td>
+                      <td className="px-3 py-2">{item.dataArma}</td>
+                      <td className="px-3 py-2">{item.loteMunicao}</td>
+                      <td className="px-3 py-2">{item.calibreMunicao}</td>
+                      <td className="px-3 py-2">{item.quantidadeMunicao}</td>
+                      <td className="px-3 py-2">{item.colete}</td>
+                      <td className="px-3 py-2">{item.autorizacaoColete}</td>
+                      <td className="px-3 py-2">{item.cautelaColete}</td>
+                      <td className="px-3 py-2">{item.dataColete}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -964,7 +997,7 @@ function AutomacaoOficial() {
             </div>
           )}
 
-          {fichas.length > 0 && itensConsulta.length === 0 && (
+          {fichas.length > 0 && linhasConsulta.length === 0 && (
             <p className="text-sm text-muted-foreground">Nenhum material encontrado com os filtros informados.</p>
           )}
         </section>
