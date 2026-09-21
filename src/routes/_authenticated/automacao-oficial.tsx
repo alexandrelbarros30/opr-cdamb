@@ -182,7 +182,7 @@ function AutomacaoOficial() {
 
   async function baixarExtensao() {
     try {
-      const response = await fetch("/sismatbel-extensao-chrome.zip");
+      const response = await fetch(`/sismatbel-extensao-chrome.zip?v=${Date.now()}`, { cache: "no-store" });
       if (!response.ok) throw new Error("Download indisponível.");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
