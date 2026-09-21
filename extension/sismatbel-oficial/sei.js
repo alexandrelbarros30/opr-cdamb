@@ -568,7 +568,13 @@ if (!window.__SEI_RELAY_READY__) {
     const log = [];
     const anotar = (t) => log.push(t);
     const linha = linhaDoProcesso(processo);
-    if (!linha) throw Object.assign(new Error(`Não achei a linha do processo ${processo} na listagem do bloco.`), { log });
+    if (!linha) {
+      const total = docsTodos().reduce((soma, d) => soma + d.querySelectorAll("tr").length, 0);
+      anotar(`linhas visíveis na tela: ${total}`);
+      throw Object.assign(new Error(`Não achei a linha do processo ${processo} na listagem do bloco.`), { log });
+    }
+    anotar("achei a linha do processo na listagem");
+
 
     let campo = campoAnotacaoAberto();
     if (!campo) {

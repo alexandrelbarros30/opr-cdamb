@@ -318,6 +318,7 @@ function AutomacaoOficial() {
     for (const numeroProcesso of selecionadosSei) {
       try {
         const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso });
+        setLogSei(resposta.log ?? []);
         resultados.push({
           processo: numeroProcesso,
           numero: resposta.numero || "",
@@ -326,6 +327,8 @@ function AutomacaoOficial() {
           anotacao: resposta.texto || "",
         });
       } catch (error) {
+        const detalhe = (error as { log?: string[] })?.log;
+        if (detalhe?.length) setLogSei(detalhe);
         resultados.push({
           processo: numeroProcesso,
           numero: "",
@@ -335,6 +338,7 @@ function AutomacaoOficial() {
       }
       setResultadosSei([...resultados]);
     }
+
     setAnotandoBloco(false);
     const ok = resultados.filter((r) => r.anotacao).length;
     if (ok) toast.success(`${ok} anotação(ões) gravada(s) no bloco interno.`);
@@ -675,12 +679,12 @@ function AutomacaoOficial() {
                         >
                           Autorização {item.numero}{item.rg ? ` — RG ${item.rg}` : ""}
                         </button>
-                      ) : (
-                        <span className="text-destructive">{item.erro}</span>
-                      )}
+                      ) : null}
+                      {item.erro ? <span className="text-destructive">{item.erro}</span> : null}
                       {item.anotacao ? (
                         <span className="text-xs text-muted-foreground">anotado: {item.anotacao}</span>
                       ) : null}
+
                     </li>
                   ))}
                 </ul>
