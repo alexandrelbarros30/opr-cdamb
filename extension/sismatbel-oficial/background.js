@@ -428,15 +428,16 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       return;
     }
     if (message?.type === "SEI_ABRIR_PROCESSO") {
-      await abrirProcessoSei(message.processo);
+      await abrirProcessoSei(message.processo, message.bloco || "");
       sendResponse({ ok: true });
       return;
     }
     if (message?.type === "SEI_ANOTAR_BLOCO") {
-      const resultado = await anotarBlocoSei(message.processo || "");
+      const resultado = await anotarBlocoSei(message.processo || "", message.bloco || "");
       sendResponse({ ok: true, ...resultado });
       return;
     }
+
     if (message?.type === "SEI_GERAR_DESPACHO") {
       const resultado = await gerarDespachoSei(message.modelo || "131735462", message.processo || "");
       sendResponse({ ok: true, ...resultado });
