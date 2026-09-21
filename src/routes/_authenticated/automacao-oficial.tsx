@@ -581,7 +581,59 @@ function AutomacaoOficial() {
   }
 
 
+  /** Consulta detalhada: arma, munição e colete de cada RG na ficha do SisMatBel. */
+  async function consultarMateriais() {
+    const digitados = rgsConsulta
+      .split(/[\n,;]/)
+      .map((valor) => valor.replace(/\D/g, ""))
+      .filter(Boolean);
+    const alvos = digitados.length
+      ? digitados
+      : fila.filter((linha) => linha.selecionada).map((linha) => linha.rg.replace(/\D/g, ""));
+    if (!alvos.length) {
+      toast.error("Informe ao menos um RG ou selecione policiais na planilha.");
+      return;
+    }
+    setConsultandoMateriais(true);
+    setFichas([]);
+    const coletadas: Ficha[] = [];
+    for (let i = 0; i < alvos.length; i += 1) {
+      const alvo = alvos[i]!;
+      setProgressoConsulta(`Consultando RG ${alvo} (${i + 1} de ${alvos.length})...`);
+      try {
+        const final = await rodar({ rg: alvo, arma: null, municao: null, colete: null, detalhes: true });
+        if (final.ficha) {
+          const ficha = { ...final.ficha, rg: final.ficha.rg?.replace(/\D/g, "") || alvo };
+          coletadas.push(ficha);
+          setFichas([...coletadas]);
+        }
+      } catch (error) {
+        toast.error(`RG ${alvo}: ${error instanceof Error ? error.message : "falha na consulta."}`);
+      }
+    }
+    setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
+    setConsultandoMateriais(false);
+  }
+
+  function baixarConsulta() {
+    const cabecalho = ["RG", "Nome", "GH", "OPM", "Material", "Numeracao/Lote", "Calibre", "Quantidade", "Autorizacao", "Cautela", "Data", "Validade"];
+    const linhas = itensConsulta.map((item) => [
+      item.rg, item.nome, item.gh, item.opm, item.material, item.numero, item.calibre,
+      item.quantidade, item.autorizacao, item.cautela, item.data, item.validade,
+    ]);
+    const csv = [cabecalho, ...linhas]
+      .map((linha) => linha.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";"))
+      .join("\n");
+    const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "consulta-sismatbel.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
+
 
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
