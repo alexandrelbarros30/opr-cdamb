@@ -96,6 +96,7 @@ type Linha = {
   lote: string;
   quantidade: number;
   colete: string;
+  selecionada: boolean;
   situacao: "aguardando" | "executando" | "concluido" | "erro";
   detalhe: string;
 };
