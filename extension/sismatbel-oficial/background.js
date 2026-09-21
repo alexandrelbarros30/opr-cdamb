@@ -296,10 +296,12 @@ async function anotarBlocoSei(processo, bloco) {
 
   let numero = "";
   let rg = "";
+  let leituraEstavel = "";
+  let repeticoesEstaveis = 0;
   // Espera o processo carregar de verdade: só saímos quando temos número E RG
   // (ou quando o tempo acaba). A aba só é fechada depois de copiar os dados.
   const limite = Date.now() + 45000;
-  while (Date.now() < limite && (!numero || !rg)) {
+  while (Date.now() < limite && repeticoesEstaveis < 2) {
     const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, abertura.tabProcessoId).catch(() => []);
     for (const r of respostas) {
       const ultimo = (r.despachos || []).filter((d) => d.numero).at(-1);
@@ -316,7 +318,14 @@ async function anotarBlocoSei(processo, bloco) {
         if (!rg && dados.rg) rg = dados.rg;
       }
     }
-    if (!numero || !rg) await espera(1500);
+    if (numero && rg) {
+      const leituraAtual = `${numero}|${formatarRg(rg)}`;
+      repeticoesEstaveis = leituraAtual === leituraEstavel ? repeticoesEstaveis + 1 : 1;
+      leituraEstavel = leituraAtual;
+    } else {
+      repeticoesEstaveis = 0;
+    }
+    if (repeticoesEstaveis < 2) await espera(1500);
   }
   anotar(`copiado do processo: despacho ${numero || "(não achei)"} / RG ${rg ? formatarRg(rg) : "(não achei)"}`);
   if (!numero) {
@@ -339,11 +348,17 @@ async function anotarBlocoSei(processo, bloco) {
 
   const texto = `Autorização ${numero}${rg ? ` - RG ${formatarRg(rg)}` : ""}`;
   const abasAntes = new Set((await abasSei()).map((tab) => tab.id));
-  const aberturaAnotacao = await perguntarNaAbaSei(
-    { id: tabListagem },
-    { type: "SEI_ABRIR_ANOTACAO_BLOCO", processo },
-  );
-  const abriu = aberturaAnotacao.find((r) => r?.ok);
+  let aberturaAnotacao = [];
+  let abriu = null;
+  const limiteAbrirAnotacao = Date.now() + 20000;
+  while (Date.now() < limiteAbrirAnotacao && !abriu) {
+    aberturaAnotacao = await perguntarNaAbaSei(
+      { id: tabListagem },
+      { type: "SEI_ABRIR_ANOTACAO_BLOCO", processo },
+    ).catch(() => []);
+    abriu = aberturaAnotacao.find((r) => r?.ok) || null;
+    if (!abriu) await espera(1000);
+  }
   if (!abriu) {
     const erro = aberturaAnotacao.find((r) => r && !r.ignorar && r.erro);
     falhar(erro?.erro || "Não consegui abrir o ícone amarelo de Anotações na linha do processo.");

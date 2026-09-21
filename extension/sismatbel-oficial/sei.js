@@ -627,10 +627,14 @@ if (!window.__SEI_RELAY_READY__) {
     return null;
   }
 
-  function abrirAnotacaoNoBloco(processo) {
+  async function abrirAnotacaoNoBloco(processo) {
     const log = [];
     const anotar = (t) => log.push(t);
-    const linha = linhaDoProcesso(processo);
+    let linha = linhaDoProcesso(processo);
+    for (let i = 0; i < 20 && !linha; i += 1) {
+      await espera(500);
+      linha = linhaDoProcesso(processo);
+    }
     if (!linha) {
       const total = docsTodos().reduce((soma, d) => soma + d.querySelectorAll("tr").length, 0);
       anotar(`linhas visíveis na tela: ${total}`);
@@ -639,7 +643,12 @@ if (!window.__SEI_RELAY_READY__) {
     anotar("achei a linha do processo na listagem");
 
 
-    const icone = iconeAnotacao(linha.tr);
+    let icone = iconeAnotacao(linha.tr);
+    for (let i = 0; i < 10 && !icone; i += 1) {
+      await espera(500);
+      linha = linhaDoProcesso(processo) || linha;
+      icone = iconeAnotacao(linha.tr);
+    }
     if (!icone) throw Object.assign(new Error("Não achei o ícone de Anotações na linha do processo."), { log });
     (icone.closest("a,button") || icone).click();
     anotar("cliquei no ícone amarelo de Anotações");
@@ -687,7 +696,7 @@ if (!window.__SEI_RELAY_READY__) {
   }
 
   async function anotarNoBloco(processo, texto) {
-    const abertura = abrirAnotacaoNoBloco(processo);
+    const abertura = await abrirAnotacaoNoBloco(processo);
     const salvo = await salvarAnotacao(texto);
     return { ...salvo, log: [...abertura.log, ...salvo.log] };
   }
@@ -702,9 +711,10 @@ if (!window.__SEI_RELAY_READY__) {
     }
     if (message?.type === "SEI_ABRIR_ANOTACAO_BLOCO") {
       if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
-      try { sendResponse({ ok: true, ...abrirAnotacaoNoBloco(message.processo) }); }
-      catch (erro) { sendResponse({ ok: false, erro: erro.message, log: erro.log || [] }); }
-      return false;
+      abrirAnotacaoNoBloco(message.processo)
+        .then((dados) => sendResponse({ ok: true, ...dados }))
+        .catch((erro) => sendResponse({ ok: false, erro: erro.message, log: erro.log || [] }));
+      return true;
     }
     if (message?.type === "SEI_ANOTACAO_PRONTA") {
       if (window.top !== window) { sendResponse({ ok: false, ignorar: true }); return false; }
