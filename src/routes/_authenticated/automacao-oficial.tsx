@@ -131,6 +131,8 @@ function AutomacaoOficial() {
   const [processo, setProcesso] = useState("");
   const [processosSei, setProcessosSei] = useState<{ numero: string; sequencia: string }[]>([]);
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
+  const [faixaDe, setFaixaDe] = useState("");
+  const [faixaAte, setFaixaAte] = useState("");
   const [gerandoBloco, setGerandoBloco] = useState(false);
   const [logSei, setLogSei] = useState<string[]>([]);
   const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string }[]>([]);
