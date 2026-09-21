@@ -146,8 +146,13 @@ async function despachosAtuais(tabId) {
   return numeros;
 }
 
-async function listarProcessosSei() {
-  const tabs = await abasSei();
+async function listarProcessosSei(bloco) {
+  let tabs = await abasSei();
+  const temLista = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat().some((r) => (r.processos || []).length);
+  if (!temLista && String(bloco || "").replace(/\D/g, "")) {
+    await garantirListagemBloco(bloco).catch(() => {});
+    tabs = await abasSei();
+  }
   const respostas = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat();
   const processos = [];
   for (const r of respostas) {
@@ -213,7 +218,7 @@ async function abrirProcessoSei(processo, bloco, anotar = () => {}) {
 
 
 // Gera o Despacho (documento modelo + acesso restrito) e devolve o número criado.
-async function gerarDespachoSei(modelo, processo) {
+async function gerarDespachoSei(modelo, processo, bloco) {
   const log = [];
   const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
   const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
@@ -222,7 +227,7 @@ async function gerarDespachoSei(modelo, processo) {
   if (processo) {
     anotar(`Abrindo processo ${processo}`);
     try {
-      const abertura = await abrirProcessoSei(processo);
+      const abertura = await abrirProcessoSei(processo, bloco, anotar);
       tabProcessoId = abertura.tabProcessoId;
     } catch (error) { anotar(error.message); falhar(error.message); }
     anotar("Processo aberto");
@@ -418,7 +423,7 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       return;
     }
     if (message?.type === "SEI_PROCESSOS") {
-      const { processos, aberto } = await listarProcessosSei();
+      const { processos, aberto } = await listarProcessosSei(message.bloco || "");
       sendResponse({
         ok: processos.length > 0,
         processos,
@@ -439,7 +444,7 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     }
 
     if (message?.type === "SEI_GERAR_DESPACHO") {
-      const resultado = await gerarDespachoSei(message.modelo || "131735462", message.processo || "");
+      const resultado = await gerarDespachoSei(message.modelo || "131735462", message.processo || "", message.bloco || "");
       sendResponse({ ok: true, ...resultado });
       return;
     }
