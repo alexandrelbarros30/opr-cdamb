@@ -249,6 +249,22 @@ function AutomacaoOficial() {
   const [listaColetes, setListaColetes] = useState("");
   const [consultando, setConsultando] = useState(false);
 
+  /** Autorizações lidas das anotações do bloco interno: { "112983": "141994968" }. */
+  const autorizacoesPorRg = useMemo(() => {
+    const mapa: Record<string, string> = {};
+    const textos = [
+      ...processosSei.map((p) => p.anotacao ?? ""),
+      ...resultadosSei.map((r) => r.anotacao ?? ""),
+      ...resultadosSei.map((r) => (r.rg && r.numero ? `Autorização ${r.numero} - RG ${r.rg}` : "")),
+    ];
+    for (const texto of textos) {
+      const lido = lerAnotacao(texto);
+      if (lido?.rg && lido.autorizacao) mapa[lido.rg] = lido.autorizacao;
+    }
+    return mapa;
+  }, [processosSei, resultadosSei]);
+
+
 
   async function testarConexao(mostrarAviso = true) {
     try {
