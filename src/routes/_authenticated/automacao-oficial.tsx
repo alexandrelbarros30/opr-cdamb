@@ -556,6 +556,30 @@ function AutomacaoOficial() {
                     {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
                   </Button>
                 </div>
+                <div className="flex flex-wrap items-end gap-2 border-b border-border px-3 py-2">
+                  <span className="text-sm text-muted-foreground">Selecionar da posição</span>
+                  <Input
+                    value={faixaDe}
+                    onChange={(e) => setFaixaDe(e.target.value)}
+                    placeholder="336"
+                    inputMode="numeric"
+                    className="h-8 w-24"
+                  />
+                  <span className="text-sm text-muted-foreground">até</span>
+                  <Input
+                    value={faixaAte}
+                    onChange={(e) => setFaixaAte(e.target.value)}
+                    placeholder="170"
+                    inputMode="numeric"
+                    className="h-8 w-24"
+                  />
+                  <Button type="button" size="sm" variant="secondary" onClick={selecionarFaixa}>
+                    Aplicar faixa
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setSelecionadosSei([])}>
+                    Limpar seleção
+                  </Button>
+                </div>
                 <div className="max-h-56 overflow-auto">
                   <ul className="divide-y divide-border text-sm">
                     {processosSei.map((item) => (
