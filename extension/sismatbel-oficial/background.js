@@ -283,6 +283,50 @@ async function gerarDespachoSei(modelo, processo, bloco) {
 // A anotação usa o RG só com dígitos (ex.: "Autorização 141978018 - RG 112996").
 const formatarRg = (rg) => String(rg || "").replace(/\D/g, "");
 
+// Escreve diretamente no quadro em que o SEI abriu "Anotações". Esse caminho
+// não depende da troca de mensagens entre os frames: cada frame procura seu
+// próprio textarea, confirma o valor escrito e clica no Salvar visível.
+async function salvarAnotacaoDireto(tabId, texto) {
+  const resultados = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    world: "MAIN",
+    args: [texto],
+    func: (conteudo) => {
+      const normalizar = (valor) => String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+      const visivel = (el) => Boolean(el && (el.offsetParent !== null || el.getClientRects().length));
+      const campos = [...document.querySelectorAll("textarea")].filter(visivel);
+      const campo = document.getElementById("txaDescricao") || document.getElementById("txaAnotacao") || campos[0];
+      if (!campo) return { ok: false, ignorar: true };
+
+      const atual = normalizar(campo.value);
+      const valor = atual.includes(conteudo) ? campo.value : (atual ? `${campo.value}\n${conteudo}` : conteudo);
+      campo.focus();
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      if (setter) setter.call(campo, valor);
+      else campo.value = valor;
+      for (const tipo of ["input", "change", "keyup"]) campo.dispatchEvent(new Event(tipo, { bubbles: true }));
+      campo.blur();
+
+      if (!normalizar(campo.value).includes(normalizar(conteudo))) {
+        return { ok: false, erro: "O texto não permaneceu na área de Anotações." };
+      }
+
+      const controles = [...document.querySelectorAll("button,input[type=button],input[type=submit],a,[role=button]")];
+      const salvar = controles.find((el) => {
+        const rotulo = normalizar([el.innerText, el.textContent, el.value, el.title, el.getAttribute("aria-label")].filter(Boolean).join(" "));
+        return /^salvar$/i.test(rotulo) && visivel(el);
+      });
+      if (!salvar) return { ok: false, erro: "O texto foi inserido, mas não achei o botão Salvar acima da anotação." };
+
+      salvar.scrollIntoView?.({ block: "center", inline: "center" });
+      salvar.focus?.();
+      salvar.click();
+      return { ok: true, texto: conteudo, repetida: atual.includes(conteudo), log: [`texto inserido e conferido: ${conteudo}`, "cliquei no botão Salvar da janela de Anotações"] };
+    },
+  }).catch(() => []);
+  return resultados.map((item) => item.result).filter(Boolean);
+}
+
 // 3º fluxo: abre o processo, lê o Despacho (autorização) e o RG do Requerimento,
 // fecha a aba e grava a anotação na linha daquele processo dentro do bloco interno.
 async function anotarBlocoSei(processo, bloco) {
@@ -384,7 +428,12 @@ async function anotarBlocoSei(processo, bloco) {
   }
   if (!abaAnotacao?.id) falhar("A janela de Anotações não abriu após clicar no ícone amarelo.");
 
-  const respostas = await perguntarNaAbaSei(abaAnotacao, { type: "SEI_SALVAR_ANOTACAO", texto });
+  // Primeiro usamos a execução direta no mesmo quadro da caixa aberta. É o
+  // equivalente ao procedimento manual mostrado no vídeo do usuário.
+  let respostas = await salvarAnotacaoDireto(abaAnotacao.id, texto);
+  if (!respostas.some((r) => r?.ok)) {
+    respostas = await perguntarNaAbaSei(abaAnotacao, { type: "SEI_SALVAR_ANOTACAO", texto });
+  }
   const boa = respostas.find((r) => r?.ok);
   if (!boa) {
     const erro = respostas.find((r) => r && !r.ignorar && r.erro);
