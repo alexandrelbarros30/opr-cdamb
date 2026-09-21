@@ -276,18 +276,20 @@ const formatarRg = (rg) => {
 
 // 3º fluxo: abre o processo, lê o Despacho (autorização) e o RG do Requerimento,
 // fecha a aba e grava a anotação na linha daquele processo dentro do bloco interno.
-async function anotarBlocoSei(processo) {
+async function anotarBlocoSei(processo, bloco) {
   const log = [];
   const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
   const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
 
   anotar(`Abrindo processo ${processo}`);
   let abertura;
-  try { abertura = await abrirProcessoSei(processo); } catch (error) { anotar(error.message); falhar(error.message); }
+  try { abertura = await abrirProcessoSei(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
 
   let numero = "";
   let rg = "";
-  const limite = Date.now() + 20000;
+  // Espera o processo carregar de verdade: só saímos quando temos número E RG
+  // (ou quando o tempo acaba). A aba só é fechada depois de copiar os dados.
+  const limite = Date.now() + 45000;
   while (Date.now() < limite && (!numero || !rg)) {
     const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, abertura.tabProcessoId).catch(() => []);
     for (const r of respostas) {
@@ -296,13 +298,26 @@ async function anotarBlocoSei(processo) {
       if (!numero && r.numero) numero = r.numero;
       if (!rg && r.rg) rg = r.rg;
     }
-    if (!numero || !rg) await espera(1200);
+    if (!numero || !rg) {
+      const diag = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }, abertura.tabProcessoId).catch(() => []);
+      for (const d of diag) {
+        const dados = d.dados || {};
+        const ultimo = (dados.despachos || []).filter((x) => x.numero).at(-1);
+        if (!numero && ultimo) numero = ultimo.numero;
+        if (!rg && dados.rg) rg = dados.rg;
+      }
+    }
+    if (!numero || !rg) await espera(1500);
+  }
+  anotar(`copiado do processo: despacho ${numero || "(não achei)"} / RG ${rg ? formatarRg(rg) : "(não achei)"}`);
+  if (!numero) {
+    falhar("Não consegui copiar o número do Despacho dentro do processo. A aba do processo ficou aberta para conferência.");
   }
   if (abertura.tabProcessoId !== abertura.tabOrigemId) {
     await chrome.tabs.remove(abertura.tabProcessoId).catch(() => {});
+    anotar("aba do processo fechada");
   }
-  if (!numero) falhar("Não encontrei o número do Despacho dentro do processo.");
-  anotar(`autorização ${numero}${rg ? ` — RG ${formatarRg(rg)}` : ""}`);
+
 
   const texto = `Autorização ${numero}${rg ? ` - RG ${formatarRg(rg)}` : ""}`;
   const respostas = await perguntarNaAbaSei({ id: abertura.tabOrigemId }, { type: "SEI_ANOTAR_BLOCO", processo, texto });
