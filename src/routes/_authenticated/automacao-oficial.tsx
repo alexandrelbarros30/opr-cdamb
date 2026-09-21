@@ -319,7 +319,7 @@ function AutomacaoOficial() {
     const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
     for (const numeroProcesso of selecionadosSei) {
       try {
-        const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso });
+        const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso, bloco });
         setLogSei(resposta.log ?? []);
         resultados.push({
           processo: numeroProcesso,
