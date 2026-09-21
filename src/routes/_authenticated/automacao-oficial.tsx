@@ -651,7 +651,7 @@ function AutomacaoOficial() {
       if (!linha.selecionada) continue;
       atualizarLinha(i, { situacao: "executando", detalhe: "Consultando a ficha..." });
       try {
-        const final = await rodar({ ...montarPayload(comPadroes(linha), itens), somenteConsulta: true });
+        const final = await rodar({ ...montarPayload(comPadroes(linha), itens, autorizacoesPorRg), somenteConsulta: true });
         atualizarLinha(i, { situacao: "aguardando", detalhe: final.message });
       } catch (error) {
         atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha na consulta." });
@@ -675,9 +675,17 @@ function AutomacaoOficial() {
     for (let i = 0; i < fila.length; i += 1) {
       const linha = fila[i]!;
       if (!linha.selecionada || linha.situacao === "concluido") continue;
+      const payload = montarPayload(comPadroes(linha), itens, autorizacoesPorRg);
+      if ((payload.arma && !payload.arma.autorizacao) || (payload.colete && !payload.colete.autorizacao)) {
+        atualizarLinha(i, {
+          situacao: "erro",
+          detalhe: `Sem nº de autorização para o RG ${payload.rg}. Rode "Anotar no bloco" para trazer a autorização do SEI.`,
+        });
+        continue;
+      }
       atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
       try {
-        const final = await rodar(montarPayload(comPadroes(linha), itens));
+        const final = await rodar(payload);
         const ignorados = Object.entries(final.steps || {})
           .filter(([, valor]) => String(valor).startsWith("ignorado"))
           .map(([nome, valor]) => `${nome}: ${String(valor).replace("ignorado: ", "")}`);
