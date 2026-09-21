@@ -405,16 +405,25 @@ function AutomacaoOficial() {
               <div>
                 <h3 className="font-display uppercase">Número do SEI</h3>
                 <p className="text-sm text-muted-foreground">
-                  Abra o processo no SEI com o Despacho já gerado e traga o número para o campo de autorização.
+                  Com o processo aberto no SEI, gere o Despacho automaticamente ou traga um número já existente.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={gerarDespachoSei} disabled={gerandoSei}>
+                  {gerandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                  Gerar Despacho no SEI
+                </Button>
                 <Button type="button" variant="outline" onClick={lerNumeroSei} disabled={buscandoSei}>
                   {buscandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                   Trazer número do SEI
                 </Button>
                 <Button type="button" variant="ghost" onClick={inspecionarSei}>Inspecionar tela do SEI</Button>
               </div>
+            </div>
+            <div className="mt-3 max-w-xs">
+              <Campo label="Documento modelo">
+                <Input value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="131735462" />
+              </Campo>
             </div>
             {despachosSei.length > 0 && (
               <ul className="mt-3 space-y-1 text-sm">
