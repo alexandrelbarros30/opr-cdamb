@@ -228,9 +228,29 @@
     return "concluido";
   }
 
+  async function conferirFicha() {
+    clickTab("ARMAS"); await wait(900);
+    const arma = contarLinhas("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
+    clickTab("MUNIÇÕES"); await wait(800);
+    const municao = totalAmmo();
+    clickTab("COLETE"); await wait(900);
+    const colete = contarLinhas("Coletes Acautelados", "Colete Acautelado", "Coletes Acautelados do Policial");
+    return { arma, municao, colete };
+  }
+
   async function run(operationId, payload) {
     if (!document.body.innerText.toUpperCase().includes("DADOS DA CAUTELA")) throw new Error("Faça login no SisMatBel oficial e tente novamente.");
     const steps = { arma: "aguardando", municao: "aguardando", colete: "aguardando" };
+    if (payload.somenteConsulta) {
+      const ficha = await conferirFicha();
+      steps.arma = ficha.arma > 0 ? `já possui ${ficha.arma} arma(s)` : "sem arma cadastrada";
+      steps.municao = ficha.municao > 0 ? `já possui ${ficha.municao} munição(ões)` : "sem munição cadastrada";
+      steps.colete = ficha.colete > 0 ? `já possui ${ficha.colete} colete(s)` : "sem colete cadastrado";
+      const message = `Ficha consultada — arma: ${ficha.arma}, munição: ${ficha.municao}, colete: ${ficha.colete}.`;
+      notify(operationId, { state: "concluido", message, steps });
+      return { ok: true, steps };
+    }
+
     for (const [name, fn, data] of [["arma",addWeapon,payload.arma],["municao",addAmmo,payload.municao],["colete",addVest,payload.colete]]) {
       if (!data) { steps[name] = "ignorado"; continue; }
       steps[name] = "executando";

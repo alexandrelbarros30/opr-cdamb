@@ -86,6 +86,7 @@ type Payload = {
   arma: { autorizacao: string; numero: string; carregadores: number } | null;
   municao: { lote: string; quantidade: number } | null;
   colete: { autorizacao: string; numero: string } | null;
+  somenteConsulta?: boolean;
 };
 
 type Linha = {
@@ -101,6 +102,8 @@ type Linha = {
   detalhe: string;
 };
 
+type Itens = { arma: boolean; municao: boolean; colete: boolean };
+
 const semAcento = (valor: unknown) =>
   String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 
@@ -109,14 +112,15 @@ function achar(linha: Record<string, unknown>, ...termos: string[]) {
   return chave ? String(linha[chave] ?? "").trim() : "";
 }
 
-function montarPayload(linha: Linha): Payload {
+function montarPayload(linha: Linha, itens: Itens): Payload {
   return {
     rg: linha.rg.replace(/\D/g, ""),
-    arma: linha.arma ? { autorizacao: linha.autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
-    municao: linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
-    colete: linha.colete ? { autorizacao: linha.autorizacao, numero: linha.colete } : null,
+    arma: itens.arma && linha.arma ? { autorizacao: linha.autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
+    municao: itens.municao && linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
+    colete: itens.colete && linha.colete ? { autorizacao: linha.autorizacao, numero: linha.colete } : null,
   };
 }
+
 
 function AutomacaoOficial() {
   const [conectada, setConectada] = useState<boolean | null>(null);
@@ -153,6 +157,12 @@ function AutomacaoOficial() {
   const [lotePadrao, setLotePadrao] = useState("");
   const [quantidadePadrao, setQuantidadePadrao] = useState("50");
   const [coletePadrao, setColetePadrao] = useState("");
+  const [itens, setItens] = useState<Itens>({ arma: true, municao: true, colete: true });
+  const [tamanhoLote, setTamanhoLote] = useState("20");
+  const [blocoAtual, setBlocoAtual] = useState(1);
+  const [listaColetes, setListaColetes] = useState("");
+  const [consultando, setConsultando] = useState(false);
+
 
   async function testarConexao(mostrarAviso = true) {
     try {
@@ -471,10 +481,68 @@ function AutomacaoOficial() {
     };
   }
 
+  /** Marca apenas os policiais do bloco informado (ex.: 20 em 20). */
+  function selecionarBloco(numeroBloco: number) {
+    const tamanho = Math.max(1, Number(tamanhoLote) || 20);
+    const inicio = (numeroBloco - 1) * tamanho;
+    if (inicio >= fila.length) {
+      toast.error("Não há mais policiais nesse bloco.");
+      return;
+    }
+    setBlocoAtual(numeroBloco);
+    setFila((atual) => atual.map((linha, i) => ({ ...linha, selecionada: i >= inicio && i < inicio + tamanho })));
+    const marcados = Math.min(tamanho, fila.length - inicio);
+    toast.success(`Bloco ${numeroBloco}: ${marcados} policial(is) selecionado(s).`);
+  }
+
+  /** Distribui a lista de coletes (um por linha) entre os policiais selecionados. */
+  function aplicarListaColetes() {
+    const numeros = listaColetes.split(/[\n,;]+/).map((v) => v.trim()).filter(Boolean);
+    if (!numeros.length) {
+      toast.error("Informe os números dos coletes, um por linha.");
+      return;
+    }
+    const selecionadas = fila.filter((linha) => linha.selecionada).length;
+    if (numeros.length < selecionadas) {
+      toast.error(`Você selecionou ${selecionadas} policial(is) e informou apenas ${numeros.length} colete(s).`);
+      return;
+    }
+    let indice = 0;
+    setFila((atual) => atual.map((linha) => (linha.selecionada ? { ...linha, colete: numeros[indice++] ?? linha.colete } : linha)));
+    toast.success(`${Math.min(numeros.length, selecionadas)} colete(s) atrelado(s) aos policiais selecionados.`);
+  }
+
+  /** Só consulta a ficha no SisMatBel e mostra o que já está cadastrado. */
+  async function consultarFichas() {
+    const selecionadas = fila.filter((linha) => linha.selecionada);
+    if (!selecionadas.length) {
+      toast.error("Selecione ao menos um policial da lista.");
+      return;
+    }
+    setConsultando(true);
+    for (let i = 0; i < fila.length; i += 1) {
+      const linha = fila[i]!;
+      if (!linha.selecionada) continue;
+      atualizarLinha(i, { situacao: "executando", detalhe: "Consultando a ficha..." });
+      try {
+        const final = await rodar({ ...montarPayload(comPadroes(linha), itens), somenteConsulta: true });
+        atualizarLinha(i, { situacao: "aguardando", detalhe: final.message });
+      } catch (error) {
+        atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha na consulta." });
+      }
+    }
+    setConsultando(false);
+    toast.success("Consulta das fichas finalizada.");
+  }
+
   async function processarFila() {
     const selecionadas = fila.filter((linha) => linha.selecionada);
     if (!selecionadas.length) {
       toast.error("Selecione ao menos um policial da lista.");
+      return;
+    }
+    if (!itens.arma && !itens.municao && !itens.colete) {
+      toast.error("Marque ao menos um material: arma, munição ou colete.");
       return;
     }
     setExecutando(true);
@@ -483,7 +551,7 @@ function AutomacaoOficial() {
       if (!linha.selecionada || linha.situacao === "concluido") continue;
       atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
       try {
-        const final = await rodar(montarPayload(comPadroes(linha)));
+        const final = await rodar(montarPayload(comPadroes(linha), itens));
         const ignorados = Object.entries(final.steps || {})
           .filter(([, valor]) => String(valor).startsWith("ignorado"))
           .map(([nome, valor]) => `${nome}: ${String(valor).replace("ignorado: ", "")}`);
@@ -498,6 +566,7 @@ function AutomacaoOficial() {
     setExecutando(false);
     toast.success("Processamento da planilha finalizado.");
   }
+
 
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
@@ -522,12 +591,66 @@ function AutomacaoOficial() {
                   <FileSpreadsheet className="size-4" /> Carregar planilha
                 </span>
               </label>
-              <Button onClick={processarFila} disabled={executando || conectada !== true || selecionadasFila === 0} className="gap-2">
+              <Button
+                variant="outline"
+                onClick={consultarFichas}
+                disabled={executando || consultando || conectada !== true || selecionadasFila === 0}
+                className="gap-2"
+              >
+                {consultando ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                Consultar fichas
+              </Button>
+              <Button onClick={processarFila} disabled={executando || consultando || conectada !== true || selecionadasFila === 0} className="gap-2">
                 {executando ? <LoaderCircle className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
                 Cadastrar {selecionadasFila > 0 ? `${selecionadasFila} militar(es)` : "lista"}
               </Button>
             </div>
           </div>
+
+          {fila.length > 0 && (
+            <div className="rounded-md border border-border p-4">
+              <p className="mb-3 font-display uppercase">O que cadastrar</p>
+              <div className="flex flex-wrap gap-6">
+                {([["arma", "Arma"], ["municao", "Munição"], ["colete", "Colete"]] as const).map(([chave, nome]) => (
+                  <label key={chave} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={itens[chave]}
+                      onCheckedChange={(valor) => setItens((atual) => ({ ...atual, [chave]: Boolean(valor) }))}
+                    />
+                    {nome}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">
+                Antes de salvar, a ficha de cada policial é conferida: o material já cadastrado é pulado automaticamente.
+              </p>
+            </div>
+          )}
+
+          {fila.length > 0 && (
+            <div className="flex flex-wrap items-end gap-3 rounded-md border border-border p-4">
+              <Campo label="Policiais por bloco">
+                <Input inputMode="numeric" className="w-28" value={tamanhoLote} onChange={(e) => setTamanhoLote(e.target.value)} />
+              </Campo>
+              <Campo label="Bloco">
+                <Input
+                  inputMode="numeric"
+                  className="w-24"
+                  value={String(blocoAtual)}
+                  onChange={(e) => setBlocoAtual(Math.max(1, Number(e.target.value) || 1))}
+                />
+              </Campo>
+              <Button type="button" variant="secondary" onClick={() => selecionarBloco(blocoAtual)}>
+                Selecionar bloco
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => selecionarBloco(blocoAtual + 1)}>
+                Próximo bloco
+              </Button>
+              <p className="text-sm text-muted-foreground">
+                {selecionadasFila} selecionado(s) — total de munição: {selecionadasFila * (Number(quantidadePadrao) || 0)}
+              </p>
+            </div>
+          )}
 
           {fila.length > 0 && (
             <div className="grid gap-4 md:grid-cols-3">
@@ -542,6 +665,24 @@ function AutomacaoOficial() {
               </Campo>
             </div>
           )}
+
+          {fila.length > 0 && (
+            <div className="rounded-md border border-border p-4">
+              <Campo label="Lista de coletes (um número por linha)">
+                <textarea
+                  value={listaColetes}
+                  onChange={(e) => setListaColetes(e.target.value)}
+                  rows={4}
+                  placeholder={"OC00518570435\n451.925\n..."}
+                  className="w-full rounded-md border border-border bg-background p-3 text-sm"
+                />
+              </Campo>
+              <Button type="button" size="sm" variant="secondary" className="mt-3" onClick={aplicarListaColetes}>
+                Atrelar coletes aos selecionados
+              </Button>
+            </div>
+          )}
+
 
 
           {fila.length > 0 && (
