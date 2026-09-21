@@ -178,6 +178,23 @@ function AutomacaoOficial() {
     }
   }
 
+  /** Gera o Despacho no SEI (documento modelo + acesso restrito) e traz o número criado. */
+  async function gerarDespachoSei() {
+    setGerandoSei(true);
+    try {
+      const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", modelo });
+      if (resposta.numero) {
+        setAutorizacao(resposta.numero);
+        toast.success(`Despacho ${resposta.numero} gerado no SEI.`);
+      }
+      if (resposta.rg && !rg) setRg(resposta.rg);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível gerar o Despacho no SEI.");
+    } finally {
+      setGerandoSei(false);
+    }
+  }
+
   /** Mostra o que a extensão está enxergando na tela do SEI (para ajustes). */
   async function inspecionarSei() {
     try {
