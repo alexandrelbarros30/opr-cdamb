@@ -925,7 +925,11 @@ function AutomacaoOficial() {
                         />
                       </td>
                       <td className="px-3 py-2">{linha.rg}</td>
-                      <td className="px-3 py-2">{linha.autorizacao}</td>
+                      <td className="px-3 py-2">
+                        {linha.autorizacao || autorizacoesPorRg[linha.rg.replace(/\D/g, "")] || (
+                          <span className="text-xs text-warning">sem autorização</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2">{linha.arma}</td>
                       <td className="px-3 py-2">{linha.carregadores}</td>
                       <td className="px-3 py-2">{linha.lote}</td>
