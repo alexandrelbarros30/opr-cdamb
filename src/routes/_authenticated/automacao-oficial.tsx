@@ -71,7 +71,7 @@ function enviar(message: unknown): Promise<ExtensionResponse> {
       }
       if (!response?.ok) {
         const erro = new Error(response?.error || "A extensão não respondeu.") as Error & { log?: string[] };
-        erro.log = response?.log;
+        if (response?.log) erro.log = response.log;
         reject(erro);
         return;
       }
