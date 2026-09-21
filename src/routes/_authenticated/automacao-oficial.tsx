@@ -96,6 +96,7 @@ type Linha = {
   lote: string;
   quantidade: number;
   colete: string;
+  selecionada: boolean;
   situacao: "aguardando" | "executando" | "concluido" | "erro";
   detalhe: string;
 };
@@ -149,6 +150,9 @@ function AutomacaoOficial() {
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
   const [fila, setFila] = useState<Linha[]>([]);
+  const [lotePadrao, setLotePadrao] = useState("");
+  const [quantidadePadrao, setQuantidadePadrao] = useState("50");
+  const [coletePadrao, setColetePadrao] = useState("");
 
   async function testarConexao(mostrarAviso = true) {
     try {
@@ -431,6 +435,7 @@ function AutomacaoOficial() {
           lote: achar(item, "lote"),
           quantidade: Number(achar(item, "quantidade")) || 0,
           colete: achar(item, "colete"),
+          selecionada: true,
           situacao: "aguardando" as const,
           detalhe: "",
         }))
@@ -447,15 +452,45 @@ function AutomacaoOficial() {
     setFila((atual) => atual.map((linha, i) => (i === indice ? { ...linha, ...dados } : linha)));
   }
 
+  function alternarLinha(indice: number) {
+    setFila((atual) => atual.map((linha, i) => (i === indice ? { ...linha, selecionada: !linha.selecionada } : linha)));
+  }
+
+  function alternarTodasLinhas() {
+    const marcarTudo = fila.some((linha) => !linha.selecionada);
+    setFila((atual) => atual.map((linha) => ({ ...linha, selecionada: marcarTudo })));
+  }
+
+  function comPadroes(linha: Linha): Linha {
+    return {
+      ...linha,
+      lote: linha.lote || lotePadrao.trim(),
+      quantidade: linha.quantidade || Number(quantidadePadrao) || 0,
+      colete: linha.colete || coletePadrao.trim(),
+      carregadores: linha.carregadores || Number(carregadores) || 1,
+    };
+  }
+
   async function processarFila() {
+    const selecionadas = fila.filter((linha) => linha.selecionada);
+    if (!selecionadas.length) {
+      toast.error("Selecione ao menos um policial da lista.");
+      return;
+    }
     setExecutando(true);
     for (let i = 0; i < fila.length; i += 1) {
       const linha = fila[i]!;
-      if (linha.situacao === "concluido") continue;
+      if (!linha.selecionada || linha.situacao === "concluido") continue;
       atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
       try {
-        const final = await rodar(montarPayload(linha));
-        atualizarLinha(i, { situacao: "concluido", detalhe: final.message });
+        const final = await rodar(montarPayload(comPadroes(linha)));
+        const ignorados = Object.entries(final.steps || {})
+          .filter(([, valor]) => String(valor).startsWith("ignorado"))
+          .map(([nome, valor]) => `${nome}: ${String(valor).replace("ignorado: ", "")}`);
+        atualizarLinha(i, {
+          situacao: "concluido",
+          detalhe: ignorados.length ? `${final.message} (${ignorados.join(" | ")})` : final.message,
+        });
       } catch (error) {
         atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha no cadastro." });
       }
@@ -463,6 +498,8 @@ function AutomacaoOficial() {
     setExecutando(false);
     toast.success("Processamento da planilha finalizado.");
   }
+
+  const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
@@ -485,18 +522,42 @@ function AutomacaoOficial() {
                   <FileSpreadsheet className="size-4" /> Carregar planilha
                 </span>
               </label>
-              <Button onClick={processarFila} disabled={executando || conectada !== true || fila.length === 0} className="gap-2">
+              <Button onClick={processarFila} disabled={executando || conectada !== true || selecionadasFila === 0} className="gap-2">
                 {executando ? <LoaderCircle className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
-                Cadastrar {fila.length > 0 ? `${fila.length} militar(es)` : "lista"}
+                Cadastrar {selecionadasFila > 0 ? `${selecionadasFila} militar(es)` : "lista"}
               </Button>
             </div>
           </div>
+
+          {fila.length > 0 && (
+            <div className="grid gap-4 md:grid-cols-3">
+              <Campo label="Lote da munição (padrão)">
+                <Input value={lotePadrao} onChange={(e) => setLotePadrao(e.target.value)} placeholder="ENE94" />
+              </Campo>
+              <Campo label="Quantidade de munição (padrão)">
+                <Input inputMode="numeric" value={quantidadePadrao} onChange={(e) => setQuantidadePadrao(e.target.value)} />
+              </Campo>
+              <Campo label="Nº do colete (padrão)">
+                <Input value={coletePadrao} onChange={(e) => setColetePadrao(e.target.value)} placeholder="OC00518570435" />
+              </Campo>
+            </div>
+          )}
+
 
           {fila.length > 0 && (
             <div className="overflow-x-auto rounded-md border border-border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-left font-display uppercase">
                   <tr>
+                    <th className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label="Selecionar todos"
+                        checked={fila.length > 0 && fila.every((linha) => linha.selecionada)}
+                        onChange={alternarTodasLinhas}
+                        disabled={executando}
+                      />
+                    </th>
                     <th className="px-3 py-2">RG</th>
                     <th className="px-3 py-2">Autorização</th>
                     <th className="px-3 py-2">Arma</th>
@@ -510,6 +571,15 @@ function AutomacaoOficial() {
                 <tbody>
                   {fila.map((linha, i) => (
                     <tr key={`${linha.rg}-${i}`} className="border-t border-border">
+                      <td className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label={`Selecionar RG ${linha.rg}`}
+                          checked={linha.selecionada}
+                          onChange={() => alternarLinha(i)}
+                          disabled={executando}
+                        />
+                      </td>
                       <td className="px-3 py-2">{linha.rg}</td>
                       <td className="px-3 py-2">{linha.autorizacao}</td>
                       <td className="px-3 py-2">{linha.arma}</td>

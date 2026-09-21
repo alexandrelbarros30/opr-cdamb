@@ -138,6 +138,32 @@
     return null;
   }
 
+  function tabelaPorTitulo(...titulos) {
+    const alvos = titulos.map(normalized);
+    const heading = [...document.querySelectorAll("h1,h2,h3,h4,h5,div,span,legend,caption")]
+      .find((el) => alvos.some((alvo) => normalized(el.innerText).startsWith(alvo)) && (el.innerText || "").length < 80);
+    let block = heading?.parentElement;
+    while (block && block !== document.body) {
+      const table = block.querySelector("table");
+      if (table) return table;
+      block = block.parentElement;
+    }
+    return null;
+  }
+
+  function contarLinhas(...titulos) {
+    const table = tabelaPorTitulo(...titulos);
+    if (!table) return 0;
+    const rows = [...table.querySelectorAll("tbody tr")].filter((row) => {
+      if (!visible(row)) return false;
+      const cells = [...row.querySelectorAll("td")];
+      if (!cells.length) return false;
+      const texto = normalized(row.innerText);
+      return texto.length > 0 && !/NENHUM|NAO HA|SEM REGISTRO|NO DATA/.test(texto);
+    });
+    return rows.length;
+  }
+
   function totalAmmo() {
     const table = tableAfterTitle("Munições Acauteladas");
     if (!table) return 0;
@@ -152,7 +178,9 @@
 
   async function addWeapon(data) {
     if (!data?.numero) return "ignorado";
-    clickTab("ARMAS"); await wait(500);
+    clickTab("ARMAS"); await wait(900);
+    const jaTem = contarLinhas("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
+    if (jaTem > 0) return `ignorado: policial ja possui arma cadastrada (${jaTem})`;
     const scope = await showModal("ModalArma");
     setValue(field(scope, "oficio"), data.autorizacao);
     await wait(1200);
@@ -171,7 +199,7 @@
     clickTab("MUNIÇÕES"); await wait(800);
     const current = totalAmmo();
     const amount = Number(data.quantidade);
-    if (current >= 50) return `ignorado: RG já possui ${current} munições`;
+    if (current > 0) return `ignorado: policial já possui ${current} munição(ões) cadastrada(s)`;
     if (!Number.isFinite(amount) || amount <= 0 || current + amount > 50) throw new Error(`O total de munições do RG não pode ultrapassar 50 (atual: ${current}).`);
     const scope = await showModal("ModalMunicao");
     const lot = field(scope, "lote", "nr_lote", "lotemun", "id_munic");
@@ -184,7 +212,9 @@
 
   async function addVest(data) {
     if (!data?.numero) return "ignorado";
-    clickTab("COLETE"); await wait(500);
+    clickTab("COLETE"); await wait(900);
+    const jaTemColete = contarLinhas("Coletes Acautelados", "Colete Acautelado", "Coletes Acautelados do Policial");
+    if (jaTemColete > 0) return `ignorado: policial ja possui colete cadastrado (${jaTemColete})`;
     const scope = await showModal("ModalColete");
     setValue(field(scope, "noficio", "oficio"), data.autorizacao);
     await wait(1500);
