@@ -690,8 +690,23 @@ if (!window.__SEI_RELAY_READY__) {
     alvoSalvar.scrollIntoView?.({ block: "center", inline: "center" });
     alvoSalvar.focus?.();
     alvoSalvar.click();
-    anotar(`anotação salva: ${texto}`);
-    await espera(1500);
+    await espera(1200);
+    if (campo.el.isConnected && visivel(campo.el)) {
+      for (const tipo of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        alvoSalvar.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: campo.doc.defaultView }));
+      }
+      await espera(800);
+    }
+    if (campo.el.isConnected && visivel(campo.el)) {
+      const form = alvoSalvar.closest("form") || campo.el.closest("form");
+      if (form?.requestSubmit) form.requestSubmit(alvoSalvar.matches("button,input[type=submit]") ? alvoSalvar : undefined);
+      else if (form) form.submit();
+      await espera(1200);
+    }
+    if (campo.el.isConnected && visivel(campo.el)) {
+      throw Object.assign(new Error("O texto foi inserido, mas o SEI não confirmou o botão Salvar."), { log });
+    }
+    anotar(`anotação salva e janela fechada: ${texto}`);
     return { texto, log };
   }
 

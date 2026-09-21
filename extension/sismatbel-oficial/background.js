@@ -291,9 +291,10 @@ async function salvarAnotacaoDireto(tabId, texto) {
     target: { tabId, allFrames: true },
     world: "MAIN",
     args: [texto],
-    func: (conteudo) => {
+    func: async (conteudo) => {
       const normalizar = (valor) => String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
       const visivel = (el) => Boolean(el && (el.offsetParent !== null || el.getClientRects().length));
+      const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const campos = [...document.querySelectorAll("textarea")].filter(visivel);
       const campo = document.getElementById("txaDescricao") || document.getElementById("txaAnotacao") || campos[0];
       if (!campo) return { ok: false, ignorar: true };
@@ -321,7 +322,27 @@ async function salvarAnotacaoDireto(tabId, texto) {
       salvar.scrollIntoView?.({ block: "center", inline: "center" });
       salvar.focus?.();
       salvar.click();
-      return { ok: true, texto: conteudo, repetida: atual.includes(conteudo), log: [`texto inserido e conferido: ${conteudo}`, "cliquei no botão Salvar da janela de Anotações"] };
+      await esperar(1200);
+
+      // O SEI às vezes ignora click() simples nesse botão. Se a caixa continuar
+      // aberta, repetimos os eventos de um clique real e acionamos o formulário.
+      if (campo.isConnected && visivel(campo)) {
+        for (const tipo of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+          salvar.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window }));
+        }
+        await esperar(800);
+      }
+      if (campo.isConnected && visivel(campo)) {
+        const form = salvar.closest("form") || campo.closest("form");
+        if (form?.requestSubmit) form.requestSubmit(salvar.matches("button,input[type=submit]") ? salvar : undefined);
+        else if (form) form.submit();
+        await esperar(1200);
+      }
+
+      const fechado = !campo.isConnected || !visivel(campo);
+      return fechado
+        ? { ok: true, texto: conteudo, repetida: atual.includes(conteudo), log: [`texto inserido e conferido: ${conteudo}`, "cliquei em Salvar e a janela de Anotações fechou"] }
+        : { ok: false, erro: "O texto foi inserido, mas o SEI não confirmou o botão Salvar." };
     },
   }).catch(() => []);
   return resultados.map((item) => item.result).filter(Boolean);
