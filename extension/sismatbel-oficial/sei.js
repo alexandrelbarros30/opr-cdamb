@@ -145,7 +145,9 @@ if (!window.__SEI_RELAY_READY__) {
   }
 
   function campoFiltroTipo() {
-    return [...document.querySelectorAll("input[type=text]")].find(visivel);
+    return [...document.querySelectorAll("input[type=text]")].find(
+      (el) => visivel(el) && !/pesquisa|pesquisar/i.test(`${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`),
+    );
   }
 
   function opcaoDespacho() {
