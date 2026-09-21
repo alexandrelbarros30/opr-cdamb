@@ -157,6 +157,12 @@ function AutomacaoOficial() {
   const [lotePadrao, setLotePadrao] = useState("");
   const [quantidadePadrao, setQuantidadePadrao] = useState("50");
   const [coletePadrao, setColetePadrao] = useState("");
+  const [itens, setItens] = useState<Itens>({ arma: true, municao: true, colete: true });
+  const [tamanhoLote, setTamanhoLote] = useState("20");
+  const [blocoAtual, setBlocoAtual] = useState(1);
+  const [listaColetes, setListaColetes] = useState("");
+  const [consultando, setConsultando] = useState(false);
+
 
   async function testarConexao(mostrarAviso = true) {
     try {
