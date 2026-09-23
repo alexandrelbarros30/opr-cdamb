@@ -65,7 +65,7 @@ async function entregarComando(tabId, message) {
       if (tentativa === 5) {
         try { await injetarScripts(tabId); } catch (_) { /* segue tentando */ }
       }
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
   throw new Error(ultimo?.message || "A aba do SisMatBel não respondeu.");
@@ -149,7 +149,7 @@ async function perguntarAoSei(message, tabId) {
   return respostas;
 }
 
-const espera = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const espera = (ms) => new Promise((resolve) => setTimeout(resolve, ms >= 800 ? Math.round(ms * 0.6) : ms));
 
 async function despachosAtuais(tabId) {
   const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, tabId).catch(() => []);
