@@ -257,6 +257,30 @@ function AutomacaoOficial() {
   const [blocoAtual, setBlocoAtual] = useState(1);
   const [listaColetes, setListaColetes] = useState("");
   const [consultando, setConsultando] = useState(false);
+  const parar = useRef(false);
+  const [parando, setParando] = useState(false);
+
+  const automacaoAtiva =
+    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || gerandoSei || buscandoSei || listandoSei;
+
+  /** Interrompe qualquer automação em andamento. */
+  function pararAutomacao() {
+    parar.current = true;
+    setParando(true);
+    if (polling.current !== null) {
+      window.clearInterval(polling.current);
+      polling.current = null;
+    }
+    toast.warning("Parando a automação... a etapa atual será encerrada.");
+  }
+
+  /** Libera uma nova execução. */
+  function liberarParada() {
+    parar.current = false;
+    setParando(false);
+  }
+
+
 
   /** Autorizações lidas das anotações do bloco interno: { "112983": "141994968" }. */
   const autorizacoesPorRg = useMemo(() => {
