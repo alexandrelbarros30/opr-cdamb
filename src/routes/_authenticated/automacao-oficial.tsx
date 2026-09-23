@@ -1233,6 +1233,10 @@ function AutomacaoOficial() {
                     />
                     Selecionar todos ({selecionadosSei.length}/{processosSei.length})
                   </label>
+                  <div className="relative min-w-64 flex-1 md:max-w-sm">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input value={buscaProcessos} onChange={(e) => setBuscaProcessos(e.target.value)} placeholder="Pesquisar processo ou anotação" className="h-9 pl-9" />
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}>
                       {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
@@ -1285,8 +1289,11 @@ function AutomacaoOficial() {
                 </div>
                 <div className="max-h-56 overflow-auto">
                   <ul className="divide-y divide-border text-sm">
-                    {processosSei.map((item) => (
+                    {processosFiltrados.map((item) => {
+                      const ordem = processosSei.findIndex((processoSei) => processoSei.numero === item.numero) + 1;
+                      return (
                       <li key={item.numero} className="flex items-center gap-3 px-3 py-2 hover:bg-muted">
+                        <span className="w-8 shrink-0 text-right text-muted-foreground">{ordem}</span>
                         <input
                           type="checkbox"
                           className="size-4 shrink-0 accent-primary"
@@ -1308,9 +1315,11 @@ function AutomacaoOficial() {
 
                         </button>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 </div>
+                <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{processosFiltrados.length} de {processosSei.length} processos exibidos</p>
               </div>
             )}
             {logSei.length > 0 && (
@@ -1321,9 +1330,18 @@ function AutomacaoOficial() {
             )}
             {resultadosSei.length > 0 && (
               <div className="mt-3 rounded-md border border-border">
-                <ul className="divide-y divide-border text-sm">
-                  {resultadosSei.map((item) => (
+                <div className="border-b border-border p-3">
+                  <div className="relative max-w-sm">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input value={buscaResultados} onChange={(e) => setBuscaResultados(e.target.value)} placeholder="Pesquisar resultado" className="h-9 pl-9" />
+                  </div>
+                </div>
+                <ul className="max-h-56 divide-y divide-border overflow-auto text-sm">
+                  {resultadosFiltrados.map((item) => {
+                    const ordem = resultadosSei.findIndex((resultado) => resultado.processo === item.processo) + 1;
+                    return (
                     <li key={item.processo} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                      <span className="w-8 shrink-0 text-right text-muted-foreground">{ordem}</span>
                       <span className="text-muted-foreground">{item.processo}</span>
                       {item.numero ? (
                         <button
@@ -1340,14 +1358,17 @@ function AutomacaoOficial() {
                       ) : null}
 
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
+                <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{resultadosFiltrados.length} de {resultadosSei.length} resultados exibidos</p>
               </div>
             )}
             {despachosSei.length > 0 && (
-              <ul className="mt-3 space-y-1 text-sm">
+              <ul className="mt-3 max-h-48 space-y-1 overflow-auto rounded-md border border-border p-3 text-sm">
                 {despachosSei.map((item, i) => (
-                  <li key={`${item.numero}-${i}`}>
+                  <li key={`${item.numero}-${i}`} className="flex gap-3">
+                    <span className="w-8 shrink-0 text-right text-muted-foreground">{i + 1}</span>
                     <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setAutorizacao(item.numero)}>
                       {item.texto || item.numero}
                     </button>
