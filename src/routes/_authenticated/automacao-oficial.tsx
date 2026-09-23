@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, ShieldCheck, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, Search, ShieldCheck, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -232,6 +232,9 @@ function AutomacaoOficial() {
   const [filtroGh, setFiltroGh] = useState("");
   const [filtroDe, setFiltroDe] = useState("");
   const [filtroAte, setFiltroAte] = useState("");
+  const [buscaFila, setBuscaFila] = useState("");
+  const [buscaProcessos, setBuscaProcessos] = useState("");
+  const [buscaResultados, setBuscaResultados] = useState("");
 
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
   const [faixaDe, setFaixaDe] = useState("");
@@ -827,6 +830,15 @@ function AutomacaoOficial() {
     if (filtroAte && !datas.some((iso) => iso <= filtroAte)) return false;
     return true;
   });
+  const filaFiltrada = fila
+    .map((linha, indice) => ({ linha, indice }))
+    .filter(({ linha }) => semAcento(Object.values(linha).join(" ")).includes(semAcento(buscaFila)));
+  const processosFiltrados = processosSei.filter((item) =>
+    semAcento(`${item.sequencia} ${item.numero} ${item.anotacao ?? ""}`).includes(semAcento(buscaProcessos)),
+  );
+  const resultadosFiltrados = resultadosSei.filter((item) =>
+    semAcento(`${item.processo} ${item.numero} ${item.rg} ${item.erro} ${item.anotacao ?? ""}`).includes(semAcento(buscaResultados)),
+  );
 
 
 
