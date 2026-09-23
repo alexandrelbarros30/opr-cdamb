@@ -1163,24 +1163,16 @@ function AutomacaoOficial() {
         </section>
 
 
-        <section className="surface-panel space-y-6 p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+        <details open className="surface-panel group xl:col-span-2">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
-              <h2 className="font-display text-2xl uppercase">Cadastro completo no SisMatBel</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Uma execução abre a ficha do RG e cadastra os três itens selecionados.</p>
+              <h2 className="font-display text-2xl uppercase">Número do SEI</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Despachos, processos e anotações do bloco interno.</p>
             </div>
-            <span className={`flex items-center gap-2 text-sm ${conectada ? "text-success" : "text-warning"}`}>
-              {conectada ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
-              {conectada === null ? "Verificando..." : conectada ? "Extensão conectada" : "Extensão não conectada"}
-            </span>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <Campo label="RG do policial"><Input inputMode="numeric" value={rg} onChange={(e) => setRg(e.target.value)} placeholder="113049" /></Campo>
-            <Campo label="Nº de autorização"><Input value={autorizacao} onChange={(e) => setAutorizacao(e.target.value)} placeholder="141816827" /></Campo>
-          </div>
-
-          <div className="rounded-md border border-border p-4">
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-5 border-t border-border p-6">
+            <div className="rounded-md border border-border p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-display uppercase">Número do SEI</h3>
@@ -1351,6 +1343,27 @@ function AutomacaoOficial() {
               </ul>
             )}
           </div>
+
+          </div>
+        </details>
+
+        <section className="surface-panel space-y-6 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+            <div>
+              <h2 className="font-display text-2xl uppercase">Cadastro completo no SisMatBel</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Uma execução abre a ficha do RG e cadastra os três itens selecionados.</p>
+            </div>
+            <span className={`flex items-center gap-2 text-sm ${conectada ? "text-success" : "text-warning"}`}>
+              {conectada ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
+              {conectada === null ? "Verificando..." : conectada ? "Extensão conectada" : "Extensão não conectada"}
+            </span>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Campo label="RG do policial"><Input inputMode="numeric" value={rg} onChange={(e) => setRg(e.target.value)} placeholder="113049" /></Campo>
+            <Campo label="Nº de autorização"><Input value={autorizacao} onChange={(e) => setAutorizacao(e.target.value)} placeholder="141816827" /></Campo>
+          </div>
+
 
 
           <Bloco titulo="Arma" marcado={incluirArma} alternar={setIncluirArma}>
