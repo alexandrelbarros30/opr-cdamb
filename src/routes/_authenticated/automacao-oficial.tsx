@@ -832,7 +832,19 @@ function AutomacaoOficial() {
 
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
+      {automacaoAtiva && (
+        <Button
+          variant="destructive"
+          onClick={pararAutomacao}
+          disabled={parando}
+          className="fixed bottom-6 right-6 z-50 gap-2 shadow-lg"
+        >
+          <CircleStop className="size-4" />
+          {parando ? "Parando..." : "Parar automação"}
+        </Button>
+      )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+
         <section className="surface-panel space-y-5 p-6 xl:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
