@@ -426,10 +426,12 @@ function AutomacaoOficial() {
       toast.error("Selecione ao menos um processo da lista.");
       return;
     }
+    liberarParada();
     setGerandoBloco(true);
     setResultadosSei([]);
     const resultados: { processo: string; numero: string; rg: string; erro: string }[] = [];
     for (const numeroProcesso of selecionadosSei) {
+      if (parar.current) break;
       try {
         const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", bloco, modelo, processo: numeroProcesso });
         resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: resposta.rg || "", erro: "" });
@@ -444,6 +446,7 @@ function AutomacaoOficial() {
       setResultadosSei([...resultados]);
     }
     setGerandoBloco(false);
+    if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.numero).length;
     if (ok) {
       const primeiro = resultados.find((r) => r.numero);
@@ -463,10 +466,12 @@ function AutomacaoOficial() {
       toast.error("Selecione ao menos um processo da lista.");
       return;
     }
+    liberarParada();
     setAnotandoBloco(true);
     setResultadosSei([]);
     const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
     for (const numeroProcesso of selecionadosSei) {
+      if (parar.current) break;
       const jaAnotado = processosSei.find((p) => p.numero === numeroProcesso)?.anotacao;
       if (jaAnotado) {
         resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: "", anotacao: `já anotado: ${jaAnotado}` });
@@ -504,6 +509,7 @@ function AutomacaoOficial() {
     }
 
     setAnotandoBloco(false);
+    if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.anotacao).length;
     if (ok) toast.success(`${ok} anotação(ões) gravada(s) no bloco interno.`);
     else toast.error("Nenhuma anotação foi gravada. Veja o motivo em cada linha.");
@@ -576,6 +582,7 @@ function AutomacaoOficial() {
       setAutorizacao(daLista);
       toast.success(`Autorização ${daLista} encontrada na listagem do bloco interno.`);
     }
+    liberarParada();
     setExecutando(true);
     setStatus({ state: "preparando", message: "Conectando ao SisMatBel oficial...", steps: { arma: "aguardando", municao: "aguardando", colete: "aguardando" } });
     try {
@@ -686,8 +693,10 @@ function AutomacaoOficial() {
       toast.error("Selecione ao menos um policial da lista.");
       return;
     }
+    liberarParada();
     setConsultando(true);
     for (let i = 0; i < fila.length; i += 1) {
+      if (parar.current) break;
       const linha = fila[i]!;
       if (!linha.selecionada) continue;
       atualizarLinha(i, { situacao: "executando", detalhe: "Consultando a ficha..." });
@@ -699,6 +708,7 @@ function AutomacaoOficial() {
       }
     }
     setConsultando(false);
+    if (parar.current) { toast.warning("Consulta parada pelo operador."); liberarParada(); return; }
     toast.success("Consulta das fichas finalizada.");
   }
 
@@ -712,8 +722,10 @@ function AutomacaoOficial() {
       toast.error("Marque ao menos um material: arma, munição ou colete.");
       return;
     }
+    liberarParada();
     setExecutando(true);
     for (let i = 0; i < fila.length; i += 1) {
+      if (parar.current) break;
       const linha = fila[i]!;
       if (!linha.selecionada || linha.situacao === "concluido") continue;
       const payload = montarPayload(comPadroes(linha), itens, autorizacoesPorRg);
@@ -739,6 +751,7 @@ function AutomacaoOficial() {
       }
     }
     setExecutando(false);
+    if (parar.current) { toast.warning("Processamento parado pelo operador."); liberarParada(); return; }
     toast.success("Processamento da planilha finalizado.");
   }
 
@@ -756,10 +769,12 @@ function AutomacaoOficial() {
       toast.error("Informe ao menos um RG ou selecione policiais na planilha.");
       return;
     }
+    liberarParada();
     setConsultandoMateriais(true);
     setFichas([]);
     const coletadas: Ficha[] = [];
     for (let i = 0; i < alvos.length; i += 1) {
+      if (parar.current) break;
       const alvo = alvos[i]!;
       setProgressoConsulta(`Consultando RG ${alvo} (${i + 1} de ${alvos.length})...`);
       try {
@@ -773,6 +788,7 @@ function AutomacaoOficial() {
         toast.error(`RG ${alvo}: ${error instanceof Error ? error.message : "falha na consulta."}`);
       }
     }
+    if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return; }
     setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
     setConsultandoMateriais(false);
   }
