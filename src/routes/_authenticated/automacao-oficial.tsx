@@ -1390,11 +1390,18 @@ function AutomacaoOficial() {
           </div>
         </details>
 
-        <section className="surface-panel space-y-6 p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+        <details open className="surface-panel group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
               <h2 className="font-display text-2xl uppercase">Cadastro completo no SisMatBel</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Uma execução abre a ficha do RG e cadastra os três itens selecionados.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Arma, munição e colete em uma única execução.</p>
+            </div>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-6 border-t border-border p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+            <div>
+              <p className="text-sm text-muted-foreground">Uma execução abre a ficha do RG e cadastra os três itens selecionados.</p>
             </div>
             <span className={`flex items-center gap-2 text-sm ${conectada ? "text-success" : "text-warning"}`}>
               {conectada ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
@@ -1440,7 +1447,8 @@ function AutomacaoOficial() {
 
 
           {status && <Resultado status={status} />}
-        </section>
+          </section>
+        </details>
 
         <aside className="space-y-4">
           <section className="surface-panel space-y-4 p-5">
