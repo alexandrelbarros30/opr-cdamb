@@ -293,7 +293,7 @@ if (!window.__SEI_RELAY_READY__) {
   // ---------- Motor completo (mesma lógica do script do DevTools v3) ----------
   // Roda apenas no frame principal, que enxerga todos os frames do SEI (mesma origem).
 
-  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms >= 800 ? Math.round(ms * 0.65) : ms));
   let ultimoAlerta = "";
 
   function docsTodos() {

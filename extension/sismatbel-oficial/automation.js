@@ -6,7 +6,8 @@
   // Se a pergunta for nativa do navegador, respondemos "Sim" automaticamente.
   window.confirm = () => true;
   window.alert = () => {};
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Modo rápido: pausas fixas longas reduzidas em 40% (checagens curtas mantidas).
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms >= 400 ? Math.round(ms * 0.6) : ms));
   const visible = (el) => Boolean(el && (el.offsetParent !== null || el.getClientRects().length));
   const normalized = (value) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase().replace(/\s+/g, " ");
   const stepLabel = { arma: "arma", municao: "munição", colete: "colete" };
