@@ -859,20 +859,20 @@ function AutomacaoOficial() {
 
         <details open className="surface-panel group xl:col-span-2">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
-            <h2 className="font-display text-2xl uppercase">Lista em Excel</h2>
-            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
-          </summary>
-          <section className="space-y-5 border-t border-border p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <FileSpreadsheet className="size-5 text-success" />
               <div>
                 <h2 className="font-display text-2xl uppercase">Lista em Excel</h2>
-                <p className="text-sm text-muted-foreground">
-                  Colunas: RG, Nº autorização, Nº arma, Qnt carregador, Lote, Quantidade, Nº do colete.
-                </p>
+                <p className="text-sm text-muted-foreground">Importação, seleção e cadastro dos policiais.</p>
               </div>
             </div>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-5 border-t border-border p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm text-muted-foreground">
+              Colunas: RG, Nº autorização, Nº arma, Qnt carregador, Lote, Quantidade, Nº do colete.
+            </p>
             <div className="flex flex-wrap gap-3">
               <label className="inline-flex">
                 <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={importarPlanilha} disabled={executando} />
@@ -1053,18 +1053,18 @@ function AutomacaoOficial() {
 
         <details open className="surface-panel group xl:col-span-2">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
-            <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
+            <div>
+              <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
+              <p className="text-sm text-muted-foreground">Relatório de arma, munição e colete por policial.</p>
+            </div>
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
           </summary>
           <section className="space-y-5 border-t border-border p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
-              <p className="text-sm text-muted-foreground">
-                Abre a ficha de cada RG no SisMatBel e traz arma, munição e colete com numeração, lote, calibre,
-                quantidade, autorização, data e número da cautela.
-              </p>
-            </div>
+            <p className="max-w-3xl text-sm text-muted-foreground">
+              Abre a ficha de cada RG no SisMatBel e traz arma, munição e colete com numeração, lote, calibre,
+              quantidade, autorização, data e número da cautela.
+            </p>
             <div className="flex flex-wrap gap-3">
               <Button onClick={consultarMateriais} disabled={consultandoMateriais || conectada !== true} className="gap-2">
                 {consultandoMateriais ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
@@ -1199,12 +1199,9 @@ function AutomacaoOficial() {
           <div className="space-y-5 border-t border-border p-6">
             <div className="rounded-md border border-border p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="font-display uppercase">Número do SEI</h3>
-                <p className="text-sm text-muted-foreground">
-                  Com o processo aberto no SEI, gere o Despacho automaticamente ou traga um número já existente.
-                </p>
-              </div>
+              <p className="max-w-2xl text-sm text-muted-foreground">
+                Com o processo aberto no SEI, gere o Despacho automaticamente ou traga um número já existente.
+              </p>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" onClick={gerarDespachoSei} disabled={gerandoSei}>
                   {gerandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
