@@ -182,10 +182,19 @@ function achar(linha: Record<string, unknown>, ...termos: string[]) {
 
 /** Lê "Autorização 141994968 - RG 112983" e devolve { rg, autorizacao }. */
 function lerAnotacao(texto: string) {
-  const achado = String(texto ?? "").match(/autoriza\S*\s*[:nº°]*\s*([\d.\-/]+)\s*[-–—]\s*rg\s*[:nº°]*\s*([\d.]+)/i);
-  if (!achado) return null;
-  return { autorizacao: (achado[1] ?? "").replace(/\D/g, ""), rg: (achado[2] ?? "").replace(/\D/g, "") };
+  const bruto = String(texto ?? "");
+  const completo = bruto.match(/autoriza\S*\s*[:nº°]*\s*([\d.\-/]+)\s*[-–—]\s*rg\s*[:nº°]*\s*([\d.]+)/i);
+  if (completo) {
+    return { autorizacao: (completo[1] ?? "").replace(/\D/g, ""), rg: (completo[2] ?? "").replace(/\D/g, "") };
+  }
+  // formato curto usado no bloco: "141971733 - 112994" (com ou sem prefixo)
+  const curto = bruto.match(/(\d{6,12})\s*[-–—]\s*(\d{3}\.?\d{3})\b/);
+  if (curto) {
+    return { autorizacao: (curto[1] ?? "").replace(/\D/g, ""), rg: (curto[2] ?? "").replace(/\D/g, "") };
+  }
+  return null;
 }
+
 
 function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, string> = {}): Payload {
   const rg = linha.rg.replace(/\D/g, "");
@@ -1270,7 +1279,7 @@ function AutomacaoOficial() {
           <section className="surface-panel space-y-4 p-5">
             <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
             <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
-            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.1.4)</Button>
+            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.1.5)</Button>
             <p className="mt-1 text-xs text-muted-foreground">Após baixar, extraia a pasta e clique em Recarregar no chrome://extensions. A versão instalada aparece no cartão da extensão.</p>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
               <li>Descompacte o arquivo baixado.</li>

@@ -83,16 +83,37 @@ if (!window.__SEI_RELAY_READY__) {
     return celula || "";
   }
 
+  // Descobre a posição da coluna "Anotações" pelo cabeçalho da tabela.
+  function indiceColunaAnotacao(tr) {
+    const tabela = tr.closest("table");
+    if (!tabela) return -1;
+    const cabecalhos = [...tabela.querySelectorAll("tr")]
+      .map((linha) => [...linha.querySelectorAll("th,td")])
+      .find((celulas) => celulas.some((c) => /anota/i.test(limpo(c.innerText))));
+    if (!cabecalhos) return -1;
+    return cabecalhos.findIndex((c) => /anota/i.test(limpo(c.innerText)));
+  }
+
   // Lê a anotação já gravada na linha do bloco interno (coluna "Anotações").
   function anotacaoDaLinha(link) {
     const tr = link.closest("tr");
     if (!tr) return "";
-    for (const td of tr.querySelectorAll("td")) {
+    const tds = [...tr.querySelectorAll("td")];
+    const idx = indiceColunaAnotacao(tr);
+    if (idx >= 0 && tds[idx]) {
+      const texto = limpo(tds[idx].innerText || "");
+      if (texto) return texto;
+    }
+    for (const td of tds) {
       const texto = limpo(td.innerText || "");
+      if (!texto) continue;
       if (/autoriza|RG\s*\d/i.test(texto)) return texto;
+      // formato curto usado no bloco: "141971733 - 112994"
+      if (/^\S*\s*\d{6,12}\s*[-–—]\s*\d{3}\.?\d{3}\b/.test(texto)) return texto;
     }
     return "";
   }
+
 
   function processosDaLista() {
     const itens = [];
