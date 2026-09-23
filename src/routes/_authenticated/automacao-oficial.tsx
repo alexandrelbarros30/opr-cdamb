@@ -970,10 +970,18 @@ function AutomacaoOficial() {
 
 
           {fila.length > 0 && (
-            <div className="overflow-x-auto rounded-md border border-border">
+            <div className="space-y-3">
+              <Campo label="Pesquisar na lista de policiais">
+                <div className="relative max-w-md">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input value={buscaFila} onChange={(e) => setBuscaFila(e.target.value)} placeholder="RG, arma, lote, colete ou situação" className="pl-9" />
+                </div>
+              </Campo>
+              <div className="max-h-96 overflow-auto rounded-md border border-border">
               <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-left font-display uppercase">
+                <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
                   <tr>
+                    <th className="px-3 py-2">Ordem</th>
                     <th className="px-3 py-2">
                       <input
                         type="checkbox"
@@ -994,14 +1002,15 @@ function AutomacaoOficial() {
                   </tr>
                 </thead>
                 <tbody>
-                  {fila.map((linha, i) => (
-                    <tr key={`${linha.rg}-${i}`} className="border-t border-border">
+                  {filaFiltrada.map(({ linha, indice }) => (
+                    <tr key={`${linha.rg}-${indice}`} className="border-t border-border">
+                      <td className="px-3 py-2 text-muted-foreground">{indice + 1}</td>
                       <td className="px-3 py-2">
                         <input
                           type="checkbox"
                           aria-label={`Selecionar RG ${linha.rg}`}
                           checked={linha.selecionada}
-                          onChange={() => alternarLinha(i)}
+                          onChange={() => alternarLinha(indice)}
                           disabled={executando}
                         />
                       </td>
@@ -1030,6 +1039,8 @@ function AutomacaoOficial() {
                   ))}
                 </tbody>
               </table>
+              </div>
+              <p className="text-xs text-muted-foreground">{filaFiltrada.length} de {fila.length} policiais exibidos</p>
             </div>
           )}
         </section>
@@ -1106,10 +1117,11 @@ function AutomacaoOficial() {
           {progressoConsulta && <p className="text-sm text-muted-foreground">{progressoConsulta}</p>}
 
           {linhasConsulta.length > 0 && (
-            <div className="overflow-x-auto rounded-md border border-border">
+            <div className="max-h-[32rem] overflow-auto rounded-md border border-border">
               <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-left font-display uppercase">
+                <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
                   <tr>
+                    <th className="px-3 py-2" rowSpan={2}>Ordem</th>
                     <th className="px-3 py-2" rowSpan={2}>RG</th>
                     <th className="px-3 py-2" rowSpan={2}>Nome</th>
                     <th className="px-3 py-2" rowSpan={2}>Graduação</th>
@@ -1133,8 +1145,9 @@ function AutomacaoOficial() {
                   </tr>
                 </thead>
                 <tbody>
-                  {linhasConsulta.map((item) => (
+                  {linhasConsulta.map((item, indice) => (
                     <tr key={item.rg} className="border-t border-border">
+                      <td className="px-3 py-2 text-muted-foreground">{indice + 1}</td>
                       <td className="px-3 py-2">{item.rg}</td>
                       <td className="px-3 py-2">{item.nome}</td>
                       <td className="px-3 py-2">{item.gh}</td>
