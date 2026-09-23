@@ -857,7 +857,12 @@ function AutomacaoOficial() {
       )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
 
-        <section className="surface-panel space-y-5 p-6 xl:col-span-2">
+        <details open className="surface-panel group xl:col-span-2">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-2xl uppercase">Lista em Excel</h2>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-5 border-t border-border p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <FileSpreadsheet className="size-5 text-success" />
@@ -1043,9 +1048,15 @@ function AutomacaoOficial() {
               <p className="text-xs text-muted-foreground">{filaFiltrada.length} de {fila.length} policiais exibidos</p>
             </div>
           )}
-        </section>
+          </section>
+        </details>
 
-        <section className="surface-panel space-y-5 p-6 xl:col-span-2">
+        <details open className="surface-panel group xl:col-span-2">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-5 border-t border-border p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
@@ -1173,7 +1184,8 @@ function AutomacaoOficial() {
           {fichas.length > 0 && linhasConsulta.length === 0 && (
             <p className="text-sm text-muted-foreground">Nenhum material encontrado com os filtros informados.</p>
           )}
-        </section>
+          </section>
+        </details>
 
 
         <details open className="surface-panel group xl:col-span-2">
