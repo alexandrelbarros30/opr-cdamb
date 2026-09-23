@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, CircleAlert, Download, FileSpreadsheet, LoaderCircle, PlugZap, ShieldCheck } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -257,6 +257,30 @@ function AutomacaoOficial() {
   const [blocoAtual, setBlocoAtual] = useState(1);
   const [listaColetes, setListaColetes] = useState("");
   const [consultando, setConsultando] = useState(false);
+  const parar = useRef(false);
+  const [parando, setParando] = useState(false);
+
+  const automacaoAtiva =
+    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || gerandoSei || buscandoSei || listandoSei;
+
+  /** Interrompe qualquer automação em andamento. */
+  function pararAutomacao() {
+    parar.current = true;
+    setParando(true);
+    if (polling.current !== null) {
+      window.clearInterval(polling.current);
+      polling.current = null;
+    }
+    toast.warning("Parando a automação... a etapa atual será encerrada.");
+  }
+
+  /** Libera uma nova execução. */
+  function liberarParada() {
+    parar.current = false;
+    setParando(false);
+  }
+
+
 
   /** Autorizações lidas das anotações do bloco interno: { "112983": "141994968" }. */
   const autorizacoesPorRg = useMemo(() => {
@@ -402,10 +426,12 @@ function AutomacaoOficial() {
       toast.error("Selecione ao menos um processo da lista.");
       return;
     }
+    liberarParada();
     setGerandoBloco(true);
     setResultadosSei([]);
     const resultados: { processo: string; numero: string; rg: string; erro: string }[] = [];
     for (const numeroProcesso of selecionadosSei) {
+      if (parar.current) break;
       try {
         const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", bloco, modelo, processo: numeroProcesso });
         resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: resposta.rg || "", erro: "" });
@@ -420,6 +446,7 @@ function AutomacaoOficial() {
       setResultadosSei([...resultados]);
     }
     setGerandoBloco(false);
+    if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.numero).length;
     if (ok) {
       const primeiro = resultados.find((r) => r.numero);
@@ -439,10 +466,12 @@ function AutomacaoOficial() {
       toast.error("Selecione ao menos um processo da lista.");
       return;
     }
+    liberarParada();
     setAnotandoBloco(true);
     setResultadosSei([]);
     const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
     for (const numeroProcesso of selecionadosSei) {
+      if (parar.current) break;
       const jaAnotado = processosSei.find((p) => p.numero === numeroProcesso)?.anotacao;
       if (jaAnotado) {
         resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: "", anotacao: `já anotado: ${jaAnotado}` });
@@ -480,6 +509,7 @@ function AutomacaoOficial() {
     }
 
     setAnotandoBloco(false);
+    if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.anotacao).length;
     if (ok) toast.success(`${ok} anotação(ões) gravada(s) no bloco interno.`);
     else toast.error("Nenhuma anotação foi gravada. Veja o motivo em cada linha.");
@@ -501,13 +531,21 @@ function AutomacaoOficial() {
 
   /** Envia um cadastro e acompanha até terminar. */
   async function rodar(payload: Payload): Promise<OperationStatus> {
+    if (parar.current) throw new Error("Automação interrompida.");
     const inicio = await enviar({ type: "SISMATBEL_START", payload });
     if (!inicio.operationId) throw new Error("A operação não foi iniciada.");
     return await new Promise<OperationStatus>((resolve, reject) => {
       polling.current = window.setInterval(async () => {
         try {
+          if (parar.current) {
+            if (polling.current !== null) window.clearInterval(polling.current);
+            polling.current = null;
+            reject(new Error("Automação interrompida."));
+            return;
+          }
           const result = await enviar({ type: "SISMATBEL_STATUS", operationId: inicio.operationId });
           if (!result.status) return;
+
           setStatus(result.status);
           if (result.status.state === "concluido" || result.status.state === "erro") {
             if (polling.current !== null) window.clearInterval(polling.current);
@@ -544,6 +582,7 @@ function AutomacaoOficial() {
       setAutorizacao(daLista);
       toast.success(`Autorização ${daLista} encontrada na listagem do bloco interno.`);
     }
+    liberarParada();
     setExecutando(true);
     setStatus({ state: "preparando", message: "Conectando ao SisMatBel oficial...", steps: { arma: "aguardando", municao: "aguardando", colete: "aguardando" } });
     try {
@@ -654,8 +693,10 @@ function AutomacaoOficial() {
       toast.error("Selecione ao menos um policial da lista.");
       return;
     }
+    liberarParada();
     setConsultando(true);
     for (let i = 0; i < fila.length; i += 1) {
+      if (parar.current) break;
       const linha = fila[i]!;
       if (!linha.selecionada) continue;
       atualizarLinha(i, { situacao: "executando", detalhe: "Consultando a ficha..." });
@@ -667,6 +708,7 @@ function AutomacaoOficial() {
       }
     }
     setConsultando(false);
+    if (parar.current) { toast.warning("Consulta parada pelo operador."); liberarParada(); return; }
     toast.success("Consulta das fichas finalizada.");
   }
 
@@ -680,8 +722,10 @@ function AutomacaoOficial() {
       toast.error("Marque ao menos um material: arma, munição ou colete.");
       return;
     }
+    liberarParada();
     setExecutando(true);
     for (let i = 0; i < fila.length; i += 1) {
+      if (parar.current) break;
       const linha = fila[i]!;
       if (!linha.selecionada || linha.situacao === "concluido") continue;
       const payload = montarPayload(comPadroes(linha), itens, autorizacoesPorRg);
@@ -707,6 +751,7 @@ function AutomacaoOficial() {
       }
     }
     setExecutando(false);
+    if (parar.current) { toast.warning("Processamento parado pelo operador."); liberarParada(); return; }
     toast.success("Processamento da planilha finalizado.");
   }
 
@@ -724,10 +769,12 @@ function AutomacaoOficial() {
       toast.error("Informe ao menos um RG ou selecione policiais na planilha.");
       return;
     }
+    liberarParada();
     setConsultandoMateriais(true);
     setFichas([]);
     const coletadas: Ficha[] = [];
     for (let i = 0; i < alvos.length; i += 1) {
+      if (parar.current) break;
       const alvo = alvos[i]!;
       setProgressoConsulta(`Consultando RG ${alvo} (${i + 1} de ${alvos.length})...`);
       try {
@@ -741,6 +788,7 @@ function AutomacaoOficial() {
         toast.error(`RG ${alvo}: ${error instanceof Error ? error.message : "falha na consulta."}`);
       }
     }
+    if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return; }
     setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
     setConsultandoMateriais(false);
   }
@@ -784,7 +832,19 @@ function AutomacaoOficial() {
 
   return (
     <AppShell titulo="Automação Oficial" subtitulo="Arma, munição e colete">
+      {automacaoAtiva && (
+        <Button
+          variant="destructive"
+          onClick={pararAutomacao}
+          disabled={parando}
+          className="fixed bottom-6 right-6 z-50 gap-2 shadow-lg"
+        >
+          <CircleStop className="size-4" />
+          {parando ? "Parando..." : "Parar automação"}
+        </Button>
+      )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+
         <section className="surface-panel space-y-5 p-6 xl:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -1271,6 +1331,14 @@ function AutomacaoOficial() {
             {executando ? <LoaderCircle className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
             {executando ? "Cadastro em andamento..." : "Cadastrar os três no SisMatBel oficial"}
           </Button>
+
+          {automacaoAtiva && (
+            <Button variant="destructive" onClick={pararAutomacao} disabled={parando} className="w-full gap-2">
+              <CircleStop className="size-4" />
+              {parando ? "Parando..." : "Parar automação"}
+            </Button>
+          )}
+
 
           {status && <Resultado status={status} />}
         </section>
