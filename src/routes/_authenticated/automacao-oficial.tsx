@@ -525,13 +525,21 @@ function AutomacaoOficial() {
 
   /** Envia um cadastro e acompanha até terminar. */
   async function rodar(payload: Payload): Promise<OperationStatus> {
+    if (parar.current) throw new Error("Automação interrompida.");
     const inicio = await enviar({ type: "SISMATBEL_START", payload });
     if (!inicio.operationId) throw new Error("A operação não foi iniciada.");
     return await new Promise<OperationStatus>((resolve, reject) => {
       polling.current = window.setInterval(async () => {
         try {
+          if (parar.current) {
+            if (polling.current !== null) window.clearInterval(polling.current);
+            polling.current = null;
+            reject(new Error("Automação interrompida."));
+            return;
+          }
           const result = await enviar({ type: "SISMATBEL_STATUS", operationId: inicio.operationId });
           if (!result.status) return;
+
           setStatus(result.status);
           if (result.status.state === "concluido" || result.status.state === "erro") {
             if (polling.current !== null) window.clearInterval(polling.current);
