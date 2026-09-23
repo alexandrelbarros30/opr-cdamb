@@ -1051,6 +1051,37 @@ function AutomacaoOficial() {
                 placeholder={"113049\n112985"}
                 className="w-full rounded-md border border-border bg-background p-3 text-sm"
               />
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                <Upload className="size-4" />
+                <span className="underline">Carregar planilha de RGs (Excel ou CSV)</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const arquivo = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!arquivo) return;
+                    try {
+                      const XLSX = await import("xlsx");
+                      const wb = XLSX.read(await arquivo.arrayBuffer());
+                      const linhas = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]!]!, { header: 1, defval: "" });
+                      const cab = (linhas[0] ?? []).map((c) => String(c).toLowerCase());
+                      let col = cab.findIndex((c) => /\brg\b/.test(c));
+                      const inicio = col >= 0 ? 1 : 0;
+                      if (col < 0) col = 0;
+                      const rgs = Array.from(new Set(linhas.slice(inicio)
+                        .map((l) => String(l[col] ?? "").replace(/\.0$/, "").replace(/\D/g, ""))
+                        .filter((v) => v.length >= 5)));
+                      if (!rgs.length) { toast.error("Não encontrei RGs na planilha."); return; }
+                      setRgsConsulta(rgs.join("\n"));
+                      toast.success(`${rgs.length} RGs carregados. Clique em Consultar materiais.`);
+                    } catch {
+                      toast.error("Não consegui ler a planilha.");
+                    }
+                  }}
+                />
+              </label>
             </Campo>
             <div className="grid gap-3 sm:grid-cols-2">
               <Campo label="Filtrar por RG"><Input value={filtroRg} onChange={(e) => setFiltroRg(e.target.value)} placeholder="113" /></Campo>
