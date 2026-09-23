@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, ShieldCheck, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, Search, ShieldCheck, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -232,6 +232,9 @@ function AutomacaoOficial() {
   const [filtroGh, setFiltroGh] = useState("");
   const [filtroDe, setFiltroDe] = useState("");
   const [filtroAte, setFiltroAte] = useState("");
+  const [buscaFila, setBuscaFila] = useState("");
+  const [buscaProcessos, setBuscaProcessos] = useState("");
+  const [buscaResultados, setBuscaResultados] = useState("");
 
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
   const [faixaDe, setFaixaDe] = useState("");
@@ -827,6 +830,15 @@ function AutomacaoOficial() {
     if (filtroAte && !datas.some((iso) => iso <= filtroAte)) return false;
     return true;
   });
+  const filaFiltrada = fila
+    .map((linha, indice) => ({ linha, indice }))
+    .filter(({ linha }) => semAcento(Object.values(linha).join(" ")).includes(semAcento(buscaFila)));
+  const processosFiltrados = processosSei.filter((item) =>
+    semAcento(`${item.sequencia} ${item.numero} ${item.anotacao ?? ""}`).includes(semAcento(buscaProcessos)),
+  );
+  const resultadosFiltrados = resultadosSei.filter((item) =>
+    semAcento(`${item.processo} ${item.numero} ${item.rg} ${item.erro} ${item.anotacao ?? ""}`).includes(semAcento(buscaResultados)),
+  );
 
 
 
@@ -845,17 +857,22 @@ function AutomacaoOficial() {
       )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
 
-        <section className="surface-panel space-y-5 p-6 xl:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+        <details open className="surface-panel group xl:col-span-2">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div className="flex items-center gap-3">
               <FileSpreadsheet className="size-5 text-success" />
               <div>
                 <h2 className="font-display text-2xl uppercase">Lista em Excel</h2>
-                <p className="text-sm text-muted-foreground">
-                  Colunas: RG, Nº autorização, Nº arma, Qnt carregador, Lote, Quantidade, Nº do colete.
-                </p>
+                <p className="text-sm text-muted-foreground">Importação, seleção e cadastro dos policiais.</p>
               </div>
             </div>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-5 border-t border-border p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm text-muted-foreground">
+              Colunas: RG, Nº autorização, Nº arma, Qnt carregador, Lote, Quantidade, Nº do colete.
+            </p>
             <div className="flex flex-wrap gap-3">
               <label className="inline-flex">
                 <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={importarPlanilha} disabled={executando} />
@@ -958,10 +975,18 @@ function AutomacaoOficial() {
 
 
           {fila.length > 0 && (
-            <div className="overflow-x-auto rounded-md border border-border">
+            <div className="space-y-3">
+              <Campo label="Pesquisar na lista de policiais">
+                <div className="relative max-w-md">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input value={buscaFila} onChange={(e) => setBuscaFila(e.target.value)} placeholder="RG, arma, lote, colete ou situação" className="pl-9" />
+                </div>
+              </Campo>
+              <div className="max-h-96 overflow-auto rounded-md border border-border">
               <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-left font-display uppercase">
+                <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
                   <tr>
+                    <th className="px-3 py-2">Ordem</th>
                     <th className="px-3 py-2">
                       <input
                         type="checkbox"
@@ -982,14 +1007,15 @@ function AutomacaoOficial() {
                   </tr>
                 </thead>
                 <tbody>
-                  {fila.map((linha, i) => (
-                    <tr key={`${linha.rg}-${i}`} className="border-t border-border">
+                  {filaFiltrada.map(({ linha, indice }) => (
+                    <tr key={`${linha.rg}-${indice}`} className="border-t border-border">
+                      <td className="px-3 py-2 text-muted-foreground">{indice + 1}</td>
                       <td className="px-3 py-2">
                         <input
                           type="checkbox"
                           aria-label={`Selecionar RG ${linha.rg}`}
                           checked={linha.selecionada}
-                          onChange={() => alternarLinha(i)}
+                          onChange={() => alternarLinha(indice)}
                           disabled={executando}
                         />
                       </td>
@@ -1018,19 +1044,27 @@ function AutomacaoOficial() {
                   ))}
                 </tbody>
               </table>
+              </div>
+              <p className="text-xs text-muted-foreground">{filaFiltrada.length} de {fila.length} policiais exibidos</p>
             </div>
           )}
-        </section>
+          </section>
+        </details>
 
-        <section className="surface-panel space-y-5 p-6 xl:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+        <details open className="surface-panel group xl:col-span-2">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
               <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
-              <p className="text-sm text-muted-foreground">
-                Abre a ficha de cada RG no SisMatBel e traz arma, munição e colete com numeração, lote, calibre,
-                quantidade, autorização, data e número da cautela.
-              </p>
+              <p className="text-sm text-muted-foreground">Relatório de arma, munição e colete por policial.</p>
             </div>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-5 border-t border-border p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p className="max-w-3xl text-sm text-muted-foreground">
+              Abre a ficha de cada RG no SisMatBel e traz arma, munição e colete com numeração, lote, calibre,
+              quantidade, autorização, data e número da cautela.
+            </p>
             <div className="flex flex-wrap gap-3">
               <Button onClick={consultarMateriais} disabled={consultandoMateriais || conectada !== true} className="gap-2">
                 {consultandoMateriais ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
@@ -1094,10 +1128,11 @@ function AutomacaoOficial() {
           {progressoConsulta && <p className="text-sm text-muted-foreground">{progressoConsulta}</p>}
 
           {linhasConsulta.length > 0 && (
-            <div className="overflow-x-auto rounded-md border border-border">
+            <div className="max-h-[32rem] overflow-auto rounded-md border border-border">
               <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-left font-display uppercase">
+                <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
                   <tr>
+                    <th className="px-3 py-2" rowSpan={2}>Ordem</th>
                     <th className="px-3 py-2" rowSpan={2}>RG</th>
                     <th className="px-3 py-2" rowSpan={2}>Nome</th>
                     <th className="px-3 py-2" rowSpan={2}>Graduação</th>
@@ -1121,8 +1156,9 @@ function AutomacaoOficial() {
                   </tr>
                 </thead>
                 <tbody>
-                  {linhasConsulta.map((item) => (
+                  {linhasConsulta.map((item, indice) => (
                     <tr key={item.rg} className="border-t border-border">
+                      <td className="px-3 py-2 text-muted-foreground">{indice + 1}</td>
                       <td className="px-3 py-2">{item.rg}</td>
                       <td className="px-3 py-2">{item.nome}</td>
                       <td className="px-3 py-2">{item.gh}</td>
@@ -1148,34 +1184,24 @@ function AutomacaoOficial() {
           {fichas.length > 0 && linhasConsulta.length === 0 && (
             <p className="text-sm text-muted-foreground">Nenhum material encontrado com os filtros informados.</p>
           )}
-        </section>
+          </section>
+        </details>
 
 
-        <section className="surface-panel space-y-6 p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+        <details open className="surface-panel group xl:col-span-2">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
-              <h2 className="font-display text-2xl uppercase">Cadastro completo no SisMatBel</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Uma execução abre a ficha do RG e cadastra os três itens selecionados.</p>
+              <h2 className="font-display text-2xl uppercase">Número do SEI</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Despachos, processos e anotações do bloco interno.</p>
             </div>
-            <span className={`flex items-center gap-2 text-sm ${conectada ? "text-success" : "text-warning"}`}>
-              {conectada ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
-              {conectada === null ? "Verificando..." : conectada ? "Extensão conectada" : "Extensão não conectada"}
-            </span>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <Campo label="RG do policial"><Input inputMode="numeric" value={rg} onChange={(e) => setRg(e.target.value)} placeholder="113049" /></Campo>
-            <Campo label="Nº de autorização"><Input value={autorizacao} onChange={(e) => setAutorizacao(e.target.value)} placeholder="141816827" /></Campo>
-          </div>
-
-          <div className="rounded-md border border-border p-4">
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-5 border-t border-border p-6">
+            <div className="rounded-md border border-border p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="font-display uppercase">Número do SEI</h3>
-                <p className="text-sm text-muted-foreground">
-                  Com o processo aberto no SEI, gere o Despacho automaticamente ou traga um número já existente.
-                </p>
-              </div>
+              <p className="max-w-2xl text-sm text-muted-foreground">
+                Com o processo aberto no SEI, gere o Despacho automaticamente ou traga um número já existente.
+              </p>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" onClick={gerarDespachoSei} disabled={gerandoSei}>
                   {gerandoSei ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
@@ -1216,6 +1242,10 @@ function AutomacaoOficial() {
                     />
                     Selecionar todos ({selecionadosSei.length}/{processosSei.length})
                   </label>
+                  <div className="relative min-w-64 flex-1 md:max-w-sm">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input value={buscaProcessos} onChange={(e) => setBuscaProcessos(e.target.value)} placeholder="Pesquisar processo ou anotação" className="h-9 pl-9" />
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}>
                       {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
@@ -1268,8 +1298,11 @@ function AutomacaoOficial() {
                 </div>
                 <div className="max-h-56 overflow-auto">
                   <ul className="divide-y divide-border text-sm">
-                    {processosSei.map((item) => (
+                    {processosFiltrados.map((item) => {
+                      const ordem = processosSei.findIndex((processoSei) => processoSei.numero === item.numero) + 1;
+                      return (
                       <li key={item.numero} className="flex items-center gap-3 px-3 py-2 hover:bg-muted">
+                        <span className="w-8 shrink-0 text-right text-muted-foreground">{ordem}</span>
                         <input
                           type="checkbox"
                           className="size-4 shrink-0 accent-primary"
@@ -1291,9 +1324,11 @@ function AutomacaoOficial() {
 
                         </button>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 </div>
+                <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{processosFiltrados.length} de {processosSei.length} processos exibidos</p>
               </div>
             )}
             {logSei.length > 0 && (
@@ -1304,9 +1339,18 @@ function AutomacaoOficial() {
             )}
             {resultadosSei.length > 0 && (
               <div className="mt-3 rounded-md border border-border">
-                <ul className="divide-y divide-border text-sm">
-                  {resultadosSei.map((item) => (
+                <div className="border-b border-border p-3">
+                  <div className="relative max-w-sm">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input value={buscaResultados} onChange={(e) => setBuscaResultados(e.target.value)} placeholder="Pesquisar resultado" className="h-9 pl-9" />
+                  </div>
+                </div>
+                <ul className="max-h-56 divide-y divide-border overflow-auto text-sm">
+                  {resultadosFiltrados.map((item) => {
+                    const ordem = resultadosSei.findIndex((resultado) => resultado.processo === item.processo) + 1;
+                    return (
                     <li key={item.processo} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                      <span className="w-8 shrink-0 text-right text-muted-foreground">{ordem}</span>
                       <span className="text-muted-foreground">{item.processo}</span>
                       {item.numero ? (
                         <button
@@ -1323,14 +1367,17 @@ function AutomacaoOficial() {
                       ) : null}
 
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
+                <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{resultadosFiltrados.length} de {resultadosSei.length} resultados exibidos</p>
               </div>
             )}
             {despachosSei.length > 0 && (
-              <ul className="mt-3 space-y-1 text-sm">
+              <ul className="mt-3 max-h-48 space-y-1 overflow-auto rounded-md border border-border p-3 text-sm">
                 {despachosSei.map((item, i) => (
-                  <li key={`${item.numero}-${i}`}>
+                  <li key={`${item.numero}-${i}`} className="flex gap-3">
+                    <span className="w-8 shrink-0 text-right text-muted-foreground">{i + 1}</span>
                     <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setAutorizacao(item.numero)}>
                       {item.texto || item.numero}
                     </button>
@@ -1339,6 +1386,34 @@ function AutomacaoOficial() {
               </ul>
             )}
           </div>
+
+          </div>
+        </details>
+
+        <details open className="surface-panel group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
+            <div>
+              <h2 className="font-display text-2xl uppercase">Cadastro completo no SisMatBel</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Arma, munição e colete em uma única execução.</p>
+            </div>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-6 border-t border-border p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+            <div>
+              <p className="text-sm text-muted-foreground">Uma execução abre a ficha do RG e cadastra os três itens selecionados.</p>
+            </div>
+            <span className={`flex items-center gap-2 text-sm ${conectada ? "text-success" : "text-warning"}`}>
+              {conectada ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
+              {conectada === null ? "Verificando..." : conectada ? "Extensão conectada" : "Extensão não conectada"}
+            </span>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Campo label="RG do policial"><Input inputMode="numeric" value={rg} onChange={(e) => setRg(e.target.value)} placeholder="113049" /></Campo>
+            <Campo label="Nº de autorização"><Input value={autorizacao} onChange={(e) => setAutorizacao(e.target.value)} placeholder="141816827" /></Campo>
+          </div>
+
 
 
           <Bloco titulo="Arma" marcado={incluirArma} alternar={setIncluirArma}>
@@ -1372,7 +1447,8 @@ function AutomacaoOficial() {
 
 
           {status && <Resultado status={status} />}
-        </section>
+          </section>
+        </details>
 
         <aside className="space-y-4">
           <section className="surface-panel space-y-4 p-5">
