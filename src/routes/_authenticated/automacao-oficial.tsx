@@ -1320,6 +1320,14 @@ function AutomacaoOficial() {
             {executando ? "Cadastro em andamento..." : "Cadastrar os três no SisMatBel oficial"}
           </Button>
 
+          {automacaoAtiva && (
+            <Button variant="destructive" onClick={pararAutomacao} disabled={parando} className="w-full gap-2">
+              <CircleStop className="size-4" />
+              {parando ? "Parando..." : "Parar automação"}
+            </Button>
+          )}
+
+
           {status && <Resultado status={status} />}
         </section>
 
