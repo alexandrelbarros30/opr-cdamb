@@ -578,8 +578,7 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
       if (!linhas.length) return null;
       const linha = linhas.find((tr) => numero && (tr.textContent || "").includes(numero));
       if (numero && !linha) {
-        const jaNoBloco = document.body.innerText.includes(numero) ? false : false;
-        return { ok: true, semLinha: true, jaNoBloco };
+        return { ok: true, semLinha: true };
       }
       for (const tr of linhas) {
         const cb = tr.querySelector("input[type=checkbox]");
@@ -748,6 +747,11 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       return;
     }
 
+    if (message?.type === "SEI_BLOCO_ASSINATURA") {
+      const resultado = await incluirBlocoAssinaturaSei(message.processo || "", message.bloco || "", message.blocoAssinatura || "1425301", message.numero || "");
+      sendResponse({ ok: true, ...resultado });
+      return;
+    }
     if (message?.type === "SEI_GERAR_DESPACHO") {
       const resultado = await gerarDespachoSei(message.modelo || "131735462", message.processo || "", message.bloco || "");
       sendResponse({ ok: true, ...resultado });
