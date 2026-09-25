@@ -549,7 +549,7 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
       (el.closest("a") || el).click();
       return { ok: true };
     }, [], 20000, anotar, "Não encontrei o botão Incluir em Bloco de Assinatura.");
-  } catch (e) { falhar(e.message); }
+  } catch (e) { await fecharAbaProcesso("erro"); falhar(e.message); }
   anotar("abrindo Incluir em Bloco de Assinatura");
   await espera(1500);
 
@@ -565,7 +565,7 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
       }
       return { ok: true };
     }, [alvoBloco], 20000, anotar, `Não encontrei o bloco de assinatura ${alvoBloco} na lista.`);
-  } catch (e) { falhar(e.message); }
+  } catch (e) { await fecharAbaProcesso("erro"); falhar(e.message); }
   anotar(`bloco ${alvoBloco} escolhido`);
   await espera(2000);
 
