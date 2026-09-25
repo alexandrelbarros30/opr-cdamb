@@ -234,6 +234,7 @@ function AutomacaoOficial() {
   const [filtroAte, setFiltroAte] = useState("");
   const [buscaFila, setBuscaFila] = useState("");
   const [buscaProcessos, setBuscaProcessos] = useState("");
+  const [listaColada, setListaColada] = useState("");
   const [buscaResultados, setBuscaResultados] = useState("");
 
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
@@ -367,6 +368,21 @@ function AutomacaoOficial() {
     } finally {
       setListandoSei(false);
     }
+  }
+
+  /** Usa uma lista de processos colada manualmente em vez da listagem do bloco. */
+  function usarListaColada() {
+    const encontrados = listaColada.toUpperCase().match(/SEI-\d+\/\d+\/\d{4}/g) ?? [];
+    const unicos = [...new Set(encontrados)];
+    if (!unicos.length) {
+      toast.error("Nenhum número no formato SEI-350007/018333/2026 foi encontrado.");
+      return;
+    }
+    const lista = unicos.map((numero, i) => ({ numero, sequencia: String(i + 1) }));
+    setProcessosSei(lista);
+    setSelecionadosSei(unicos);
+    setProcesso(unicos[0]);
+    toast.success(`${unicos.length} processo(s) carregado(s) e selecionado(s).`);
   }
 
   /** Gera o Despacho no SEI (documento modelo + acesso restrito) e traz o número criado. */
