@@ -234,6 +234,7 @@ function AutomacaoOficial() {
   const [filtroAte, setFiltroAte] = useState("");
   const [buscaFila, setBuscaFila] = useState("");
   const [buscaProcessos, setBuscaProcessos] = useState("");
+  const [listaColada, setListaColada] = useState("");
   const [buscaResultados, setBuscaResultados] = useState("");
 
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
@@ -367,6 +368,21 @@ function AutomacaoOficial() {
     } finally {
       setListandoSei(false);
     }
+  }
+
+  /** Usa uma lista de processos colada manualmente em vez da listagem do bloco. */
+  function usarListaColada() {
+    const encontrados = listaColada.toUpperCase().match(/SEI-\d+\/\d+\/\d{4}/g) ?? [];
+    const unicos = [...new Set(encontrados)];
+    if (!unicos.length) {
+      toast.error("Nenhum número no formato SEI-350007/018333/2026 foi encontrado.");
+      return;
+    }
+    const lista = unicos.map((numero, i) => ({ numero, sequencia: String(i + 1) }));
+    setProcessosSei(lista);
+    setSelecionadosSei(unicos);
+    setProcesso(unicos[0] ?? "");
+    toast.success(`${unicos.length} processo(s) carregado(s) e selecionado(s).`);
   }
 
   /** Gera o Despacho no SEI (documento modelo + acesso restrito) e traz o número criado. */
@@ -1260,6 +1276,22 @@ function AutomacaoOficial() {
                 <Input value={bloco} onChange={(e) => setBloco(e.target.value)} placeholder="1413413" inputMode="numeric" />
               </Campo>
             </div>
+
+            <div className="mt-3 rounded-md border border-border p-3">
+              <p className="mb-2 text-sm font-medium">Colar lista de processos (um por linha)</p>
+              <textarea
+                value={listaColada}
+                onChange={(e) => setListaColada(e.target.value)}
+                rows={5}
+                placeholder={"SEI-350007/018333/2026\nSEI-350007/017774/2026"}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
+              />
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={usarListaColada}>Usar lista colada</Button>
+                <Button type="button" variant="ghost" onClick={() => setListaColada("")}>Limpar</Button>
+              </div>
+            </div>
+
 
             {processosSei.length > 0 && (
               <div className="mt-3 rounded-md border border-border">
