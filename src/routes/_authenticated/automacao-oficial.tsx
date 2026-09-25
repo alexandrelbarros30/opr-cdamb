@@ -381,7 +381,7 @@ function AutomacaoOficial() {
     const lista = unicos.map((numero, i) => ({ numero, sequencia: String(i + 1) }));
     setProcessosSei(lista);
     setSelecionadosSei(unicos);
-    setProcesso(unicos[0]);
+    setProcesso(unicos[0] ?? "");
     toast.success(`${unicos.length} processo(s) carregado(s) e selecionado(s).`);
   }
 
