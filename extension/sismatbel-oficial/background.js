@@ -547,7 +547,7 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
 
   anotar(`Abrindo processo ${processo}`);
   let abertura;
-  try { abertura = await abrirProcessoSei(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
+  try { abertura = await abrirProcessoEmAbaNova(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
   const tabId = abertura.tabProcessoId;
   // Fecha a aba do processo em qualquer saída (erro ou sucesso), para não
   // acumular abas do SEI abertas durante o lote.
@@ -583,9 +583,13 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
   // 3. Clica em "Incluir em Bloco de Assinatura".
   try {
     await aguardarQuadros(tabId, (numero) => {
+      // Somente o ícone da barra do DOCUMENTO: título exato ou link acao=bloco_escolher.
+      // Nunca o menu "Blocos de Assinatura" (acao=bloco_assinatura_listar).
       const el = [...document.querySelectorAll("a, img, button")].find((x) => {
-        const t = [x.getAttribute("title"), x.getAttribute("alt"), x.getAttribute("aria-label"), x.textContent].join(" ");
-        return /bloco\s+de\s+assinatura/i.test(t) || /bloco_assinatura/i.test(x.getAttribute("href") || x.getAttribute("src") || "");
+        const href = (x.closest("a")?.getAttribute("href")) || "";
+        if (/bloco_assinatura_listar|rel_bloco/i.test(href)) return false;
+        const t = [x.getAttribute("title"), x.getAttribute("alt"), x.getAttribute("aria-label")].join(" ");
+        return /incluir\s+em\s+bloco\s+de\s+assinatura/i.test(t) || /acao=bloco_escolher/i.test(href);
       });
       if (el) { (el.closest("a") || el).click(); return { ok: true }; }
       // A barra do documento ainda não apareceu: clica de novo no Despacho
