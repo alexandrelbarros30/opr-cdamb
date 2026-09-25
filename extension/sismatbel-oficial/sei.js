@@ -1,7 +1,11 @@
 // Leitura e geração do número de autorização (Despacho) no SEI-RJ.
 // O SEI usa frames: a árvore do processo fica em ifrArvore e as telas em ifrVisualizacao.
-if (!window.__SEI_RELAY_READY__) {
-  window.__SEI_RELAY_READY__ = true;
+// A marca leva um código único por carga da extensão: depois de atualizar ou
+// recarregar a extensão, o script antigo fica "morto" e precisamos registrar de novo.
+const __SEI_MARCA__ = (() => { try { return chrome.runtime.id + ":" + chrome.runtime.getManifest().version + ":" + (self.__SEI_CARGA__ || ""); } catch { return ""; } })();
+if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.()) {
+  window.__SEI_RELAY_READY__ = __SEI_MARCA__;
+  window.__SEI_RELAY_VIVO__ = () => { try { return Boolean(chrome.runtime?.id); } catch { return false; } };
 
   const limpo = (valor) =>
     String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();

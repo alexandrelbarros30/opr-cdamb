@@ -160,6 +160,13 @@ async function despachosAtuais(tabId) {
 
 async function listarProcessosSei(bloco) {
   let tabs = await abasSei();
+  // Abas do SEI abertas antes de atualizar a extensão não respondem: recarregamos essas abas.
+  const mudas = [];
+  for (const tab of tabs) if (!(await perguntarNaAbaSei(tab, { type: "SEI_PING" })).length) mudas.push(tab);
+  if (mudas.length) {
+    await Promise.all(mudas.map((tab) => reloadAndWait(tab.id).catch(() => {})));
+    tabs = await abasSei();
+  }
   const temLista = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat().some((r) => (r.processos || []).length);
   if (!temLista && String(bloco || "").replace(/\D/g, "")) {
     await garantirListagemBloco(bloco).catch(() => {});
