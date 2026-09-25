@@ -266,7 +266,7 @@ function AutomacaoOficial() {
   const [parando, setParando] = useState(false);
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || incluindoAssinatura || gerandoSei || buscandoSei || listandoSei;
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
