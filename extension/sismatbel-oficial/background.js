@@ -514,6 +514,14 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
   let abertura;
   try { abertura = await abrirProcessoSei(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
   const tabId = abertura.tabProcessoId;
+  // Fecha a aba do processo em qualquer saída (erro ou sucesso), para não
+  // acumular abas do SEI abertas durante o lote.
+  const fecharAbaProcesso = async (motivo) => {
+    if (tabId && tabId !== abertura.tabOrigemId) {
+      await chrome.tabs.remove(tabId).catch(() => {});
+      anotar("aba do processo fechada" + (motivo ? ` (${motivo})` : ""));
+    }
+  };
 
   // 1-2. Identifica e seleciona o Despacho na árvore.
   let escolhido;
@@ -527,7 +535,7 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
       link.click();
       return { ok: true, numero: n };
     }, [String(numeroDespacho || "").replace(/\D/g, "")], 20000, anotar, "Não encontrei o Despacho na árvore do processo.");
-  } catch (e) { falhar(e.message); }
+  } catch (e) { await fecharAbaProcesso("erro"); falhar(e.message); }
   anotar(`Despacho ${escolhido.numero} selecionado`);
   await espera(1500);
 
@@ -541,7 +549,7 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
       (el.closest("a") || el).click();
       return { ok: true };
     }, [], 20000, anotar, "Não encontrei o botão Incluir em Bloco de Assinatura.");
-  } catch (e) { falhar(e.message); }
+  } catch (e) { await fecharAbaProcesso("erro"); falhar(e.message); }
   anotar("abrindo Incluir em Bloco de Assinatura");
   await espera(1500);
 
@@ -557,7 +565,7 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
       }
       return { ok: true };
     }, [alvoBloco], 20000, anotar, `Não encontrei o bloco de assinatura ${alvoBloco} na lista.`);
-  } catch (e) { falhar(e.message); }
+  } catch (e) { await fecharAbaProcesso("erro"); falhar(e.message); }
   anotar(`bloco ${alvoBloco} escolhido`);
   await espera(2000);
 
@@ -592,17 +600,15 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
       btn.click();
       return { ok: true };
     }, [alvoBloco, escolhido.numero], 20000, anotar, "Não consegui marcar o Despacho e clicar em Incluir.");
-  } catch (e) { falhar(e.message); }
+  } catch (e) { await fecharAbaProcesso("erro"); falhar(e.message); }
   if (inclusao.semLinha) {
-    falhar(`O Despacho ${escolhido.numero} não aparece como disponível (talvez já esteja no bloco ${alvoBloco}). Aba mantida para conferência.`);
+    await fecharAbaProcesso("despacho já no bloco");
+    falhar(`O Despacho ${escolhido.numero} não aparece como disponível (provavelmente já está no bloco ${alvoBloco}).`);
   }
   anotar("Incluir acionado");
   await espera(2500);
 
-  if (abertura.tabProcessoId !== abertura.tabOrigemId) {
-    await chrome.tabs.remove(abertura.tabProcessoId).catch(() => {});
-    anotar("aba do processo fechada");
-  }
+  await fecharAbaProcesso();
   const tabListagem = await voltarParaListagem(abertura.tabOrigemId, bloco, anotar).catch(() => null);
   if (tabListagem) await chrome.tabs.update(tabListagem, { active: true }).catch(() => {});
   anotar("de volta ao bloco interno");
