@@ -526,14 +526,11 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
   const fecharAbaProcesso = async (motivo) => {
     if (!tabId) return;
     if (tabId === abertura.tabOrigemId) {
-      // O processo abriu na própria aba do bloco interno: abre a listagem do
-      // bloco numa aba nova e fecha a aba do processo.
-      const numeroBloco = String(bloco || "").replace(/\D/g, "");
-      const nova = await chrome.tabs.create({
-        url: `https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_bloco_listar&id_bloco=${numeroBloco}`,
-        active: true,
-      }).catch(() => null);
-      if (nova?.id) abertura.tabOrigemId = nova.id;
+      // O processo abriu na própria aba do bloco interno: volta no histórico
+      // (como o botão Voltar do navegador) até a listagem do bloco reaparecer.
+      await voltarNoHistorico(tabId, anotar);
+      anotar("processo fechado, de volta ao bloco interno" + (motivo ? ` (${motivo})` : ""));
+      return;
     }
     await chrome.tabs.remove(tabId).catch(() => {});
     anotar("aba do processo fechada" + (motivo ? ` (${motivo})` : ""));
@@ -641,12 +638,29 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
 // Garante que a aba informada esteja de novo na listagem do bloco interno,
 // com a lista de processos carregada. Se ela navegou para dentro do processo,
 // recarregamos a listagem do bloco na própria aba.
+async function temListaBloco(id) {
+  const r = await perguntarNaAbaSei({ id }, { type: "SEI_PROCESSOS" }).catch(() => []);
+  return r.some((x) => (x.processos || []).length);
+}
+
+// Volta no histórico da aba até a listagem do bloco interno aparecer.
+async function voltarNoHistorico(tabId, anotar = () => {}) {
+  for (let passo = 0; passo < 4; passo++) {
+    if (await temListaBloco(tabId)) return true;
+    await chrome.tabs.goBack(tabId).catch(() => {});
+    const limite = Date.now() + 8000;
+    while (Date.now() < limite) {
+      await espera(800);
+      if (await temListaBloco(tabId)) { anotar("listagem do bloco interno recarregada"); return true; }
+    }
+  }
+  return temListaBloco(tabId);
+}
+
 async function voltarParaListagem(tabId, bloco, anotar = () => {}) {
-  const temLista = async (id) => {
-    const r = await perguntarNaAbaSei({ id }, { type: "SEI_PROCESSOS" }).catch(() => []);
-    return r.some((x) => (x.processos || []).length);
-  };
+  const temLista = temListaBloco;
   if (await temLista(tabId)) return tabId;
+  if (await voltarNoHistorico(tabId, anotar)) return tabId;
 
   const numeroBloco = String(bloco || "").replace(/\D/g, "");
   if (numeroBloco) {
