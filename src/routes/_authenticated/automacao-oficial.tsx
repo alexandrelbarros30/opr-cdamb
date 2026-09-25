@@ -242,6 +242,8 @@ function AutomacaoOficial() {
   const [gerandoBloco, setGerandoBloco] = useState(false);
   const [logSei, setLogSei] = useState<string[]>([]);
   const [anotandoBloco, setAnotandoBloco] = useState(false);
+  const [incluindoAssinatura, setIncluindoAssinatura] = useState(false);
+  const [blocoAssinatura, setBlocoAssinatura] = useState("1425301");
   const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string; anotacao?: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
@@ -264,7 +266,7 @@ function AutomacaoOficial() {
   const [parando, setParando] = useState(false);
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || incluindoAssinatura || gerandoSei || buscandoSei || listandoSei;
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
@@ -519,6 +521,35 @@ function AutomacaoOficial() {
   }
 
 
+
+  /** 4º fluxo: inclui o Despacho (autorização) de cada processo no bloco de assinatura. */
+  async function incluirBlocoAssinatura() {
+    if (!selecionadosSei.length) { toast.error("Selecione ao menos um processo da lista."); return; }
+    liberarParada();
+    setIncluindoAssinatura(true);
+    setResultadosSei([]);
+    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
+    for (const numeroProcesso of selecionadosSei) {
+      if (parar.current) break;
+      const anot = processosSei.find((p) => p.numero === numeroProcesso)?.anotacao || "";
+      const numero = lerAnotacao(anot)?.autorizacao || "";
+      try {
+        const resposta = await enviar({ type: "SEI_BLOCO_ASSINATURA", processo: numeroProcesso, bloco, blocoAssinatura, numero });
+        setLogSei(resposta.log ?? []);
+        resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: "", erro: "", anotacao: `incluído no bloco de assinatura ${blocoAssinatura}` });
+      } catch (error) {
+        const detalhe = (error as { log?: string[] })?.log;
+        if (detalhe?.length) setLogSei(detalhe);
+        resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: error instanceof Error ? error.message : "Falha ao incluir no bloco de assinatura." });
+      }
+      setResultadosSei([...resultados]);
+    }
+    setIncluindoAssinatura(false);
+    if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
+    const ok = resultados.filter((r) => !r.erro).length;
+    if (ok) toast.success(`${ok} despacho(s) incluído(s) no bloco de assinatura.`);
+    else toast.error("Nenhum despacho foi incluído. Veja o motivo em cada linha.");
+  }
 
   /** Mostra o que a extensão está enxergando na tela do SEI (para ajustes). */
   async function inspecionarSei() {
@@ -1260,6 +1291,24 @@ function AutomacaoOficial() {
                     >
                       {anotandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : null}
                       {anotandoBloco ? "Anotando..." : `Anotar no bloco (${selecionadosSei.length})`}
+                    </Button>
+                    <Input
+                      value={blocoAssinatura}
+                      onChange={(e) => setBlocoAssinatura(e.target.value)}
+                      placeholder="Bloco de assinatura"
+                      title="Nº do bloco de assinatura"
+                      inputMode="numeric"
+                      className="h-8 w-28"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={incluirBlocoAssinatura}
+                      disabled={gerandoBloco || anotandoBloco || incluindoAssinatura || !selecionadosSei.length}
+                    >
+                      {incluindoAssinatura ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                      {incluindoAssinatura ? "Incluindo..." : `Incluir no bloco de assinatura (${selecionadosSei.length})`}
                     </Button>
                   </div>
                 </div>

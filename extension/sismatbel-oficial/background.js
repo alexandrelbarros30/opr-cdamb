@@ -482,6 +482,133 @@ async function anotarBlocoSei(processo, bloco) {
   return { numero, rg: formatarRg(rg), texto, repetida: Boolean(boa.repetida), log };
 }
 
+// Executa uma função no mundo da página, em todos os quadros da aba.
+async function emTodosQuadros(tabId, func, args = []) {
+  const r = await chrome.scripting
+    .executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func, args })
+    .catch(() => []);
+  return (r || []).map((x) => x.result).filter(Boolean);
+}
+
+async function aguardarQuadros(tabId, func, args, ms, anotar, rotulo) {
+  const limite = Date.now() + ms;
+  while (Date.now() < limite) {
+    const r = await emTodosQuadros(tabId, func, args);
+    const ok = r.find((x) => x.ok);
+    if (ok) return ok;
+    await espera(700);
+  }
+  const e = new Error(rotulo);
+  e.log = [];
+  throw e;
+}
+
+// 4º fluxo: inclui o Despacho (autorização) no bloco de assinatura.
+async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numeroDespacho) {
+  const log = [];
+  const anotar = (t) => { log.push(t); if (log.length > 60) log.shift(); };
+  const falhar = (m) => { const e = new Error(m); e.log = log; throw e; };
+  const alvoBloco = String(blocoAssinatura || "1425301").replace(/\D/g, "");
+
+  anotar(`Abrindo processo ${processo}`);
+  let abertura;
+  try { abertura = await abrirProcessoSei(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
+  const tabId = abertura.tabProcessoId;
+
+  // 1-2. Identifica e seleciona o Despacho na árvore.
+  let escolhido;
+  try {
+    escolhido = await aguardarQuadros(tabId, (numero) => {
+      const links = [...document.querySelectorAll("a")].filter((a) => /^\s*Despacho\s+\d{6,}/i.test(a.textContent || ""));
+      if (!links.length) return null;
+      let link = numero ? links.find((a) => (a.textContent || "").includes(numero)) : null;
+      if (!link) link = links[links.length - 1];
+      const n = ((link.textContent || "").match(/\d{6,}/) || [""])[0];
+      link.click();
+      return { ok: true, numero: n };
+    }, [String(numeroDespacho || "").replace(/\D/g, "")], 20000, anotar, "Não encontrei o Despacho na árvore do processo.");
+  } catch (e) { falhar(e.message); }
+  anotar(`Despacho ${escolhido.numero} selecionado`);
+  await espera(1500);
+
+  // 3. Clica em "Incluir em Bloco de Assinatura".
+  try {
+    await aguardarQuadros(tabId, () => {
+      const el = [...document.querySelectorAll("a, img, button")].find((x) =>
+        /incluir em bloco de assinatura/i.test(x.getAttribute("title") || x.getAttribute("alt") || x.getAttribute("aria-label") || ""),
+      );
+      if (!el) return null;
+      (el.closest("a") || el).click();
+      return { ok: true };
+    }, [], 20000, anotar, "Não encontrei o botão Incluir em Bloco de Assinatura.");
+  } catch (e) { falhar(e.message); }
+  anotar("abrindo Incluir em Bloco de Assinatura");
+  await espera(1500);
+
+  // 4. Escolhe o bloco de assinatura.
+  try {
+    await aguardarQuadros(tabId, (alvo) => {
+      const sel = [...document.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.text.trim().startsWith(alvo)));
+      if (!sel) return null;
+      const opt = [...sel.options].find((o) => o.text.trim().startsWith(alvo));
+      if (sel.value !== opt.value) {
+        sel.value = opt.value;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      return { ok: true };
+    }, [alvoBloco], 20000, anotar, `Não encontrei o bloco de assinatura ${alvoBloco} na lista.`);
+  } catch (e) { falhar(e.message); }
+  anotar(`bloco ${alvoBloco} escolhido`);
+  await espera(2000);
+
+  // 5. Confere o documento marcado e clica em Incluir.
+  let inclusao;
+  try {
+    inclusao = await aguardarQuadros(tabId, (alvo, numero) => {
+      const sel = [...document.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.text.trim().startsWith(alvo)));
+      if (!sel) return null;
+      const opt = sel.options[sel.selectedIndex];
+      if (!opt || !opt.text.trim().startsWith(alvo)) {
+        const o = [...sel.options].find((x) => x.text.trim().startsWith(alvo));
+        sel.value = o.value;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        return null;
+      }
+      const linhas = [...document.querySelectorAll("tr")].filter((tr) => tr.querySelector("input[type=checkbox]") && /\d{6,}/.test(tr.textContent || ""));
+      if (!linhas.length) return null;
+      const linha = linhas.find((tr) => numero && (tr.textContent || "").includes(numero));
+      if (numero && !linha) {
+        return { ok: true, semLinha: true };
+      }
+      for (const tr of linhas) {
+        const cb = tr.querySelector("input[type=checkbox]");
+        const deveMarcar = !numero || tr === linha;
+        if (cb.checked !== deveMarcar) cb.click();
+      }
+      const btn = [...document.querySelectorAll("button, input[type=submit], input[type=button]")].find(
+        (b) => /^\s*incluir\s*$/i.test(b.textContent || b.value || ""),
+      );
+      if (!btn) return null;
+      btn.click();
+      return { ok: true };
+    }, [alvoBloco, escolhido.numero], 20000, anotar, "Não consegui marcar o Despacho e clicar em Incluir.");
+  } catch (e) { falhar(e.message); }
+  if (inclusao.semLinha) {
+    falhar(`O Despacho ${escolhido.numero} não aparece como disponível (talvez já esteja no bloco ${alvoBloco}). Aba mantida para conferência.`);
+  }
+  anotar("Incluir acionado");
+  await espera(2500);
+
+  if (abertura.tabProcessoId !== abertura.tabOrigemId) {
+    await chrome.tabs.remove(abertura.tabProcessoId).catch(() => {});
+    anotar("aba do processo fechada");
+  }
+  const tabListagem = await voltarParaListagem(abertura.tabOrigemId, bloco, anotar).catch(() => null);
+  if (tabListagem) await chrome.tabs.update(tabListagem, { active: true }).catch(() => {});
+  anotar("de volta ao bloco interno");
+  return { numero: escolhido.numero, blocoAssinatura: alvoBloco, log };
+}
+
 // Garante que a aba informada esteja de novo na listagem do bloco interno,
 // com a lista de processos carregada. Se ela navegou para dentro do processo,
 // recarregamos a listagem do bloco na própria aba.
@@ -620,6 +747,11 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       return;
     }
 
+    if (message?.type === "SEI_BLOCO_ASSINATURA") {
+      const resultado = await incluirBlocoAssinaturaSei(message.processo || "", message.bloco || "", message.blocoAssinatura || "1425301", message.numero || "");
+      sendResponse({ ok: true, ...resultado });
+      return;
+    }
     if (message?.type === "SEI_GERAR_DESPACHO") {
       const resultado = await gerarDespachoSei(message.modelo || "131735462", message.processo || "", message.bloco || "");
       sendResponse({ ok: true, ...resultado });
