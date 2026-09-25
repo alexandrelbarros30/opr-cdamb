@@ -514,6 +514,14 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
   let abertura;
   try { abertura = await abrirProcessoSei(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
   const tabId = abertura.tabProcessoId;
+  // Fecha a aba do processo em qualquer saída (erro ou sucesso), para não
+  // acumular abas do SEI abertas durante o lote.
+  const fecharAbaProcesso = async (motivo) => {
+    if (tabId && tabId !== abertura.tabOrigemId) {
+      await chrome.tabs.remove(tabId).catch(() => {});
+      anotar("aba do processo fechada" + (motivo ? ` (${motivo})` : ""));
+    }
+  };
 
   // 1-2. Identifica e seleciona o Despacho na árvore.
   let escolhido;
@@ -527,7 +535,7 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
       link.click();
       return { ok: true, numero: n };
     }, [String(numeroDespacho || "").replace(/\D/g, "")], 20000, anotar, "Não encontrei o Despacho na árvore do processo.");
-  } catch (e) { falhar(e.message); }
+  } catch (e) { await fecharAbaProcesso("erro"); falhar(e.message); }
   anotar(`Despacho ${escolhido.numero} selecionado`);
   await espera(1500);
 
