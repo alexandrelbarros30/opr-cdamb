@@ -524,10 +524,19 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
   // Fecha a aba do processo em qualquer saída (erro ou sucesso), para não
   // acumular abas do SEI abertas durante o lote.
   const fecharAbaProcesso = async (motivo) => {
-    if (tabId && tabId !== abertura.tabOrigemId) {
-      await chrome.tabs.remove(tabId).catch(() => {});
-      anotar("aba do processo fechada" + (motivo ? ` (${motivo})` : ""));
+    if (!tabId) return;
+    if (tabId === abertura.tabOrigemId) {
+      // O processo abriu na própria aba do bloco interno: abre a listagem do
+      // bloco numa aba nova e fecha a aba do processo.
+      const numeroBloco = String(bloco || "").replace(/\D/g, "");
+      const nova = await chrome.tabs.create({
+        url: `https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_bloco_listar&id_bloco=${numeroBloco}`,
+        active: true,
+      }).catch(() => null);
+      if (nova?.id) abertura.tabOrigemId = nova.id;
     }
+    await chrome.tabs.remove(tabId).catch(() => {});
+    anotar("aba do processo fechada" + (motivo ? ` (${motivo})` : ""));
   };
 
   // 1-2. Identifica e seleciona o Despacho na árvore.
@@ -548,14 +557,21 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
 
   // 3. Clica em "Incluir em Bloco de Assinatura".
   try {
-    await aguardarQuadros(tabId, () => {
-      const el = [...document.querySelectorAll("a, img, button")].find((x) =>
-        /incluir em bloco de assinatura/i.test(x.getAttribute("title") || x.getAttribute("alt") || x.getAttribute("aria-label") || ""),
-      );
-      if (!el) return null;
-      (el.closest("a") || el).click();
-      return { ok: true };
-    }, [], 20000, anotar, "Não encontrei o botão Incluir em Bloco de Assinatura.");
+    await aguardarQuadros(tabId, (numero) => {
+      const el = [...document.querySelectorAll("a, img, button")].find((x) => {
+        const t = [x.getAttribute("title"), x.getAttribute("alt"), x.getAttribute("aria-label"), x.textContent].join(" ");
+        return /bloco\s+de\s+assinatura/i.test(t) || /bloco_assinatura/i.test(x.getAttribute("href") || x.getAttribute("src") || "");
+      });
+      if (el) { (el.closest("a") || el).click(); return { ok: true }; }
+      // A barra do documento ainda não apareceu: clica de novo no Despacho
+      // (nunca usa o botão "Incluir em Bloco" do processo).
+      const agora = Date.now();
+      if (!window.__ultimoCliqueDespacho || agora - window.__ultimoCliqueDespacho > 3000) {
+        const link = [...document.querySelectorAll("a")].find((a) => numero && /^\s*Despacho\s+\d{6,}/i.test(a.textContent || "") && (a.textContent || "").includes(numero));
+        if (link) { window.__ultimoCliqueDespacho = agora; link.click(); }
+      }
+      return null;
+    }, [escolhido.numero], 30000, anotar, "Não encontrei o botão Incluir em Bloco de Assinatura.");
   } catch (e) { await fecharAbaProcesso("erro"); falhar(e.message); }
   anotar("abrindo Incluir em Bloco de Assinatura");
   await espera(1500);
