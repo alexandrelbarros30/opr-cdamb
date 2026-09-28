@@ -279,15 +279,40 @@
     }, 0);
   }
 
+  /** Só aceita a arma EXATA da lista; nunca escolhe outra parecida. */
+  function opcaoArmaExata(select, numero) {
+    const alvo = normalized(numero).replace(/\s+/g, "");
+    return [...(select?.options || [])].find((item) => {
+      if (!item.value) return false;
+      const valor = normalized(item.value).replace(/\s+/g, "");
+      const tokens = normalized(item.text).split(/[^A-Z0-9]+/).filter(Boolean);
+      return valor === alvo || tokens.includes(alvo);
+    });
+  }
+
   async function addWeapon(data) {
-    if (!data?.numero) return "ignorado";
+    if (!data?.numero) return "nao_cadastrada: sem arma atribuída na lista";
     const tab = await clickTab("ARMAS");
     const jaTem = contarLinhas("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
     if (jaTem > 0) return `ignorado: policial ja possui arma cadastrada (${jaTem})`;
     const scope = await abrirFormulario("ModalArma", "nr_arma", tab);
     setValue(field(scope, "oficio"), data.autorizacao);
     await wait(1200);
-    await selectValue(field(scope, "nr_arma"), data.numero);
+    const seletor = field(scope, "nr_arma");
+    let opcao = null;
+    const limite = Date.now() + 6000;
+    while (!opcao && Date.now() < limite) { opcao = opcaoArmaExata(seletor, data.numero); if (!opcao) await wait(300); }
+    if (!opcao) {
+      const fechar = scope.closest?.(".modal")?.querySelector('[data-dismiss="modal"],[data-bs-dismiss="modal"],.close,.btn-close');
+      fechar?.click();
+      return `nao_cadastrada: arma ${data.numero} não está disponível no SisMatBel (atribuída a outro ou inexistente)`;
+    }
+    seletor.value = opcao.value;
+    seletor.dispatchEvent(new Event("change", { bubbles: true }));
+    window.jQuery?.(seletor).trigger("change");
+    await wait(500);
+    if (!opcaoArmaExata({ options: [seletor.selectedOptions?.[0]].filter(Boolean) }, data.numero))
+      throw new Error(`A arma selecionada não confere com ${data.numero}; cadastro cancelado.`);
     setValue(field(scope, "carregad"), data.carregadores ?? 1);
     for (const [name, enabled] of [["maleta",data.maleta],["municiad",data.municiador],["back_str",data.backStrap],["kit",data.kit],["coldre",data.coldre]]) {
       const checkbox = field(scope, name); if (checkbox && checkbox.checked !== Boolean(enabled)) checkbox.click();
