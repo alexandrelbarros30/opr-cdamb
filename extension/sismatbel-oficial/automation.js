@@ -303,7 +303,8 @@
     const limite = Date.now() + 6000;
     while (!opcao && Date.now() < limite) { opcao = opcaoArmaExata(seletor, data.numero); if (!opcao) await wait(300); }
     if (!opcao) {
-      fecharModal?.(scope);
+      const fechar = scope.closest?.(".modal")?.querySelector('[data-dismiss="modal"],[data-bs-dismiss="modal"],.close,.btn-close');
+      fechar?.click();
       return `nao_cadastrada: arma ${data.numero} não está disponível no SisMatBel (atribuída a outro ou inexistente)`;
     }
     seletor.value = opcao.value;
