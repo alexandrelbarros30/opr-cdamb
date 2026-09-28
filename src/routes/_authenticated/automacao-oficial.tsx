@@ -172,6 +172,17 @@ type Linha = {
 
 type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
+type TipoSessao = "gerar" | "anotar" | "assinatura" | "fila" | "materiais";
+type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
+const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
+const NOMES_SESSAO: Record<TipoSessao, string> = {
+  gerar: "Gerar Despacho no SEI",
+  anotar: "Anotar no bloco interno",
+  assinatura: "Incluir no bloco de assinatura",
+  fila: "Cadastro completo no SisMatBel",
+  materiais: "Consulta de materiais por RG",
+};
+
 const semAcento = (valor: unknown) =>
   String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 
@@ -279,6 +290,69 @@ function AutomacaoOficial() {
   const [consultando, setConsultando] = useState(false);
   const parar = useRef(false);
   const [parando, setParando] = useState(false);
+  const [sessao, setSessao] = useState<Sessao | null>(null);
+  const sessaoRef = useRef<Sessao | null>(null);
+  const [restaurado, setRestaurado] = useState(false);
+
+  function gravarSessao(nova: Sessao | null) {
+    sessaoRef.current = nova;
+    setSessao(nova);
+  }
+  /** Registra o início (ou retomada) de uma automação para poder continuar após queda. */
+  function iniciarSessao(tipo: TipoSessao, alvos: string[], continuar: boolean) {
+    const atual = sessaoRef.current;
+    const agora = new Date().toISOString();
+    if (continuar && atual && atual.tipo === tipo) gravarSessao({ ...atual, atualizado: agora });
+    else gravarSessao({ tipo, alvos, feitos: [], inicio: agora, atualizado: agora });
+  }
+  function marcarFeito(id: string) {
+    const atual = sessaoRef.current;
+    if (!atual || atual.feitos.includes(id)) return;
+    gravarSessao({ ...atual, feitos: [...atual.feitos, id], atualizado: new Date().toISOString() });
+  }
+  /** Encerra só quando tudo foi feito; se faltou algo, mantém para retomar. */
+  function finalizarSessao() {
+    const atual = sessaoRef.current;
+    if (atual && atual.alvos.every((a) => atual.feitos.includes(a))) gravarSessao(null);
+  }
+  const pendentesSessao = sessao ? sessao.alvos.filter((a) => !sessao.feitos.includes(a)) : [];
+
+  // Restaura o estado salvo (após queda de conexão, energia ou fechamento do navegador).
+  useEffect(() => {
+    try {
+      const bruto = window.localStorage.getItem(CHAVE_ESTADO);
+      if (bruto) {
+        const e = JSON.parse(bruto);
+        if (Array.isArray(e.fila)) setFila(e.fila.map((l: Linha) => (l.situacao === "executando" ? { ...l, situacao: "aguardando", detalhe: "Interrompido — será retomado." } : l)));
+        if (Array.isArray(e.processosSei)) setProcessosSei(e.processosSei);
+        if (Array.isArray(e.resultadosSei)) setResultadosSei(e.resultadosSei);
+        if (Array.isArray(e.selecionadosSei)) setSelecionadosSei(e.selecionadosSei);
+        if (Array.isArray(e.pendencias)) setPendencias(e.pendencias);
+        if (Array.isArray(e.fichas)) setFichas(e.fichas);
+        if (typeof e.bloco === "string") setBloco(e.bloco);
+        if (typeof e.blocoAssinatura === "string" && e.blocoAssinatura) setBlocoAssinatura(e.blocoAssinatura);
+        if (e.itens) setItens(e.itens);
+        if (e.sessao) gravarSessao(e.sessao);
+      }
+    } catch { /* estado salvo inválido: ignora */ }
+    setRestaurado(true);
+  }, []);
+
+  useEffect(() => {
+    if (!restaurado) return;
+    try {
+      window.localStorage.setItem(CHAVE_ESTADO, JSON.stringify({ fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, bloco, blocoAssinatura, itens, sessao }));
+    } catch { /* armazenamento cheio: ignora */ }
+  }, [restaurado, fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, bloco, blocoAssinatura, itens, sessao]);
+
+  function continuarSessao() {
+    if (!sessao) return;
+    if (sessao.tipo === "gerar") void gerarBlocoSei(pendentesSessao);
+    else if (sessao.tipo === "anotar") void anotarBlocoSei(pendentesSessao);
+    else if (sessao.tipo === "assinatura") void incluirBlocoAssinatura(pendentesSessao);
+    else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
+    else void processarFila(true);
+  }
 
   const automacaoAtiva =
     executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || incluindoAssinatura || gerandoSei || buscandoSei || listandoSei;
@@ -456,20 +530,24 @@ function AutomacaoOficial() {
   }
 
   /** Gera o Despacho em todos os processos selecionados, um após o outro. */
-  async function gerarBlocoSei() {
-    if (!selecionadosSei.length) {
+  async function gerarBlocoSei(lista?: string[]) {
+    const alvos = lista ?? selecionadosSei;
+    const continuar = !!lista;
+    if (!alvos.length) {
       toast.error("Selecione ao menos um processo da lista.");
       return;
     }
     liberarParada();
     setGerandoBloco(true);
-    setResultadosSei([]);
-    const resultados: { processo: string; numero: string; rg: string; erro: string }[] = [];
-    for (const numeroProcesso of selecionadosSei) {
+    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = continuar ? resultadosSei.filter((x) => !alvos.includes(x.processo)) : [];
+    setResultadosSei([...resultados]);
+    iniciarSessao("gerar", alvos, continuar);
+    for (const numeroProcesso of alvos) {
       if (parar.current) break;
       try {
         const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", bloco, modelo, processo: numeroProcesso });
         resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: resposta.rg || "", erro: "" });
+        marcarFeito(numeroProcesso);
       } catch (error) {
         resultados.push({
           processo: numeroProcesso,
@@ -481,6 +559,7 @@ function AutomacaoOficial() {
       setResultadosSei([...resultados]);
     }
     setGerandoBloco(false);
+    finalizarSessao();
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.numero).length;
     if (ok) {
@@ -496,21 +575,25 @@ function AutomacaoOficial() {
   }
 
   /** 3º fluxo: grava a anotação "Autorização X - RG Y" em cada processo do bloco interno. */
-  async function anotarBlocoSei() {
-    if (!selecionadosSei.length) {
+  async function anotarBlocoSei(lista?: string[]) {
+    const alvos = lista ?? selecionadosSei;
+    const continuar = !!lista;
+    if (!alvos.length) {
       toast.error("Selecione ao menos um processo da lista.");
       return;
     }
     liberarParada();
     setAnotandoBloco(true);
-    setResultadosSei([]);
-    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
-    for (const numeroProcesso of selecionadosSei) {
+    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = continuar ? resultadosSei.filter((x) => !alvos.includes(x.processo)) : [];
+    setResultadosSei([...resultados]);
+    iniciarSessao("anotar", alvos, continuar);
+    for (const numeroProcesso of alvos) {
       if (parar.current) break;
       const jaAnotado = processosSei.find((p) => p.numero === numeroProcesso)?.anotacao;
       if (jaAnotado) {
         resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: "", anotacao: `já anotado: ${jaAnotado}` });
         setResultadosSei([...resultados]);
+        marcarFeito(numeroProcesso);
         continue;
       }
       try {
@@ -524,6 +607,7 @@ function AutomacaoOficial() {
           erro: "",
           anotacao: resposta.texto || "",
         });
+        marcarFeito(numeroProcesso);
         if (resposta.texto) {
           setProcessosSei((atual) =>
             atual.map((p) => (p.numero === numeroProcesso ? { ...p, anotacao: resposta.texto || "" } : p)),
@@ -544,6 +628,7 @@ function AutomacaoOficial() {
     }
 
     setAnotandoBloco(false);
+    finalizarSessao();
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.anotacao).length;
     if (ok) toast.success(`${ok} anotação(ões) gravada(s) no bloco interno.`);
@@ -553,13 +638,16 @@ function AutomacaoOficial() {
 
 
   /** 4º fluxo: inclui o Despacho (autorização) de cada processo no bloco de assinatura. */
-  async function incluirBlocoAssinatura() {
-    if (!selecionadosSei.length) { toast.error("Selecione ao menos um processo da lista."); return; }
+  async function incluirBlocoAssinatura(lista?: string[]) {
+    const alvos = lista ?? selecionadosSei;
+    const continuar = !!lista;
+    if (!alvos.length) { toast.error("Selecione ao menos um processo da lista."); return; }
     liberarParada();
     setIncluindoAssinatura(true);
-    setResultadosSei([]);
-    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = [];
-    for (const numeroProcesso of selecionadosSei) {
+    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = continuar ? resultadosSei.filter((x) => !alvos.includes(x.processo)) : [];
+    setResultadosSei([...resultados]);
+    iniciarSessao("assinatura", alvos, continuar);
+    for (const numeroProcesso of alvos) {
       if (parar.current) break;
       const anot = processosSei.find((p) => p.numero === numeroProcesso)?.anotacao || "";
       const numero = lerAnotacao(anot)?.autorizacao || "";
@@ -567,6 +655,7 @@ function AutomacaoOficial() {
         const resposta = await enviar({ type: "SEI_BLOCO_ASSINATURA", processo: numeroProcesso, bloco, blocoAssinatura, numero });
         setLogSei(resposta.log ?? []);
         resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: "", erro: "", anotacao: `incluído no bloco de assinatura ${blocoAssinatura}` });
+        marcarFeito(numeroProcesso);
       } catch (error) {
         const detalhe = (error as { log?: string[] })?.log;
         if (detalhe?.length) setLogSei(detalhe);
@@ -575,6 +664,7 @@ function AutomacaoOficial() {
       setResultadosSei([...resultados]);
     }
     setIncluindoAssinatura(false);
+    finalizarSessao();
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => !r.erro).length;
     if (ok) toast.success(`${ok} despacho(s) incluído(s) no bloco de assinatura.`);
@@ -776,7 +866,7 @@ function AutomacaoOficial() {
     toast.success("Consulta das fichas finalizada.");
   }
 
-  async function processarFila() {
+  async function processarFila(continuar = false) {
     const selecionadas = fila.filter((linha) => linha.selecionada);
     if (!selecionadas.length) {
       toast.error("Selecione ao menos um policial da lista.");
@@ -788,8 +878,10 @@ function AutomacaoOficial() {
     }
     liberarParada();
     setExecutando(true);
-    const naoCadastrados: { rg: string; motivos: string[] }[] = [];
-    setPendencias([]);
+    const naoCadastrados: { rg: string; motivos: string[] }[] = continuar ? [...pendencias] : [];
+    if (!continuar) setPendencias([]);
+    iniciarSessao("fila", selecionadas.map((l) => l.rg), continuar);
+    for (const l of selecionadas) if (l.situacao === "concluido") marcarFeito(l.rg);
     for (let i = 0; i < fila.length; i += 1) {
       if (parar.current) break;
       const linha = fila[i]!;
@@ -838,28 +930,30 @@ function AutomacaoOficial() {
     setPendencias(naoCadastrados);
     if (naoCadastrados.length) toast.warning(`${naoCadastrados.length} policial(is) com material não cadastrado. Veja a lista e imprima o relatório.`);
     setExecutando(false);
+    finalizarSessao();
     if (parar.current) { toast.warning("Processamento parado pelo operador."); liberarParada(); return; }
     toast.success("Processamento da planilha finalizado.");
   }
 
 
   /** Consulta detalhada: arma, munição e colete de cada RG na ficha do SisMatBel. */
-  async function consultarMateriais() {
+  async function consultarMateriais(lista?: string[]) {
     const digitados = rgsConsulta
       .split(/[\n,;]/)
       .map((valor) => valor.replace(/\D/g, ""))
       .filter(Boolean);
-    const alvos = digitados.length
+    const alvos = lista ?? (digitados.length
       ? digitados
-      : fila.filter((linha) => linha.selecionada).map((linha) => linha.rg.replace(/\D/g, ""));
+      : fila.filter((linha) => linha.selecionada).map((linha) => linha.rg.replace(/\D/g, "")));
     if (!alvos.length) {
       toast.error("Informe ao menos um RG ou selecione policiais na planilha.");
       return;
     }
     liberarParada();
     setConsultandoMateriais(true);
-    setFichas([]);
-    const coletadas: Ficha[] = [];
+    const coletadas: Ficha[] = lista ? [...fichas] : [];
+    setFichas([...coletadas]);
+    iniciarSessao("materiais", alvos, !!lista);
     for (let i = 0; i < alvos.length; i += 1) {
       if (parar.current) break;
       const alvo = alvos[i]!;
@@ -871,10 +965,12 @@ function AutomacaoOficial() {
           coletadas.push(ficha);
           setFichas([...coletadas]);
         }
+        marcarFeito(alvo);
       } catch (error) {
         toast.error(`RG ${alvo}: ${error instanceof Error ? error.message : "falha na consulta."}`);
       }
     }
+    finalizarSessao();
     if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return; }
     setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
     setConsultandoMateriais(false);
@@ -939,6 +1035,29 @@ function AutomacaoOficial() {
           {parando ? "Parando..." : "Parar automação"}
         </Button>
       )}
+      {sessao && !automacaoAtiva && pendentesSessao.length > 0 && (
+        <Alert className="mb-6 border-warning">
+          <CircleAlert className="size-4" />
+          <AlertTitle>Automação interrompida: {NOMES_SESSAO[sessao.tipo]}</AlertTitle>
+          <AlertDescription className="space-y-3">
+            <p>
+              Feito: {sessao.feitos.length} de {sessao.alvos.length} — faltam {pendentesSessao.length}. Última atividade em{" "}
+              {new Date(sessao.atualizado).toLocaleString("pt-BR")}.
+            </p>
+            {sessao.feitos.length > 0 && (
+              <p className="max-h-24 overflow-y-auto text-xs text-muted-foreground">Concluídos: {sessao.feitos.join(", ")}</p>
+            )}
+            <p className="max-h-24 overflow-y-auto text-xs">Pendentes: {pendentesSessao.join(", ")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={continuarSessao} disabled={conectada !== true}>Continuar de onde parou</Button>
+              <Button size="sm" variant="outline" onClick={() => gravarSessao(null)}>Descartar</Button>
+              {conectada !== true && (
+                <Button size="sm" variant="outline" onClick={() => void testarConexao()}>Verificar conexão</Button>
+              )}
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
 
         <details open className="surface-panel group xl:col-span-2">
@@ -973,7 +1092,7 @@ function AutomacaoOficial() {
                 {consultando ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                 Consultar fichas
               </Button>
-              <Button onClick={processarFila} disabled={executando || consultando || conectada !== true || selecionadasFila === 0} className="gap-2">
+              <Button onClick={() => processarFila()} disabled={executando || consultando || conectada !== true || selecionadasFila === 0} className="gap-2">
                 {executando ? <LoaderCircle className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
                 Cadastrar {selecionadasFila > 0 ? `${selecionadasFila} militar(es)` : "lista"}
               </Button>
@@ -1163,7 +1282,7 @@ function AutomacaoOficial() {
               quantidade, autorização, data e número da cautela.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Button onClick={consultarMateriais} disabled={consultandoMateriais || conectada !== true} className="gap-2">
+              <Button onClick={() => consultarMateriais()} disabled={consultandoMateriais || conectada !== true} className="gap-2">
                 {consultandoMateriais ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                 Consultar materiais
               </Button>
@@ -1360,7 +1479,7 @@ function AutomacaoOficial() {
                     <Input value={buscaProcessos} onChange={(e) => setBuscaProcessos(e.target.value)} placeholder="Pesquisar processo ou anotação" className="h-9 pl-9" />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" size="sm" onClick={gerarBlocoSei} disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}>
+                    <Button type="button" size="sm" onClick={() => gerarBlocoSei()} disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}>
                       {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                       {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
                     </Button>
@@ -1368,7 +1487,7 @@ function AutomacaoOficial() {
                       type="button"
                       size="sm"
                       variant="secondary"
-                      onClick={anotarBlocoSei}
+                      onClick={() => anotarBlocoSei()}
                       disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}
                     >
                       {anotandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : null}
@@ -1386,7 +1505,7 @@ function AutomacaoOficial() {
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={incluirBlocoAssinatura}
+                      onClick={() => incluirBlocoAssinatura()}
                       disabled={gerandoBloco || anotandoBloco || incluindoAssinatura || !selecionadosSei.length}
                     >
                       {incluindoAssinatura ? <LoaderCircle className="size-4 animate-spin" /> : null}
