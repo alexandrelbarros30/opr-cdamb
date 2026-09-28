@@ -196,12 +196,25 @@ function lerAnotacao(texto: string) {
 }
 
 
+function imprimirPendencias(lista: { rg: string; motivos: string[] }[]) {
+  const esc = (v: string) => v.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+  const linhas = lista.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.rg)}</td><td>${esc(p.motivos.join(" | "))}</td></tr>`).join("");
+  const janela = window.open("", "_blank", "width=900,height=700");
+  if (!janela) return;
+  janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Materiais não cadastrados</title>
+<style>body{font-family:Georgia,serif;padding:32px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;font-size:13px;text-align:left}</style></head>
+<body><h2>SisMatBel — Materiais não cadastrados</h2><p>Emitido em ${new Date().toLocaleString("pt-BR")}</p>
+<table><thead><tr><th>#</th><th>RG</th><th>Motivo</th></tr></thead><tbody>${linhas}</tbody></table>
+<script>window.onload=()=>window.print()</script></body></html>`);
+  janela.document.close();
+}
+
 function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, string> = {}): Payload {
   const rg = linha.rg.replace(/\D/g, "");
   const autorizacao = linha.autorizacao?.trim() || autorizacoes[rg] || "";
   return {
     rg,
-    arma: itens.arma && linha.arma ? { autorizacao, numero: linha.arma, carregadores: linha.carregadores } : null,
+    arma: itens.arma ? { autorizacao, numero: linha.arma.trim(), carregadores: linha.carregadores } : null,
     municao: itens.municao && linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
     colete: itens.colete && linha.colete ? { autorizacao, numero: linha.colete } : null,
   };
@@ -258,6 +271,7 @@ function AutomacaoOficial() {
   const [lotePadrao, setLotePadrao] = useState("");
   const [quantidadePadrao, setQuantidadePadrao] = useState("50");
   const [coletePadrao, setColetePadrao] = useState("");
+  const [pendencias, setPendencias] = useState<{ rg: string; motivos: string[] }[]>([]);
   const [itens, setItens] = useState<Itens>({ arma: true, municao: true, colete: true });
   const [tamanhoLote, setTamanhoLote] = useState("20");
   const [blocoAtual, setBlocoAtual] = useState(1);
@@ -774,32 +788,55 @@ function AutomacaoOficial() {
     }
     liberarParada();
     setExecutando(true);
+    const naoCadastrados: { rg: string; motivos: string[] }[] = [];
+    setPendencias([]);
     for (let i = 0; i < fila.length; i += 1) {
       if (parar.current) break;
       const linha = fila[i]!;
       if (!linha.selecionada || linha.situacao === "concluido") continue;
       const payload = montarPayload(comPadroes(linha), itens, autorizacoesPorRg);
-      if ((payload.arma && !payload.arma.autorizacao) || (payload.colete && !payload.colete.autorizacao)) {
-        atualizarLinha(i, {
-          situacao: "erro",
-          detalhe: `Sem nº de autorização para o RG ${payload.rg}. Rode "Anotar no bloco" para trazer a autorização do SEI.`,
-        });
+      const pendenciasLinha: string[] = [];
+      if (payload.colete && !payload.colete.autorizacao) {
+        pendenciasLinha.push("colete: sem nº de autorização");
+        payload.colete = null;
+      }
+      if (payload.arma && !payload.arma.numero) {
+        pendenciasLinha.push("arma: sem arma atribuída na lista");
+        payload.arma = null;
+      } else if (payload.arma && !payload.arma.autorizacao) {
+        pendenciasLinha.push("arma: sem nº de autorização");
+        payload.arma = null;
+      }
+      if (!payload.arma && !payload.municao && !payload.colete) {
+        atualizarLinha(i, { situacao: "erro", detalhe: `Nada cadastrado: ${pendenciasLinha.join(" | ") || "sem materiais"}` });
+        naoCadastrados.push({ rg: payload.rg, motivos: pendenciasLinha.length ? pendenciasLinha : ["sem materiais"] });
         continue;
       }
       atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
       try {
         const final = await rodar(payload);
-        const ignorados = Object.entries(final.steps || {})
-          .filter(([, valor]) => String(valor).startsWith("ignorado"))
+        const passos = Object.entries(final.steps || {});
+        const naoFeitos = passos
+          .filter(([, valor]) => String(valor).startsWith("nao_cadastrada"))
+          .map(([nome, valor]) => `${nome}: ${String(valor).replace("nao_cadastrada: ", "")}`);
+        pendenciasLinha.push(...naoFeitos);
+        const ignorados = passos
+          .filter(([, valor]) => String(valor).startsWith("ignorado:"))
           .map(([nome, valor]) => `${nome}: ${String(valor).replace("ignorado: ", "")}`);
+        const extras = [...ignorados, ...pendenciasLinha.map((p) => `NÃO CADASTRADO — ${p}`)];
         atualizarLinha(i, {
           situacao: "concluido",
-          detalhe: ignorados.length ? `${final.message} (${ignorados.join(" | ")})` : final.message,
+          detalhe: extras.length ? `${final.message} (${extras.join(" | ")})` : final.message,
         });
       } catch (error) {
-        atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha no cadastro." });
+        const msg = error instanceof Error ? error.message : "Falha no cadastro.";
+        atualizarLinha(i, { situacao: "erro", detalhe: msg });
+        pendenciasLinha.push(msg);
       }
+      if (pendenciasLinha.length) naoCadastrados.push({ rg: payload.rg, motivos: pendenciasLinha });
     }
+    setPendencias(naoCadastrados);
+    if (naoCadastrados.length) toast.warning(`${naoCadastrados.length} policial(is) com material não cadastrado. Veja a lista e imprima o relatório.`);
     setExecutando(false);
     if (parar.current) { toast.warning("Processamento parado pelo operador."); liberarParada(); return; }
     toast.success("Processamento da planilha finalizado.");
@@ -942,6 +979,19 @@ function AutomacaoOficial() {
               </Button>
             </div>
           </div>
+          {pendencias.length > 0 && (
+            <div className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <strong>Não cadastrados ({pendencias.length})</strong>
+                <Button size="sm" variant="outline" onClick={() => imprimirPendencias(pendencias)}>Imprimir relatório</Button>
+              </div>
+              <ol className="max-h-60 list-decimal space-y-1 overflow-y-auto pl-5">
+                {pendencias.map((p) => (
+                  <li key={p.rg}><span className="font-mono">RG {p.rg}</span> — {p.motivos.join(" | ")}</li>
+                ))}
+              </ol>
+            </div>
+          )}
 
           {fila.length > 0 && (
             <div className="rounded-md border border-border p-4">
