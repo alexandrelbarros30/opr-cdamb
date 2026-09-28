@@ -901,6 +901,7 @@ function AutomacaoOficial() {
       }
       if (!payload.arma && !payload.municao && !payload.colete) {
         atualizarLinha(i, { situacao: "erro", detalhe: `Nada cadastrado: ${pendenciasLinha.join(" | ") || "sem materiais"}` });
+        marcarFeito(linha.rg);
         naoCadastrados.push({ rg: payload.rg, motivos: pendenciasLinha.length ? pendenciasLinha : ["sem materiais"] });
         continue;
       }
@@ -920,6 +921,7 @@ function AutomacaoOficial() {
           situacao: "concluido",
           detalhe: extras.length ? `${final.message} (${extras.join(" | ")})` : final.message,
         });
+        marcarFeito(linha.rg);
       } catch (error) {
         const msg = error instanceof Error ? error.message : "Falha no cadastro.";
         atualizarLinha(i, { situacao: "erro", detalhe: msg });
