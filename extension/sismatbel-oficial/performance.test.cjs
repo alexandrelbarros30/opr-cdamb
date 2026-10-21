@@ -83,7 +83,7 @@ test('large list reads annotation header once and reinjection does not duplicate
   let response;
   listeners[0]({ type: 'SEI_PROCESSOS' }, {}, (value) => { response = value; });
   assert.equal(response.processos.length, 500);
-  assert.equal(response.processos[499].anotacao, 'Autorização 140000499 - RG 112996');
+  assert.equal(response.processos[499].anotacao, 'Autorizacao 140000499 - RG 112996');
   assert.equal(headerReads, 1);
   header[1].innerText = 'Outra coluna';
   listeners[0]({ type: 'SEI_PROCESSOS' }, {}, () => {});
