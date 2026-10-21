@@ -1124,7 +1124,7 @@ function AutomacaoOficial() {
           <section className="space-y-5 border-t border-border p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
-              Colunas: RG, Nº autorização, Nº arma, Qnt carregador, Lote, Quantidade, Nº do colete.
+              Modelo CFAP (colunas A–K): Pel, RG, Nome, Nº do SEI, GH, Arma, Policial Fem, Colete, Tamanho, Lote, Autorização. O título na 1ª linha é ignorado.
             </p>
             <div className="flex flex-wrap gap-3">
               <label className="inline-flex">
