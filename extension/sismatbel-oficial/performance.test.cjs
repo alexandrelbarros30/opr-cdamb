@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.4.3');
+  assert.equal(manifest.version, '3.4.4');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
