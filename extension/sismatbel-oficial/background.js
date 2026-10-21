@@ -696,6 +696,13 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     }, [numero], 20000, anotar, "Não encontrei o campo Pesquisar do SEI.");
   } catch (e) { falhar(e.message); }
   await espera(2500);
+  try {
+    await aguardarQuadros(tabId, (n) => {
+      const achou = [...document.querySelectorAll("a, span")].some((x) => (x.textContent || "").trim().replace(/^SEI-?/i, "") === n);
+      return achou ? { ok: true } : null;
+    }, [numero], 30000, anotar, `O processo ${numero} não abriu na pesquisa rápida (verifique o número).`);
+  } catch (e) { falhar(e.message); }
+  anotar("processo aberto");
 
   // 3. Com o processo aberto, clica em "Incluir em Bloco" (nunca "de Assinatura").
   try {
