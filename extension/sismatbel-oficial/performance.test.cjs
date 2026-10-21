@@ -89,3 +89,83 @@ test('large list reads annotation header once and reinjection does not duplicate
   listeners[0]({ type: 'SEI_PROCESSOS' }, {}, () => {});
   assert.equal(headerReads, 2);
 });
+
+function internalBlockHarness() {
+  const waits = [];
+  let closureCheck;
+  let failClosure = false;
+  const window = {};
+  window.top = window;
+  const document = { readyState: 'complete', querySelectorAll: () => [] };
+  const context = vm.createContext({
+    chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } },
+    URL, setTimeout, clearTimeout, window, document,
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+    mockWait: (ms) => { waits.push(ms); },
+    mockStep: async (_tab, func, _args, _ms, _log, label) => {
+      if (label.includes('fechamento')) {
+        closureCheck = func;
+        if (failClosure) throw new Error('Janela ainda aberta');
+      }
+      return { ok: true, descricao: '1444034' };
+    },
+  });
+  vm.runInContext(source('background.js'), context);
+  vm.runInContext(`
+    abaSei = async () => ({ id: 12 });
+    aguardarQuadros = mockStep;
+    emTodosQuadros = async () => [];
+    espera = async (ms) => mockWait(ms);
+  `, context);
+  return {
+    context, document, waits,
+    run: () => vm.runInContext('incluirBlocoInternoSei("350007/024399/2026", "1444034")', context),
+    check: () => closureCheck('1444034'),
+    fail: () => { failClosure = true; },
+  };
+}
+
+test('two internal-block inclusions proceed without fixed sleeps after confirmation', async () => {
+  const harness = internalBlockHarness();
+  for (let index = 0; index < 2; index++) {
+    const result = await harness.run();
+    assert.equal(result.processo, '350007/024399/2026');
+    assert.equal(result.bloco, '1444034');
+  }
+  assert.deepEqual(harness.waits, []);
+});
+
+test('retained hidden block rows do not delay closure but visible rows still block it', async () => {
+  const harness = internalBlockHarness();
+  await harness.run();
+  let visible = false;
+  const row = {
+    getClientRects: () => visible ? [{}] : [],
+    querySelector: () => ({}),
+    querySelectorAll: () => [{ textContent: '1444034' }],
+  };
+  harness.document.querySelectorAll = (selector) => selector === 'tr' ? [row] : [];
+  assert.equal(harness.check().ok, true);
+  visible = true;
+  assert.equal(harness.check(), null);
+});
+
+test('a visible child dialog blocks closure; a hidden child frame does not', async () => {
+  const harness = internalBlockHarness();
+  await harness.run();
+  let visible = true;
+  const frame = {
+    getClientRects: () => visible ? [{}] : [],
+    contentDocument: { querySelectorAll: (selector) => selector.includes('infraFundo') ? [{ getClientRects: () => [{}] }] : [] },
+  };
+  harness.document.querySelectorAll = (selector) => selector === 'iframe, frame' ? [frame] : [];
+  assert.equal(harness.check(), null);
+  visible = false;
+  assert.equal(harness.check().ok, true);
+});
+
+test('unconfirmed closure stays an error rather than marking the process included', async () => {
+  const harness = internalBlockHarness();
+  harness.fail();
+  await assert.rejects(harness.run(), /Janela ainda aberta/);
+});
