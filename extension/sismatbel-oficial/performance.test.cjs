@@ -110,7 +110,7 @@ function internalBlockHarness() {
       return { ok: true, descricao: '1444034' };
     },
   });
-  vm.runInContext(source('background.js'), context);
+  vm.runInContext(source('background.js').replace('const espera =', 'let espera ='), context);
   vm.runInContext(`
     abaSei = async () => ({ id: 12 });
     aguardarQuadros = mockStep;
