@@ -172,7 +172,7 @@ type Linha = {
 
 type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
-type TipoSessao = "gerar" | "anotar" | "assinatura" | "fila" | "materiais";
+type TipoSessao = "gerar" | "anotar" | "assinatura" | "fila" | "materiais" | "interno";
 type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
 const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
 const NOMES_SESSAO: Record<TipoSessao, string> = {
@@ -181,6 +181,7 @@ const NOMES_SESSAO: Record<TipoSessao, string> = {
   assinatura: "Incluir no bloco de assinatura",
   fila: "Cadastro completo no SisMatBel",
   materiais: "Consulta de materiais por RG",
+  interno: "Incluir processos no bloco interno",
 };
 
 const semAcento = (valor: unknown) =>
@@ -269,6 +270,8 @@ function AutomacaoOficial() {
   const [anotandoBloco, setAnotandoBloco] = useState(false);
   const [incluindoAssinatura, setIncluindoAssinatura] = useState(false);
   const [blocoAssinatura, setBlocoAssinatura] = useState("1425301");
+  const [blocoDestino, setBlocoDestino] = useState("1444034");
+  const [incluindoInterno, setIncluindoInterno] = useState(false);
   const [resultadosSei, setResultadosSei] = useState<{ processo: string; numero: string; rg: string; erro: string; anotacao?: string }[]>([]);
   const [incluirArma, setIncluirArma] = useState(true);
   const [arma, setArma] = useState("");
@@ -350,12 +353,13 @@ function AutomacaoOficial() {
     if (sessao.tipo === "gerar") void gerarBlocoSei(pendentesSessao);
     else if (sessao.tipo === "anotar") void anotarBlocoSei(pendentesSessao);
     else if (sessao.tipo === "assinatura") void incluirBlocoAssinatura(pendentesSessao);
+    else if (sessao.tipo === "interno") void incluirBlocoInterno(pendentesSessao);
     else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
     else void processarFila(true);
   }
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || incluindoAssinatura || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
@@ -417,7 +421,7 @@ function AutomacaoOficial() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "sismatbel-extensao-3.3.6.zip";
+      link.download = "sismatbel-extensao-3.4.0.zip";
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -460,7 +464,7 @@ function AutomacaoOficial() {
 
   /** Usa uma lista de processos colada manualmente em vez da listagem do bloco. */
   function usarListaColada() {
-    const encontrados = listaColada.toUpperCase().match(/SEI-\d+\/\d+\/\d{4}/g) ?? [];
+    const encontrados = (listaColada.toUpperCase().match(/(?:SEI-?)?\d{6}\/\d{6}\/\d{4}/g) ?? []).map((n) => "SEI-" + n.replace(/^SEI-?/, ""));
     const unicos = [...new Set(encontrados)];
     if (!unicos.length) {
       toast.error("Nenhum número no formato SEI-350007/018333/2026 foi encontrado.");
@@ -669,6 +673,38 @@ function AutomacaoOficial() {
     const ok = resultados.filter((r) => !r.erro).length;
     if (ok) toast.success(`${ok} despacho(s) incluído(s) no bloco de assinatura.`);
     else toast.error("Nenhum despacho foi incluído. Veja o motivo em cada linha.");
+  }
+
+  /** 5º fluxo: pesquisa cada processo no SEI e inclui no bloco interno de destino. */
+  async function incluirBlocoInterno(lista?: string[]) {
+    const alvos = lista ?? selecionadosSei;
+    const continuar = !!lista;
+    if (!alvos.length) { toast.error("Selecione ao menos um processo da lista."); return; }
+    liberarParada();
+    setIncluindoInterno(true);
+    const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = continuar ? resultadosSei.filter((x) => !alvos.includes(x.processo)) : [];
+    setResultadosSei([...resultados]);
+    iniciarSessao("interno", alvos, continuar);
+    for (const numeroProcesso of alvos) {
+      if (parar.current) break;
+      try {
+        const resposta = await enviar({ type: "SEI_BLOCO_INTERNO", processo: numeroProcesso, blocoDestino });
+        setLogSei(resposta.log ?? []);
+        resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: "", anotacao: resposta.jaIncluido ? `já constava no bloco ${blocoDestino}` : `incluído no bloco interno ${blocoDestino}` });
+        marcarFeito(numeroProcesso);
+      } catch (error) {
+        const detalhe = (error as { log?: string[] })?.log;
+        if (detalhe?.length) setLogSei(detalhe);
+        resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: error instanceof Error ? error.message : "Falha ao incluir no bloco interno." });
+      }
+      setResultadosSei([...resultados]);
+    }
+    setIncluindoInterno(false);
+    finalizarSessao();
+    if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
+    const ok = resultados.filter((r) => !r.erro).length;
+    if (ok) toast.success(`${ok} processo(s) no bloco interno ${blocoDestino}.`);
+    else toast.error("Nenhum processo foi incluído. Veja o motivo em cada linha.");
   }
 
   /** Mostra o que a extensão está enxergando na tela do SEI (para ajustes). */
@@ -1460,6 +1496,25 @@ function AutomacaoOficial() {
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button type="button" variant="outline" onClick={usarListaColada}>Usar lista colada</Button>
                 <Button type="button" variant="ghost" onClick={() => setListaColada("")}>Limpar</Button>
+                <label className="inline-flex cursor-pointer items-center rounded-md border border-input px-3 text-sm hover:bg-accent">
+                  Carregar planilha (Excel/CSV)
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const arquivo = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!arquivo) return;
+                      const wb = XLSX.read(await arquivo.arrayBuffer());
+                      const textos = wb.SheetNames.flatMap((n) => XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: "" }).flat().map(String));
+                      const achados = textos.join("\n").toUpperCase().match(/(?:SEI-?)?\d{6}\/\d{6}\/\d{4}/g) ?? [];
+                      if (!achados.length) { toast.error("Nenhum número SEI (ex.: 350007/024399/2026) na planilha."); return; }
+                      setListaColada([...new Set(achados.map((n) => "SEI-" + n.replace(/^SEI-?/, "")))].join("\n"));
+                      toast.success(`${achados.length} número(s) lido(s). Clique em Usar lista colada.`);
+                    }}
+                  />
+                </label>
               </div>
             </div>
 
@@ -1512,6 +1567,24 @@ function AutomacaoOficial() {
                     >
                       {incluindoAssinatura ? <LoaderCircle className="size-4 animate-spin" /> : null}
                       {incluindoAssinatura ? "Incluindo..." : `Incluir no bloco de assinatura (${selecionadosSei.length})`}
+                    </Button>
+                    <Input
+                      value={blocoDestino}
+                      onChange={(e) => setBlocoDestino(e.target.value)}
+                      placeholder="Bloco interno"
+                      title="Nº do bloco interno de destino"
+                      inputMode="numeric"
+                      className="h-8 w-28"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => incluirBlocoInterno()}
+                      disabled={automacaoAtiva || !selecionadosSei.length}
+                    >
+                      {incluindoInterno ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                      {incluindoInterno ? "Incluindo..." : `Incluir no bloco interno (${selecionadosSei.length})`}
                     </Button>
                   </div>
                 </div>
@@ -1706,7 +1779,7 @@ function AutomacaoOficial() {
           <section className="surface-panel space-y-4 p-5">
             <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
             <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
-            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.3.6)</Button>
+            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.4.0)</Button>
             <p className="mt-1 text-xs text-muted-foreground">Após baixar, extraia a pasta e clique em Recarregar no chrome://extensions. A versão instalada aparece no cartão da extensão.</p>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
               <li>Descompacte o arquivo baixado.</li>
