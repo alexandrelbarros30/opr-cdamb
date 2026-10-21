@@ -667,6 +667,95 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
   return { numero: escolhido.numero, blocoAssinatura: alvoBloco, log };
 }
 
+// 5º fluxo: pesquisa rápida do processo e inclusão no bloco interno de destino.
+async function incluirBlocoInternoSei(processo, blocoDestino) {
+  const log = [];
+  const anotar = (t) => { log.push(t); if (log.length > 60) log.shift(); };
+  const falhar = (m) => { const e = new Error(m); e.log = log; throw e; };
+  const alvo = String(blocoDestino || "1444034").replace(/\D/g, "");
+  const numero = String(processo || "").toUpperCase().replace(/^SEI-?/, "").trim();
+  if (!/^\d+\/\d+\/\d{4}$/.test(numero)) falhar(`Número de processo inválido: ${processo}`);
+  const tab = await abaSei();
+  const tabId = tab.id;
+
+  // 1-2. Coloca o número no campo Pesquisar e aciona a pesquisa rápida.
+  anotar(`Pesquisando ${numero}`);
+  try {
+    await aguardarQuadros(tabId, (n) => {
+      const campo = document.querySelector("#txtPesquisaRapida, input[name=txtPesquisaRapida]");
+      if (!campo) return null;
+      campo.focus();
+      campo.value = n;
+      campo.dispatchEvent(new Event("input", { bubbles: true }));
+      const form = campo.form;
+      const lupa = form?.querySelector("img, button, input[type=image], a") || document.querySelector("#spnPesquisaRapida, .pesquisaRapida img");
+      if (form) { try { form.requestSubmit ? form.requestSubmit() : form.submit(); } catch { form.submit(); } }
+      else if (lupa) lupa.click();
+      else return null;
+      return { ok: true };
+    }, [numero], 20000, anotar, "Não encontrei o campo Pesquisar do SEI.");
+  } catch (e) { falhar(e.message); }
+  await espera(2500);
+  try {
+    await aguardarQuadros(tabId, (n) => {
+      const achou = [...document.querySelectorAll("a, span")].some((x) => (x.textContent || "").trim().replace(/^SEI-?/i, "") === n);
+      return achou ? { ok: true } : null;
+    }, [numero], 30000, anotar, `O processo ${numero} não abriu na pesquisa rápida (verifique o número).`);
+  } catch (e) { falhar(e.message); }
+  anotar("processo aberto");
+
+  // 3. Com o processo aberto, clica em "Incluir em Bloco" (nunca "de Assinatura").
+  try {
+    await aguardarQuadros(tabId, (n) => {
+      const texto = document.body?.innerText || "";
+      const el = [...document.querySelectorAll("a, img, button")].find((x) => {
+        const t = [x.getAttribute("title"), x.getAttribute("alt"), x.getAttribute("aria-label")].join(" ").trim();
+        return /incluir\s+em\s+bloco/i.test(t) && !/assinatura|reuni/i.test(t);
+      });
+      if (!el) return null;
+      // Confere se o processo aberto é o pesquisado (quando a árvore está neste quadro).
+      if (texto && !texto.includes(n) && document.querySelector("#divArvore, #frmArvore")) return null;
+      (el.closest("a") || el).click();
+      return { ok: true };
+    }, [numero], 30000, anotar, `O processo ${numero} não abriu ou não encontrei o botão Incluir em Bloco.`);
+  } catch (e) { falhar(e.message); }
+  anotar("abrindo Selecionar Bloco");
+  await espera(1500);
+
+  // 4-5. Marca o bloco de destino e clica em OK.
+  let r;
+  try {
+    r = await aguardarQuadros(tabId, (a) => {
+      const linha = [...document.querySelectorAll("tr")].find((tr) => tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === a));
+      if (!linha) return null;
+      const radio = linha.querySelector("input[type=radio]");
+      if (!radio.checked) radio.click();
+      if (!radio.checked) return null;
+      const ok = [...document.querySelectorAll("button, input[type=submit], input[type=button]")].find((b) => /^\s*ok\s*$/i.test(b.textContent || b.value || ""));
+      if (!ok) return null;
+      window.__alertaSei = "";
+      const original = window.alert;
+      window.alert = (m) => { window.__alertaSei = String(m || ""); try { window.top.__alertaSei = window.__alertaSei; } catch {} };
+      setTimeout(() => { window.alert = original; }, 8000);
+      ok.click();
+      return { ok: true, descricao: linha.textContent.replace(/\s+/g, " ").trim() };
+    }, [alvo], 25000, anotar, `Não encontrei o bloco ${alvo} na janela Selecionar Bloco.`);
+  } catch (e) { falhar(e.message); }
+  anotar(`bloco escolhido: ${r.descricao}`);
+  await espera(2500);
+
+  // 6. Confere mensagens do SEI após o OK.
+  const alertas = await emTodosQuadros(tabId, () => (window.__alertaSei ? { ok: true, msg: window.__alertaSei } : null));
+  const msg = alertas.map((x) => x.msg).find(Boolean) || "";
+  if (msg) {
+    anotar(`SEI: ${msg}`);
+    if (/j[aá]\s+(consta|est[aá]|inclu)/i.test(msg)) return { processo: numero, bloco: alvo, jaIncluido: true, mensagem: msg, log };
+    if (!/sucesso|inclu[ií]do/i.test(msg)) falhar(`SEI: ${msg}`);
+  }
+  anotar(`processo incluído no bloco ${alvo}`);
+  return { processo: numero, bloco: alvo, jaIncluido: false, mensagem: msg, log };
+}
+
 // Garante que a aba informada esteja de novo na listagem do bloco interno,
 // com a lista de processos carregada. Se ela navegou para dentro do processo,
 // recarregamos a listagem do bloco na própria aba.
@@ -824,6 +913,11 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
 
     if (message?.type === "SEI_BLOCO_ASSINATURA") {
       const resultado = await incluirBlocoAssinaturaSei(message.processo || "", message.bloco || "", message.blocoAssinatura || "1425301", message.numero || "");
+      sendResponse({ ok: true, ...resultado });
+      return;
+    }
+    if (message?.type === "SEI_BLOCO_INTERNO") {
+      const resultado = await incluirBlocoInternoSei(message.processo || "", message.blocoDestino || "1444034");
       sendResponse({ ok: true, ...resultado });
       return;
     }
