@@ -525,11 +525,11 @@ async function anotarBlocoSei(processo, bloco) {
 }
 
 // Executa uma função no mundo da página, em todos os quadros da aba.
-async function emTodosQuadros(tabId, func, args = []) {
+async function emTodosQuadros(tabId, func, args = [], limiteMs = 8000) {
   // Limite de tempo: durante a navegação do SEI o executeScript pode ficar sem resposta.
   const r = await Promise.race([
     chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func, args }).catch(() => []),
-    espera(8000).then(() => []),
+    espera(limiteMs).then(() => []),
   ]);
   return (r || []).map((x) => x.result).filter(Boolean);
 }
@@ -537,7 +537,9 @@ async function emTodosQuadros(tabId, func, args = []) {
 async function aguardarQuadros(tabId, func, args, ms, anotar, rotulo, intervalo = 700) {
   const limite = Date.now() + ms;
   while (Date.now() < limite) {
-    const r = await emTodosQuadros(tabId, func, args);
+    // Um quadro em navegação pode segurar o executeScript; sem teto curto cada
+    // tentativa travaria a fila por até 8s. Sondas rápidas usam teto de 2,5s.
+    const r = await emTodosQuadros(tabId, func, args, intervalo <= 300 ? 2500 : 8000);
     const ok = r.find((x) => x.ok);
     if (ok) return ok;
     await espera(intervalo);
