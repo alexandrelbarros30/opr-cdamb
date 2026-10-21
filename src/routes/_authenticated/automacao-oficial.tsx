@@ -422,7 +422,7 @@ function AutomacaoOficial() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "sismatbel-extensao-3.4.0.zip";
+      link.download = "sismatbel-extensao-3.4.1.zip";
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -1792,7 +1792,7 @@ function AutomacaoOficial() {
           <section className="surface-panel space-y-4 p-5">
             <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
             <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
-            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.4.0)</Button>
+            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.4.1)</Button>
             <p className="mt-1 text-xs text-muted-foreground">Após baixar, extraia a pasta e clique em Recarregar no chrome://extensions. A versão instalada aparece no cartão da extensão.</p>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
               <li>Descompacte o arquivo baixado.</li>

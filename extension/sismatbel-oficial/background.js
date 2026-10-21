@@ -126,20 +126,29 @@ async function abaSei() {
   return tab;
 }
 
-// O SEI trabalha com frames: perguntamos a todos e ficamos com a melhor resposta.
+// O SEI fica sem scripts da extensão enquanto não há um comando.
+// Só preparamos os frames que ainda não respondem, sem recarregar a página.
 async function perguntarNaAbaSei(tab, message) {
   if (!tab?.id) return [];
-  try { await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["sei.js"] }); } catch (_) { /* já injetado */ }
   const frames = await chrome.webNavigation?.getAllFrames?.({ tabId: tab.id }).catch(() => null);
-  const ids = frames ? frames.map((f) => f.frameId) : [0];
-  const respostas = [];
-  for (const frameId of ids) {
-    const resposta = await new Promise((resolve) => {
-      chrome.tabs.sendMessage(tab.id, message, { frameId }, (r) => { void chrome.runtime.lastError; resolve(r); });
+  const ids = frames ? frames.filter((frame) => {
+    try { return new URL(frame.url).hostname === SEI; } catch { return false; }
+  }).map((frame) => frame.frameId) : [0];
+  const enviar = (frameId, comando) => new Promise((resolve) => {
+    chrome.tabs.sendMessage(tab.id, comando, { frameId }, (resposta) => {
+      void chrome.runtime.lastError;
+      resolve(resposta);
     });
-    if (resposta) respostas.push(resposta);
+  });
+  const pings = await Promise.all(ids.map((id) => enviar(id, { type: "SEI_PING" })));
+  const ausentes = ids.filter((_id, index) => !pings[index]?.ok);
+  if (ausentes.length) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: ausentes }, files: ["sei.js"] });
+    } catch (_) { /* Um frame pode navegar durante a preparação; o próximo comando tentará novamente. */ }
   }
-  return respostas;
+  if (message.type === "SEI_PING" && !ausentes.length) return pings.filter(Boolean);
+  return (await Promise.all(ids.map((id) => enviar(id, message)))).filter(Boolean);
 }
 
 async function perguntarAoSei(message, tabId) {
@@ -160,22 +169,20 @@ async function despachosAtuais(tabId) {
 
 async function listarProcessosSei(bloco) {
   let tabs = await abasSei();
-  // Abas do SEI abertas antes de atualizar a extensão não respondem: recarregamos essas abas.
-  const mudas = [];
-  for (const tab of tabs) if (!(await perguntarNaAbaSei(tab, { type: "SEI_PING" })).length) mudas.push(tab);
-  if (mudas.length) {
-    await Promise.all(mudas.map((tab) => reloadAndWait(tab.id).catch(() => {})));
-    tabs = await abasSei();
-  }
-  const temLista = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat().some((r) => (r.processos || []).length);
+  let respostas = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat();
+  const temLista = respostas.some((r) => (r.processos || []).length);
   if (!temLista && String(bloco || "").replace(/\D/g, "")) {
     await garantirListagemBloco(bloco).catch(() => {});
     tabs = await abasSei();
+    respostas = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat();
   }
-  const respostas = (await Promise.all(tabs.map((tab) => perguntarNaAbaSei(tab, { type: "SEI_PROCESSOS" })))).flat();
   const processos = [];
+  const vistos = new Set();
   for (const r of respostas) {
-    for (const p of r.processos || []) if (!processos.some((i) => i.numero === p.numero)) processos.push(p);
+    for (const p of r.processos || []) if (!vistos.has(p.numero)) {
+      vistos.add(p.numero);
+      processos.push(p);
+    }
   }
   processos.sort((a, b) => (Number(a.sequencia) || 0) - (Number(b.sequencia) || 0));
   return { processos, aberto: respostas.map((r) => r.aberto).find(Boolean) || "" };
