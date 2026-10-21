@@ -33,7 +33,7 @@ test('prepare only missing same-origin frames; reuse responders and handle frame
       },
     },
     scripting: { executeScript: async ({ target }) => {
-      injections.push(target.frameIds);
+      injections.push(Array.from(target.frameIds));
       for (const id of target.frameIds) live.add(id);
     } },
   };
