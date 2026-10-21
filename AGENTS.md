@@ -8,3 +8,6 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Load SEI content scripts on demand, only into same-origin frames missing a live relay; keep idle browsing free of extension DOM scans and never reload SEI tabs merely to restore messaging.
+- Cache annotation-column discovery only within one process-list read so large lists avoid repeated table scans without retaining stale DOM state.

@@ -2,6 +2,7 @@
 // O SEI usa frames: a árvore do processo fica em ifrArvore e as telas em ifrVisualizacao.
 // A marca leva um código único por carga da extensão: depois de atualizar ou
 // recarregar a extensão, o script antigo fica "morto" e precisamos registrar de novo.
+(() => {
 const __SEI_MARCA__ = (() => { try { return chrome.runtime.id + ":" + chrome.runtime.getManifest().version + ":" + (self.__SEI_CARGA__ || ""); } catch { return ""; } })();
 if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.()) {
   window.__SEI_RELAY_READY__ = __SEI_MARCA__;
@@ -88,22 +89,26 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
   }
 
   // Descobre a posição da coluna "Anotações" pelo cabeçalho da tabela.
-  function indiceColunaAnotacao(tr) {
+  function indiceColunaAnotacao(tr, cache) {
     const tabela = tr.closest("table");
     if (!tabela) return -1;
-    const cabecalhos = [...tabela.querySelectorAll("tr")]
-      .map((linha) => [...linha.querySelectorAll("th,td")])
-      .find((celulas) => celulas.some((c) => /anota/i.test(limpo(c.innerText))));
-    if (!cabecalhos) return -1;
-    return cabecalhos.findIndex((c) => /anota/i.test(limpo(c.innerText)));
+    if (cache.has(tabela)) return cache.get(tabela);
+    let indice = -1;
+    for (const linha of tabela.querySelectorAll("tr")) {
+      const celulas = [...linha.querySelectorAll("th,td")];
+      indice = celulas.findIndex((c) => /anota/i.test(limpo(c.innerText)));
+      if (indice >= 0) break;
+    }
+    cache.set(tabela, indice);
+    return indice;
   }
 
   // Lê a anotação já gravada na linha do bloco interno (coluna "Anotações").
-  function anotacaoDaLinha(link) {
+  function anotacaoDaLinha(link, cache) {
     const tr = link.closest("tr");
     if (!tr) return "";
     const tds = [...tr.querySelectorAll("td")];
-    const idx = indiceColunaAnotacao(tr);
+    const idx = indiceColunaAnotacao(tr, cache);
     if (idx >= 0 && tds[idx]) {
       const texto = limpo(tds[idx].innerText || "");
       if (texto) return texto;
@@ -121,17 +126,20 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
 
   function processosDaLista() {
     const itens = [];
+    const vistos = new Set();
+    const colunas = new WeakMap();
     for (const link of document.querySelectorAll("a")) {
       const texto = limpo(link.innerText);
       const m = /SEI-?\s*([\d./-]{10,})/i.exec(texto) || RE_PROCESSO.exec(texto);
       if (!m) continue;
       const numero = texto.replace(/\s+/g, "");
-      if (itens.some((i) => i.numero === numero)) continue;
+      if (vistos.has(numero)) continue;
+      vistos.add(numero);
       itens.push({
         numero,
         sequencia: linhaDaSequencia(link),
         href: link.getAttribute("href") || "",
-        anotacao: anotacaoDaLinha(link),
+        anotacao: anotacaoDaLinha(link, colunas),
       });
     }
     itens.sort((a, b) => (Number(a.sequencia) || 0) - (Number(b.sequencia) || 0));
@@ -813,3 +821,4 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
     return false;
   });
 }
+})();
