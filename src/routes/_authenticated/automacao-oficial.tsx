@@ -800,11 +800,20 @@ function AutomacaoOficial() {
       const planilha = XLSX.read(await arquivo.arrayBuffer());
       const primeira = planilha.SheetNames[0];
       if (!primeira) throw new Error("A planilha está vazia.");
-      const bruto = XLSX.utils.sheet_to_json<Record<string, unknown>>(planilha.Sheets[primeira]!, { defval: "" });
+      // Modelo CFAP: colunas A–K (Pel, RG, Nome, Nº SEI, GH, Arma, Policial Fem, Colete, Tamanho, Lote, Autorização).
+      // O título pode estar na 1ª linha; procura a linha que contém "RG".
+      const matriz = XLSX.utils.sheet_to_json<unknown[]>(planilha.Sheets[primeira]!, { header: 1, defval: "" });
+      const idxCab = matriz.slice(0, 15).findIndex((r) => r.some((c) => semAcento(c) === "rg"));
+      const cab = (matriz[idxCab >= 0 ? idxCab : 0] ?? []).slice(0, 11).map((c) => String(c ?? "").trim());
+      const bruto = matriz.slice((idxCab >= 0 ? idxCab : 0) + 1).map((r) => {
+        const obj: Record<string, unknown> = {};
+        cab.forEach((nome, i) => { if (nome) obj[nome] = r[i] ?? ""; });
+        return obj;
+      });
       const linhas: Linha[] = bruto
         .map((item) => ({
           rg: achar(item, "rg").replace(/\D/g, ""),
-          autorizacao: achar(item, "autoriza"),
+          autorizacao: achar(item, "autoriza").replace(/\D/g, ""),
           arma: achar(item, "arma"),
           carregadores: Number(achar(item, "carregad")) || 0,
           lote: achar(item, "lote"),
@@ -812,7 +821,9 @@ function AutomacaoOficial() {
           colete: achar(item, "colete"),
           selecionada: true,
           situacao: "aguardando" as const,
-          detalhe: "",
+          detalhe: [achar(item, "pel"), achar(item, "nome"), achar(item, "sei"), achar(item, "gh"),
+            achar(item, "fem") ? `Fem: ${achar(item, "fem")}` : "", achar(item, "tamanho") ? `Tam: ${achar(item, "tamanho")}` : ""]
+            .filter(Boolean).join(" · "),
         }))
         .filter((linha) => linha.rg.length > 0);
       if (!linhas.length) throw new Error("Nenhuma linha válida encontrada. Confira os títulos das colunas.");
