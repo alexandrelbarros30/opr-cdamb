@@ -694,7 +694,11 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   const pesquisar = (n) => {
     const campo = document.querySelector("#txtPesquisaRapida, input[name=txtPesquisaRapida]");
     if (!campo) return null;
-    if (document.querySelector(".infraFundoTransparente, #divInfraModal")?.offsetParent) return null;
+    // Só bloqueia se o campo ou uma sobreposição estiver realmente VISÍVEL;
+    // o SEI mantém camadas ocultas retidas no DOM após fechar janelas.
+    const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
+    if (!visivel(campo)) return null;
+    if ([...document.querySelectorAll(".infraFundoTransparente, #divInfraModal")].some(visivel)) return null;
     campo.focus();
     campo.value = n;
     campo.dispatchEvent(new Event("input", { bubbles: true }));
