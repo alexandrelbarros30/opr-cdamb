@@ -26,6 +26,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
 
 type ExtensionResponse = {
+  jaIncluido?: boolean;
   ok: boolean;
   version?: string;
   operationId?: string;
@@ -1506,11 +1507,12 @@ function AutomacaoOficial() {
                       const arquivo = e.target.files?.[0];
                       e.target.value = "";
                       if (!arquivo) return;
+                      const XLSX = await import("xlsx");
                       const wb = XLSX.read(await arquivo.arrayBuffer());
-                      const textos = wb.SheetNames.flatMap((n) => XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: "" }).flat().map(String));
+                      const textos = wb.SheetNames.flatMap((n: string) => XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: "" }).flat().map(String));
                       const achados = textos.join("\n").toUpperCase().match(/(?:SEI-?)?\d{6}\/\d{6}\/\d{4}/g) ?? [];
                       if (!achados.length) { toast.error("Nenhum número SEI (ex.: 350007/024399/2026) na planilha."); return; }
-                      setListaColada([...new Set(achados.map((n) => "SEI-" + n.replace(/^SEI-?/, "")))].join("\n"));
+                      setListaColada([...new Set(achados.map((n: string) => "SEI-" + n.replace(/^SEI-?/, "")))].join("\n"));
                       toast.success(`${achados.length} número(s) lido(s). Clique em Usar lista colada.`);
                     }}
                   />
