@@ -525,11 +525,11 @@ async function anotarBlocoSei(processo, bloco) {
 }
 
 // Executa uma função no mundo da página, em todos os quadros da aba.
-async function emTodosQuadros(tabId, func, args = []) {
+async function emTodosQuadros(tabId, func, args = [], limiteMs = 8000) {
   // Limite de tempo: durante a navegação do SEI o executeScript pode ficar sem resposta.
   const r = await Promise.race([
     chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func, args }).catch(() => []),
-    espera(8000).then(() => []),
+    espera(limiteMs).then(() => []),
   ]);
   return (r || []).map((x) => x.result).filter(Boolean);
 }
@@ -537,7 +537,9 @@ async function emTodosQuadros(tabId, func, args = []) {
 async function aguardarQuadros(tabId, func, args, ms, anotar, rotulo, intervalo = 700) {
   const limite = Date.now() + ms;
   while (Date.now() < limite) {
-    const r = await emTodosQuadros(tabId, func, args);
+    // Um quadro em navegação pode segurar o executeScript; sem teto curto cada
+    // tentativa travaria a fila por até 8s. Sondas rápidas usam teto de 2,5s.
+    const r = await emTodosQuadros(tabId, func, args, intervalo <= 300 ? 2500 : 8000);
     const ok = r.find((x) => x.ok);
     if (ok) return ok;
     await espera(intervalo);
@@ -692,7 +694,11 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   const pesquisar = (n) => {
     const campo = document.querySelector("#txtPesquisaRapida, input[name=txtPesquisaRapida]");
     if (!campo) return null;
-    if (document.querySelector(".infraFundoTransparente, #divInfraModal")?.offsetParent) return null;
+    // Só bloqueia se o campo ou uma sobreposição estiver realmente VISÍVEL;
+    // o SEI mantém camadas ocultas retidas no DOM após fechar janelas.
+    const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
+    if (!visivel(campo)) return null;
+    if ([...document.querySelectorAll(".infraFundoTransparente, #divInfraModal")].some(visivel)) return null;
     campo.focus();
     campo.value = n;
     campo.dispatchEvent(new Event("input", { bubbles: true }));
@@ -710,7 +716,9 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   let aberto = false;
   for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
     try {
-      await aguardarQuadros(tabId, pesquisar, [numero], 3000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
+      // Espera maior: após o OK a página ainda pode estar recarregando; só
+      // recarregamos a tela inicial (lento) se o campo não voltar sozinho.
+      await aguardarQuadros(tabId, pesquisar, [numero], 8000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
     } catch (e) {
       // Após o OK a tela pode ficar presa na janela do bloco: recarrega a tela inicial do SEI.
       if (tentativa === 2) falhar(e.message);
