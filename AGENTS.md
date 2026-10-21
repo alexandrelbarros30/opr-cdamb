@@ -11,3 +11,4 @@
 
 - Load SEI content scripts on demand, only into same-origin frames missing a live relay; keep idle browsing free of extension DOM scans and never reload SEI tabs merely to restore messaging.
 - Cache annotation-column discovery only within one process-list read so large lists avoid repeated table scans without retaining stale DOM state.
+- Internal-block inclusion must wait on visible dialog closure, not retained hidden rows or fixed sleeps; a missing response or timeout must never count as success.
