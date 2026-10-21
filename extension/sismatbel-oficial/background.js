@@ -526,9 +526,11 @@ async function anotarBlocoSei(processo, bloco) {
 
 // Executa uma função no mundo da página, em todos os quadros da aba.
 async function emTodosQuadros(tabId, func, args = []) {
-  const r = await chrome.scripting
-    .executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func, args })
-    .catch(() => []);
+  // Limite de tempo: durante a navegação do SEI o executeScript pode ficar sem resposta.
+  const r = await Promise.race([
+    chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func, args }).catch(() => []),
+    espera(8000).then(() => []),
+  ]);
   return (r || []).map((x) => x.result).filter(Boolean);
 }
 
@@ -687,28 +689,43 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
 
   // 1-2. Coloca o número no campo Pesquisar e aciona a pesquisa rápida.
   anotar(`Pesquisando ${numero}`);
-  try {
-    await aguardarQuadros(tabId, (n) => {
-      const campo = document.querySelector("#txtPesquisaRapida, input[name=txtPesquisaRapida]");
-      if (!campo) return null;
-      campo.focus();
-      campo.value = n;
-      campo.dispatchEvent(new Event("input", { bubbles: true }));
-      const form = campo.form;
-      const lupa = form?.querySelector("img, button, input[type=image], a") || document.querySelector("#spnPesquisaRapida, .pesquisaRapida img");
-      if (form) { try { form.requestSubmit ? form.requestSubmit() : form.submit(); } catch { form.submit(); } }
-      else if (lupa) lupa.click();
-      else return null;
-      return { ok: true };
-    }, [numero], 20000, anotar, "Não encontrei o campo Pesquisar do SEI.");
-  } catch (e) { falhar(e.message); }
-  await espera(2500);
-  try {
-    await aguardarQuadros(tabId, (n) => {
-      const achou = [...document.querySelectorAll("a, span")].some((x) => (x.textContent || "").trim().replace(/^SEI-?/i, "") === n);
-      return achou ? { ok: true } : null;
-    }, [numero], 30000, anotar, `O processo ${numero} não abriu na pesquisa rápida (verifique o número).`);
-  } catch (e) { falhar(e.message); }
+  const pesquisar = (n) => {
+    const campo = document.querySelector("#txtPesquisaRapida, input[name=txtPesquisaRapida]");
+    if (!campo) return null;
+    if (document.querySelector(".infraFundoTransparente, #divInfraModal")?.offsetParent) return null;
+    campo.focus();
+    campo.value = n;
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+    const form = campo.form;
+    const lupa = form?.querySelector("img, button, input[type=image], a") || document.querySelector("#spnPesquisaRapida, .pesquisaRapida img");
+    if (form) { try { form.requestSubmit ? form.requestSubmit() : form.submit(); } catch { form.submit(); } }
+    else if (lupa) lupa.click();
+    else return null;
+    return { ok: true };
+  };
+  const abriu = (n) => {
+    const achou = [...document.querySelectorAll("a, span")].some((x) => (x.textContent || "").trim().replace(/^SEI-?/i, "") === n);
+    return achou ? { ok: true } : null;
+  };
+  let aberto = false;
+  for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
+    try {
+      await aguardarQuadros(tabId, pesquisar, [numero], 10000, anotar, "Não encontrei o campo Pesquisar do SEI.");
+    } catch (e) {
+      // Após o OK a tela pode ficar presa na janela do bloco: recarrega a tela inicial do SEI.
+      if (tentativa === 2) falhar(e.message);
+      anotar("campo Pesquisar indisponível; reabrindo a tela inicial do SEI");
+      await chrome.tabs.update(tabId, { url: `https://${SEI}/sei/controlador.php?acao=procedimento_controlar` }).catch(() => {});
+      await espera(4000);
+      continue;
+    }
+    await espera(2000);
+    try {
+      await aguardarQuadros(tabId, abriu, [numero], 12000, anotar, "");
+      aberto = true;
+    } catch { anotar("pesquisa sem resposta; tentando de novo"); }
+  }
+  if (!aberto) falhar(`O processo ${numero} não abriu na pesquisa rápida (verifique o número).`);
   anotar("processo aberto");
 
   // 3. Com o processo aberto, clica em "Incluir em Bloco" (nunca "de Assinatura").
@@ -749,7 +766,14 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     }, [alvo], 25000, anotar, `Não encontrei o bloco ${alvo} na janela Selecionar Bloco.`);
   } catch (e) { falhar(e.message); }
   anotar(`bloco escolhido: ${r.descricao}`);
-  await espera(2500);
+  await espera(1500);
+  // Aguarda a janela Selecionar Bloco fechar antes de seguir para o próximo processo.
+  const limiteJanela = Date.now() + 15000;
+  while (Date.now() < limiteJanela) {
+    const aberta = await emTodosQuadros(tabId, (a) => ([...document.querySelectorAll("tr")].some((tr) => tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === a)) ? { ok: true } : null), [alvo]);
+    if (!aberta.length) break;
+    await espera(800);
+  }
 
   // 6. Confere mensagens do SEI após o OK.
   const alertas = await emTodosQuadros(tabId, () => (window.__alertaSei ? { ok: true, msg: window.__alertaSei } : null));
