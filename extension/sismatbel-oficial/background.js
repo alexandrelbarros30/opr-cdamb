@@ -716,7 +716,9 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   let aberto = false;
   for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
     try {
-      await aguardarQuadros(tabId, pesquisar, [numero], 3000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
+      // Espera maior: após o OK a página ainda pode estar recarregando; só
+      // recarregamos a tela inicial (lento) se o campo não voltar sozinho.
+      await aguardarQuadros(tabId, pesquisar, [numero], 8000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
     } catch (e) {
       // Após o OK a tela pode ficar presa na janela do bloco: recarrega a tela inicial do SEI.
       if (tentativa === 2) falhar(e.message);
