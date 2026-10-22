@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.5.0');
+  assert.equal(manifest.version, '3.5.1');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -286,4 +286,45 @@ test('direct quick search posts the process number to the captured SEI form', ()
   assert.match(submitted.action, /protocolo_pesquisa_rapida/);
   assert.equal(submitted.children[0].name, 'txtPesquisaRapida');
   assert.equal(submitted.children[0].value, '350007/024399/2026');
+});
+
+test('process opened in a new tab is detected immediately, then closed and the block tab refocused', async () => {
+  const probes = [];
+  const removed = [];
+  const activated = [];
+  let tabs = [{ id: 12, url: 'https://sei.rj.gov.br/sei/controlador.php?acao=rel_bloco_protocolo_listar' }];
+  const window = {}; window.top = window;
+  const context = vm.createContext({
+    chrome: {
+      runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } },
+      tabs: {
+        query: async () => tabs,
+        get: async (id) => tabs.find((t) => t.id === id),
+        remove: async (id) => { removed.push(id); tabs = tabs.filter((t) => t.id !== id); },
+        update: async (id, props) => { if (props.active) activated.push(id); },
+      },
+    },
+    URL, setTimeout, clearTimeout, window, document: { querySelectorAll: () => [] },
+  });
+  vm.runInContext(source('background.js'), context);
+  context.onProbe = (tabId, label) => {
+    probes.push([tabId, label]);
+    if (label === 'pesquisa') { tabs = [...tabs, { id: 99, url: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar' }]; return { ok: true, via: 'lupa' }; }
+    if (label === '' && tabId === 12) throw new Error('bloco tab never shows the process');
+    return { ok: true, descricao: '1444034' };
+  };
+  vm.runInContext(`
+    aguardarQuadros = async (tab, func, args, ms, log, label) => onProbe(tab, 'quadro');
+    aguardarBarraSei = async (tab, func, args, ms, log, label) => onProbe(tab, label.includes('Pesquisar') ? 'pesquisa' : label);
+  `, context);
+  const started = Date.now();
+  const result = await vm.runInContext('incluirBlocoInternoSei("350007/024399/2026", "1444034")', context);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(result.bloco, '1444034');
+  assert.ok(probes.filter(([, l]) => l === 'quadro').every(([id]) => id === 99));
+  assert.deepEqual(removed, [99]);
+  assert.deepEqual(activated, [12]);
+  const next = await vm.runInContext('incluirBlocoInternoSei("350007/018333/2026", "1444034")', context);
+  assert.equal(next.processo, '350007/018333/2026');
+  assert.equal(probes.filter(([, l]) => l === 'pesquisa')[1][0], 12);
 });
