@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.4.9');
+  assert.equal(manifest.version, '3.5.0');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -225,28 +225,44 @@ test('fixed-bar probes run only in frame 0 and do not wait for unrelated frames'
     assert.equal(target.allFrames, undefined);
   }
 });
-test("after block OK, quick search never jumps straight to the heavy home reload", () => {
+test("after block OK, the next search uses the header field first, never history back", () => {
   const src = require("fs").readFileSync(require("path").join(__dirname, "background.js"), "utf8");
   const fn = src.slice(src.indexOf("async function incluirBlocoInternoSei"), src.indexOf("async function temListaBloco"));
-  const back = fn.indexOf("chrome.tabs.goBack(tabId)");
-  const reload = fn.indexOf("acao=procedimento_controlar`");
-  assert.ok(back > 0 && reload > back, "history back must be tried before reloading procedimento_controlar");
-  assert.match(fn, /tentativa === 0 \? 3000/);
+  assert.equal(fn.includes("chrome.tabs.goBack"), false);
+  assert.match(fn, /tentativa === 0 \? 2500/);
   assert.match(fn, /rel_bloco_protocolo_listar\|procedimento_controlar/);
 });
 
-test('with a captured quick-search form, the next search is sent directly without waiting for the field', async () => {
+test('next search types into the block page field and clicks Pesquisa Rapida; captured form is only a fallback', async () => {
   const harness = internalBlockHarness();
   const labels = [];
+  harness.context.mockLabel = (label, name) => labels.push([label, name]);
   vm.runInContext(`
     pesquisaRapidaSei = { action: 'https://sei.rj.gov.br/sei/controlador.php?acao=protocolo_pesquisa_rapida&infra_hash=abc', metodo: 'post', nome: 'txtPesquisaRapida' };
-    aguardarBarraSei = async (tab, func, args, ms, log, label) => { mockLabel(label, func.name); return { ok: true, descricao: '1444034' }; };
+    aguardarBarraSei = async (tab, func, args, ms, log, label) => { mockLabel(label, func.name); return { ok: true, via: 'lupa', descricao: '1444034' }; };
   `, harness.context);
-  harness.context.mockLabel = (label, name) => labels.push([label, name]);
   const result = await harness.run();
   assert.equal(result.bloco, '1444034');
-  assert.equal(labels[0][1], 'pesquisaDiretaSei');
-  assert.ok(!labels.some(([label]) => /campo Pesquisar/.test(label)));
+  assert.equal(labels[0][1], 'pesquisar');
+  assert.ok(!labels.some(([, name]) => name === 'pesquisaDiretaSei'));
+});
+
+test('block page field: types the SEI number and clicks the Pesquisa Rapida button', () => {
+  let clicked = false;
+  const lupa = { click() { clicked = true; }, closest: () => null };
+  const form = { querySelector: (s) => s.includes('PesquisaRapida') ? lupa : null, getAttribute: () => 'controlador.php?acao=protocolo_pesquisa_rapida' };
+  const campo = { value: '', form, focus() {}, dispatchEvent() {}, getClientRects: () => [{}], ownerDocument: null, closest: () => form };
+  const document = { readyState: 'complete', baseURI: 'https://sei.rj.gov.br/sei/', querySelectorAll: (s) => s === 'iframe, frame' ? [] : (s === '#txtPesquisaRapida' ? [campo] : []), querySelector: () => null };
+  campo.ownerDocument = document;
+  const window = {}; window.top = window;
+  const context = vm.createContext({ chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } }, URL, setTimeout, clearTimeout, window, document, Event: class { constructor(t) { this.type = t; } } });
+  const src = source('background.js');
+  const start = src.indexOf('const pesquisar = (n) =>');
+  const end = src.indexOf('// Executa só no quadro principal', start);
+  const r = vm.runInContext(src.slice(start, end) + '; pesquisar("350007/024399/2026")', context);
+  assert.equal(r.via, 'lupa');
+  assert.equal(clicked, true);
+  assert.equal(campo.value, '350007/024399/2026');
 });
 
 test('direct quick search posts the process number to the captured SEI form', () => {
