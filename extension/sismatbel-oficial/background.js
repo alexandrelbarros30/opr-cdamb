@@ -751,6 +751,9 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   // quadros em navegação não seguram a sonda.
   const abriu = (n) => {
     if (window !== window.top) return null;
+    // A listagem do bloco/tela inicial pode mostrar o número sem o processo
+    // ter sido aberto; só conta a tela do processo.
+    if (/rel_bloco_protocolo_listar|procedimento_controlar|bloco_listar/i.test(location.href)) return null;
     const procurar = (doc, prof) => {
       if (!doc || prof > 4) return false;
       if ([...doc.querySelectorAll("a, span")].some((x) => (x.textContent || "").trim().replace(/^SEI-?/i, "") === n)) return true;
