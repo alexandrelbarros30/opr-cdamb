@@ -731,6 +731,34 @@ function pesquisaDiretaSei(n, p) {
 }
 
 // 5º fluxo: pesquisa rápida do processo e inclusão no bloco interno de destino.
+// Procura a tela do processo na aba do bloco e em abas abertas depois da
+// pesquisa. Sondas curtas no quadro principal; retorna a aba que abriu.
+let abaBlocoInternoId = null;
+async function aguardarAbaDoProcesso(tabId, antes, func, args, ms) {
+  const limite = Date.now() + ms;
+  while (Date.now() < limite) {
+    let candidatas = [tabId];
+    try {
+      if (chrome.tabs?.query) {
+        const novas = (await chrome.tabs.query({})).filter((t) => {
+          if (t.id === tabId || antes.has(t.id)) return false;
+          const url = t.url || t.pendingUrl || "";
+          try { return !url || new URL(url).hostname === SEI; } catch { return false; }
+        }).map((t) => t.id);
+        candidatas = [...novas, tabId];
+      }
+    } catch {}
+    for (const id of candidatas) {
+      try {
+        const ok = await aguardarBarraSei(id, func, args, 400, () => {}, "", 100);
+        return { ...ok, tabId: id };
+      } catch {}
+    }
+    await espera(150);
+  }
+  throw new Error("pesquisa sem resposta");
+}
+
 async function incluirBlocoInternoSei(processo, blocoDestino) {
   const log = [];
   const anotar = (t) => { log.push(t); if (log.length > 60) log.shift(); };
@@ -738,8 +766,13 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   const alvo = String(blocoDestino || "1444034").replace(/\D/g, "");
   const numero = String(processo || "").toUpperCase().replace(/^SEI-?/, "").trim();
   if (!/^\d+\/\d+\/\d{4}$/.test(numero)) falhar(`Número de processo inválido: ${processo}`);
-  const tab = await abaSei();
+  // Aba da tela do bloco interno (onde fica o campo Pesquisar). Lembrada entre
+  // processos para nunca pesquisar na aba de um processo já aberto.
+  let tab = abaBlocoInternoId && chrome.tabs?.get ? await chrome.tabs.get(abaBlocoInternoId).catch(() => null) : null;
+  try { if (tab && new URL(tab.url || "").hostname !== SEI) tab = null; } catch { tab = null; }
+  if (!tab) tab = await abaSei();
   const tabId = tab.id;
+  abaBlocoInternoId = tabId;
 
   // 1-2. Coloca o número no campo Pesquisar e aciona a pesquisa rápida.
   anotar(`Pesquisando ${numero}`);
@@ -829,6 +862,9 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     return { ok: true, pesquisa };
   };
   let aberto = false;
+  let tp = tabId; // aba onde o processo abriu (a mesma ou uma aba nova)
+  let abasAntes = new Set();
+  try { if (chrome.tabs?.query) abasAntes = new Set((await chrome.tabs.query({})).map((t) => t.id)); } catch {}
   const direta = await lerPesquisaRapida();
   for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
     try {
@@ -856,92 +892,105 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
       continue;
     }
     try {
-      const ok = await aguardarBarraSei(tabId, abriu, [numero], 12000, anotar, "", 150);
+      // O SEI pode abrir o processo numa aba nova: procura nas duas ao mesmo
+      // tempo, em vez de esperar a aba do bloco até estourar o tempo.
+      const ok = await aguardarAbaDoProcesso(tabId, abasAntes, abriu, [numero], 12000);
       guardarPesquisaRapida(ok.pesquisa);
+      tp = ok.tabId;
+      if (tp !== tabId) anotar("processo aberto em aba nova");
       aberto = true;
     } catch { anotar("pesquisa sem resposta; tentando de novo"); }
   }
   if (!aberto) falhar(`O processo ${numero} não abriu na pesquisa rápida (verifique o número).`);
   anotar("processo aberto");
-
-  // 3. Com o processo aberto, clica em "Incluir em Bloco" (nunca "de Assinatura").
   try {
-    await aguardarQuadros(tabId, (n) => {
-      const rotulo = (x) => [x.getAttribute("title"), x.getAttribute("alt"), x.getAttribute("aria-label"), x.textContent].join(" ").replace(/\s+/g, " ");
-      const el = [...document.querySelectorAll("a, img, button")].find((x) => {
-        const t = rotulo(x);
-        const href = (x.closest("a")?.getAttribute("href") || "") + " " + (x.closest("a")?.getAttribute("onclick") || "");
-        if (/assinatura|reuni/i.test(t) || /bloco_assinatura|bloco_reuniao|acao=bloco_escolher/i.test(href)) return false;
-        return /incluir\s+(em|no)\s+bloco/i.test(t) || /rel_bloco_protocolo_cadastrar/i.test(href);
-      });
-      if (!el) return null;
-      // A barra de comandos fica em ifrVisualizacao e a árvore em ifrArvore:
-      // o processo já foi confirmado acima, então não exige ambos no mesmo quadro.
-      (el.closest("a") || el).click();
-      return { ok: true };
-    }, [numero], 30000, anotar, `O processo ${numero} não abriu ou não encontrei o botão Incluir em Bloco.`, 200);
-  } catch (e) { falhar(e.message); }
-  anotar("abrindo Selecionar Bloco");
 
-  // 4-5. Marca o bloco de destino e clica em OK.
-  let r;
-  try {
-    r = await aguardarQuadros(tabId, (a) => {
-      const linha = [...document.querySelectorAll("tr")].find((tr) => tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === a));
-      if (!linha) return null;
-      const radio = linha.querySelector("input[type=radio]");
-      if (!radio.checked) radio.click();
-      if (!radio.checked) return null;
-      const ok = [...document.querySelectorAll("button, input[type=submit], input[type=button]")].find((b) => /^\s*ok\s*$/i.test(b.textContent || b.value || ""));
-      if (!ok) return null;
-      window.__alertaSei = "";
-      try { window.top.__alertaSei = ""; } catch {}
-      const original = window.alert;
-      window.alert = (m) => { window.__alertaSei = String(m || ""); try { window.top.__alertaSei = window.__alertaSei; } catch {} };
-      setTimeout(() => { window.alert = original; }, 8000);
-      ok.click();
-      return { ok: true, descricao: linha.textContent.replace(/\s+/g, " ").trim() };
-    }, [alvo], 25000, anotar, `Não encontrei o bloco ${alvo} na janela Selecionar Bloco.`, 200);
-  } catch (e) { falhar(e.message); }
-  anotar(`bloco escolhido: ${r.descricao}`);
-  // O SEI mantém linhas/frames ocultos e camadas de fundo (.infraFundoTransparente)
-  // depois do OK. Só a janela Selecionar Bloco VISÍVEL impede a próxima pesquisa;
-  // o fundo genérico não conta. Ausência de resposta nunca confirma inclusão.
-  let fechamento;
-  try {
-    fechamento = await aguardarBarraSei(tabId, (a) => {
-      if (window !== window.top || document.readyState === "loading") return null;
-      const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
-      const dialogoUrl = /rel_bloco_protocolo_cadastrar|bloco_selecionar/i;
-      const janelaAberta = (doc, prof = 0) => {
-        if (!doc || prof > 4) return false;
-        if ([...doc.querySelectorAll("tr")].some((tr) => visivel(tr) && tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === a))) return true;
-        for (const frame of doc.querySelectorAll("iframe, frame")) {
-          if (!visivel(frame)) continue;
-          // Quadros comuns em navegação não são janelas de seleção do bloco.
-          let dialogo = dialogoUrl.test(frame.getAttribute?.("src") || "");
-          try {
-            const interno = frame.contentDocument;
-            if (!dialogo && interno?.location) dialogo = dialogoUrl.test(String(interno.location.href || ""));
-            if (dialogo) return true;
-            if (interno && janelaAberta(interno, prof + 1)) return true;
-          } catch { if (dialogo) return true; }
-        }
-        return false;
-      };
-      return janelaAberta(document) ? null : { ok: true, msg: window.__alertaSei || "" };
-    }, [alvo], 10000, anotar, "O SEI não confirmou o fechamento da janela Selecionar Bloco após o OK.", 150);
-  } catch (e) { falhar(e.message); }
+    // 3. Com o processo aberto, clica em "Incluir em Bloco" (nunca "de Assinatura").
+    try {
+      await aguardarQuadros(tp, (n) => {
+        const rotulo = (x) => [x.getAttribute("title"), x.getAttribute("alt"), x.getAttribute("aria-label"), x.textContent].join(" ").replace(/\s+/g, " ");
+        const el = [...document.querySelectorAll("a, img, button")].find((x) => {
+          const t = rotulo(x);
+          const href = (x.closest("a")?.getAttribute("href") || "") + " " + (x.closest("a")?.getAttribute("onclick") || "");
+          if (/assinatura|reuni/i.test(t) || /bloco_assinatura|bloco_reuniao|acao=bloco_escolher/i.test(href)) return false;
+          return /incluir\s+(em|no)\s+bloco/i.test(t) || /rel_bloco_protocolo_cadastrar/i.test(href);
+        });
+        if (!el) return null;
+        // A barra de comandos fica em ifrVisualizacao e a árvore em ifrArvore:
+        // o processo já foi confirmado acima, então não exige ambos no mesmo quadro.
+        (el.closest("a") || el).click();
+        return { ok: true };
+      }, [numero], 30000, anotar, `O processo ${numero} não abriu ou não encontrei o botão Incluir em Bloco.`, 200);
+    } catch (e) { falhar(e.message); }
+    anotar("abrindo Selecionar Bloco");
 
-  // 6. Confere mensagens do SEI após o OK.
-  const msg = fechamento.msg || "";
-  if (msg) {
-    anotar(`SEI: ${msg}`);
-    if (/j[aá]\s+(consta|est[aá]|inclu)/i.test(msg)) return { processo: numero, bloco: alvo, jaIncluido: true, mensagem: msg, log };
-    if (!/sucesso|inclu[ií]do/i.test(msg)) falhar(`SEI: ${msg}`);
+    // 4-5. Marca o bloco de destino e clica em OK.
+    let r;
+    try {
+      r = await aguardarQuadros(tp, (a) => {
+        const linha = [...document.querySelectorAll("tr")].find((tr) => tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === a));
+        if (!linha) return null;
+        const radio = linha.querySelector("input[type=radio]");
+        if (!radio.checked) radio.click();
+        if (!radio.checked) return null;
+        const ok = [...document.querySelectorAll("button, input[type=submit], input[type=button]")].find((b) => /^\s*ok\s*$/i.test(b.textContent || b.value || ""));
+        if (!ok) return null;
+        window.__alertaSei = "";
+        try { window.top.__alertaSei = ""; } catch {}
+        const original = window.alert;
+        window.alert = (m) => { window.__alertaSei = String(m || ""); try { window.top.__alertaSei = window.__alertaSei; } catch {} };
+        setTimeout(() => { window.alert = original; }, 8000);
+        ok.click();
+        return { ok: true, descricao: linha.textContent.replace(/\s+/g, " ").trim() };
+      }, [alvo], 25000, anotar, `Não encontrei o bloco ${alvo} na janela Selecionar Bloco.`, 200);
+    } catch (e) { falhar(e.message); }
+    anotar(`bloco escolhido: ${r.descricao}`);
+    // O SEI mantém linhas/frames ocultos e camadas de fundo (.infraFundoTransparente)
+    // depois do OK. Só a janela Selecionar Bloco VISÍVEL impede a próxima pesquisa;
+    // o fundo genérico não conta. Ausência de resposta nunca confirma inclusão.
+    let fechamento;
+    try {
+      fechamento = await aguardarBarraSei(tp, (a) => {
+        if (window !== window.top || document.readyState === "loading") return null;
+        const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
+        const dialogoUrl = /rel_bloco_protocolo_cadastrar|bloco_selecionar/i;
+        const janelaAberta = (doc, prof = 0) => {
+          if (!doc || prof > 4) return false;
+          if ([...doc.querySelectorAll("tr")].some((tr) => visivel(tr) && tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === a))) return true;
+          for (const frame of doc.querySelectorAll("iframe, frame")) {
+            if (!visivel(frame)) continue;
+            // Quadros comuns em navegação não são janelas de seleção do bloco.
+            let dialogo = dialogoUrl.test(frame.getAttribute?.("src") || "");
+            try {
+              const interno = frame.contentDocument;
+              if (!dialogo && interno?.location) dialogo = dialogoUrl.test(String(interno.location.href || ""));
+              if (dialogo) return true;
+              if (interno && janelaAberta(interno, prof + 1)) return true;
+            } catch { if (dialogo) return true; }
+          }
+          return false;
+        };
+        return janelaAberta(document) ? null : { ok: true, msg: window.__alertaSei || "" };
+      }, [alvo], 10000, anotar, "O SEI não confirmou o fechamento da janela Selecionar Bloco após o OK.", 150);
+    } catch (e) { falhar(e.message); }
+
+    // 6. Confere mensagens do SEI após o OK.
+    const msg = fechamento.msg || "";
+    if (msg) {
+      anotar(`SEI: ${msg}`);
+      if (/j[aá]\s+(consta|est[aá]|inclu)/i.test(msg)) return { processo: numero, bloco: alvo, jaIncluido: true, mensagem: msg, log };
+      if (!/sucesso|inclu[ií]do/i.test(msg)) falhar(`SEI: ${msg}`);
+    }
+    anotar(`processo incluído no bloco ${alvo}`);
+    return { processo: numero, bloco: alvo, jaIncluido: false, mensagem: msg, log };
+  } finally {
+    // Processo aberto em aba separada: fecha e volta para a tela do bloco
+    // interno, pronta para digitar o próximo SEI no campo Pesquisar.
+    if (tp !== tabId && chrome.tabs?.remove) {
+      await chrome.tabs.remove(tp).catch(() => {});
+      await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+    }
   }
-  anotar(`processo incluído no bloco ${alvo}`);
-  return { processo: numero, bloco: alvo, jaIncluido: false, mensagem: msg, log };
 }
 
 // Garante que a aba informada esteja de novo na listagem do bloco interno,
