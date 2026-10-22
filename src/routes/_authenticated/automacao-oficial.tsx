@@ -422,7 +422,7 @@ function AutomacaoOficial() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "sismatbel-extensao-3.4.4.zip";
+      link.download = "sismatbel-extensao-3.4.5.zip";
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
