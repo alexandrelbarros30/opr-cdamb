@@ -151,17 +151,26 @@ test('retained hidden block rows do not delay closure but visible rows still blo
   assert.equal(harness.check(), null);
 });
 
-test('a visible child dialog blocks closure; a hidden child frame does not', async () => {
+test('a visible block-selection dialog blocks closure; a hidden one does not', async () => {
   const harness = internalBlockHarness();
   await harness.run();
   let visible = true;
   const frame = {
     getClientRects: () => visible ? [{}] : [],
-    contentDocument: { querySelectorAll: (selector) => selector.includes('infraFundo') ? [{ getClientRects: () => [{}] }] : [] },
+    getAttribute: () => '/sei/controlador.php?acao=rel_bloco_protocolo_cadastrar',
+    contentDocument: { querySelectorAll: () => [] },
   };
   harness.document.querySelectorAll = (selector) => selector === 'iframe, frame' ? [frame] : [];
   assert.equal(harness.check(), null);
   visible = false;
+  assert.equal(harness.check().ok, true);
+});
+
+test('a retained visible transparent backdrop does not hold the next search', async () => {
+  const harness = internalBlockHarness();
+  await harness.run();
+  const fundo = { getClientRects: () => [{}] };
+  harness.document.querySelectorAll = (selector) => selector.includes('infraFundoTransparente') || selector.includes('divInfraModal') ? [fundo] : [];
   assert.equal(harness.check().ok, true);
 });
 
