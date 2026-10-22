@@ -698,7 +698,10 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     // o SEI mantém camadas ocultas retidas no DOM após fechar janelas.
     const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
     if (!visivel(campo)) return null;
-    if ([...document.querySelectorAll(".infraFundoTransparente, #divInfraModal")].some(visivel)) return null;
+    // Bloqueio real = algo cobrindo o campo no ponto onde ele está (barra fixa).
+    const rc = campo.getBoundingClientRect();
+    const topo = document.elementFromPoint(rc.left + rc.width / 2, rc.top + rc.height / 2);
+    if (topo && topo !== campo && !campo.contains(topo) && !topo.contains(campo)) return null;
     campo.focus();
     campo.value = n;
     campo.dispatchEvent(new Event("input", { bubbles: true }));
@@ -737,14 +740,16 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   // 3. Com o processo aberto, clica em "Incluir em Bloco" (nunca "de Assinatura").
   try {
     await aguardarQuadros(tabId, (n) => {
-      const texto = document.body?.innerText || "";
+      const rotulo = (x) => [x.getAttribute("title"), x.getAttribute("alt"), x.getAttribute("aria-label"), x.textContent].join(" ").replace(/\s+/g, " ");
       const el = [...document.querySelectorAll("a, img, button")].find((x) => {
-        const t = [x.getAttribute("title"), x.getAttribute("alt"), x.getAttribute("aria-label")].join(" ").trim();
-        return /incluir\s+em\s+bloco/i.test(t) && !/assinatura|reuni/i.test(t);
+        const t = rotulo(x);
+        const href = (x.closest("a")?.getAttribute("href") || "") + " " + (x.closest("a")?.getAttribute("onclick") || "");
+        if (/assinatura|reuni/i.test(t) || /bloco_assinatura|bloco_reuniao|acao=bloco_escolher/i.test(href)) return false;
+        return /incluir\s+(em|no)\s+bloco/i.test(t) || /rel_bloco_protocolo_cadastrar/i.test(href);
       });
       if (!el) return null;
-      // Confere se o processo aberto é o pesquisado (quando a árvore está neste quadro).
-      if (texto && !texto.includes(n) && document.querySelector("#divArvore, #frmArvore")) return null;
+      // A barra de comandos fica em ifrVisualizacao e a árvore em ifrArvore:
+      // o processo já foi confirmado acima, então não exige ambos no mesmo quadro.
       (el.closest("a") || el).click();
       return { ok: true };
     }, [numero], 30000, anotar, `O processo ${numero} não abriu ou não encontrei o botão Incluir em Bloco.`, 200);
@@ -788,7 +793,7 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
         return false;
       };
       return janelaAberta(document) ? null : { ok: true };
-    }, [alvo], 15000, anotar, "O SEI não confirmou o fechamento da janela Selecionar Bloco após o OK.", 200);
+    }, [alvo], 10000, anotar, "O SEI não confirmou o fechamento da janela Selecionar Bloco após o OK.", 200);
   } catch (e) { falhar(e.message); }
 
   // 6. Confere mensagens do SEI após o OK.
