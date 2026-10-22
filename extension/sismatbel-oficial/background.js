@@ -741,19 +741,21 @@ async function aguardarAbaDoProcesso(tabId, antes, func, args, ms) {
     try {
       if (chrome.tabs?.query) {
         const novas = (await chrome.tabs.query({})).filter((t) => {
-          if (t.id === tabId || antes.has(t.id)) return false;
+          if (t.id === tabId) return false;
           const url = t.url || t.pendingUrl || "";
-          try { return !url || new URL(url).hostname === SEI; } catch { return false; }
+          try { return (!url && !antes.has(t.id)) || new URL(url).hostname === SEI; } catch { return false; }
         }).map((t) => t.id);
         candidatas = [...novas, tabId];
       }
     } catch {}
-    for (const id of candidatas) {
-      try {
+    // A Pesquisa Rápida também pode reutilizar uma aba antiga. Uma aba lenta
+    // não pode segurar a resposta de outra que já contém o processo correto.
+    try {
+      return await Promise.any(candidatas.map(async (id) => {
         const ok = await aguardarBarraSei(id, func, args, 400, () => {}, "", 100);
         return { ...ok, tabId: id };
-      } catch {}
-    }
+      }));
+    } catch {}
     await espera(150);
   }
   throw new Error("pesquisa sem resposta");
@@ -777,7 +779,7 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   // 1-2. Coloca o número no campo Pesquisar e aciona a pesquisa rápida.
   anotar(`Pesquisando ${numero}`);
   const pesquisar = (n) => {
-    if (window !== window.top || document.readyState === "loading") return null;
+    if (window !== window.top) return null;
     const capturar = (doc) => {
       try {
         const f = doc.querySelector("form#frmProtocoloPesquisaRapida, form[action*=pesquisa_rapida i]") || doc.querySelector("#txtPesquisaRapida")?.form;
@@ -866,41 +868,24 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   let abasAntes = new Set();
   try { if (chrome.tabs?.query) abasAntes = new Set((await chrome.tabs.query({})).map((t) => t.id)); } catch {}
   const direta = await lerPesquisaRapida();
-  for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
+  try {
     try {
-      if (tentativa < 2) {
-        // Imediato: campo Pesquisar do cabeçalho da tela atual (inclusive a
-        // tela do bloco interno após o OK) + botão Pesquisa Rápida.
-        try {
-          const r = await aguardarBarraSei(tabId, pesquisar, [numero], tentativa === 0 ? 2500 : 4000, anotar, "Não encontrei o campo Pesquisar do SEI.", 100);
-          guardarPesquisaRapida(r.pesquisa);
-          anotar(`pesquisa rápida pelo campo Pesquisar (${r.via})`);
-        } catch (e) {
-          if (!direta) throw e;
-          // Contingência sem recarregar: envia a Pesquisa Rápida capturada.
-          await aguardarBarraSei(tabId, pesquisaDiretaSei, [numero, direta], 2000, anotar, "Não consegui enviar a Pesquisa Rápida.", 100);
-          anotar("pesquisa rápida enviada direto");
-        }
-      } else {
-        anotar("campo Pesquisar indisponível; reabrindo a tela inicial do SEI");
-        await chrome.tabs.update(tabId, { url: `https://${SEI}/sei/controlador.php?acao=procedimento_controlar` }).catch(() => {});
-        const r = await aguardarBarraSei(tabId, pesquisar, [numero], 15000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
-        guardarPesquisaRapida(r.pesquisa);
-      }
+      const r = await aguardarBarraSei(tabId, pesquisar, [numero], 2500, anotar, "Não encontrei o campo Pesquisar do SEI.", 100);
+      guardarPesquisaRapida(r.pesquisa);
+      anotar(`pesquisa rápida pelo campo Pesquisar (${r.via})`);
     } catch (e) {
-      if (tentativa === 2) falhar(e.message);
-      continue;
+      if (!direta) throw e;
+      await aguardarBarraSei(tabId, pesquisaDiretaSei, [numero, direta], 2000, anotar, "Não consegui enviar a Pesquisa Rápida.", 100);
+      anotar("pesquisa rápida enviada direto");
     }
-    try {
-      // O SEI pode abrir o processo numa aba nova: procura nas duas ao mesmo
-      // tempo, em vez de esperar a aba do bloco até estourar o tempo.
-      const ok = await aguardarAbaDoProcesso(tabId, abasAntes, abriu, [numero], 12000);
-      guardarPesquisaRapida(ok.pesquisa);
-      tp = ok.tabId;
-      if (tp !== tabId) anotar("processo aberto em aba nova");
-      aberto = true;
-    } catch { anotar("pesquisa sem resposta; tentando de novo"); }
-  }
+    // Pesquisa enviada uma única vez. Não repetir cliques ou recarregar a
+    // listagem quando a confirmação estiver em outra aba do navegador.
+    const ok = await aguardarAbaDoProcesso(tabId, abasAntes, abriu, [numero], 12000);
+    guardarPesquisaRapida(ok.pesquisa);
+    tp = ok.tabId;
+    if (tp !== tabId) anotar("processo localizado em outra aba");
+    aberto = true;
+  } catch (e) { falhar(e.message); }
   if (!aberto) falhar(`O processo ${numero} não abriu na pesquisa rápida (verifique o número).`);
   anotar("processo aberto");
   try {
@@ -951,7 +936,7 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     let fechamento;
     try {
       fechamento = await aguardarBarraSei(tp, (a) => {
-        if (window !== window.top || document.readyState === "loading") return null;
+        if (window !== window.top) return null;
         const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
         const dialogoUrl = /rel_bloco_protocolo_cadastrar|bloco_selecionar/i;
         const janelaAberta = (doc, prof = 0) => {

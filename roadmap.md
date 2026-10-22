@@ -1,5 +1,7 @@
 # Otimização da extensão SEI
 
+- [ ] 3.5.2: eliminar sondas sequenciais e repesquisas; testar duas inclusões e empacotar. Tempo no SEI real depende de teste pelo operador.
+
 - [x] Carregar o leitor SEI somente quando solicitado e evitar reinjeções e recarregamentos.
 - [x] Reduzir leituras repetidas de tabelas sem alterar os fluxos de automação.
 - [x] Validar comunicação e leitura com testes locais e empacotar a versão 3.4.1.
