@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.5.1');
+  assert.equal(manifest.version, '3.5.2');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -225,12 +225,19 @@ test('fixed-bar probes run only in frame 0 and do not wait for unrelated frames'
     assert.equal(target.allFrames, undefined);
   }
 });
-test("after block OK, the next search uses the header field first, never history back", () => {
-  const src = require("fs").readFileSync(require("path").join(__dirname, "background.js"), "utf8");
-  const fn = src.slice(src.indexOf("async function incluirBlocoInternoSei"), src.indexOf("async function temListaBloco"));
-  assert.equal(fn.includes("chrome.tabs.goBack"), false);
-  assert.match(fn, /tentativa === 0 \? 2500/);
-  assert.match(fn, /rel_bloco_protocolo_listar\|procedimento_controlar/);
+test('a missing process confirmation does not repeat search or reload the list', async () => {
+  const harness = internalBlockHarness();
+  let searches = 0;
+  let updates = 0;
+  harness.context.chrome.tabs = { update: async () => { updates++; } };
+  harness.context.countSearch = () => { searches++; };
+  vm.runInContext(`
+    aguardarBarraSei = async () => { countSearch(); return { ok: true, via: 'lupa' }; };
+    aguardarAbaDoProcesso = async () => { throw new Error('pesquisa sem resposta'); };
+  `, harness.context);
+  await assert.rejects(harness.run(), /pesquisa sem resposta/);
+  assert.equal(searches, 1);
+  assert.equal(updates, 0);
 });
 
 test('next search types into the block page field and clicks Pesquisa Rapida; captured form is only a fallback', async () => {
@@ -327,4 +334,50 @@ test('process opened in a new tab is detected immediately, then closed and the b
   const next = await vm.runInContext('incluirBlocoInternoSei("350007/018333/2026", "1444034")', context);
   assert.equal(next.processo, '350007/018333/2026');
   assert.equal(probes.filter(([, l]) => l === 'pesquisa')[1][0], 12);
+});
+
+test('a reused process tab responds without waiting for a stalled new tab', async () => {
+  const probes = [];
+  const context = vm.createContext({
+    chrome: {
+      runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } },
+      tabs: { query: async () => [
+        { id: 12, url: 'https://sei.rj.gov.br/sei/bloco' },
+        { id: 99, url: 'https://sei.rj.gov.br/sei/processo' },
+        { id: 25, url: 'https://sei.rj.gov.br/sei/processo' },
+      ] },
+    }, URL, setTimeout, clearTimeout,
+    probe: async (id) => {
+      probes.push(id);
+      if (id === 99) return new Promise(() => {});
+      if (id === 25) return { ok: true };
+      throw new Error('listagem');
+    },
+  });
+  vm.runInContext(source('background.js'), context);
+  vm.runInContext('aguardarBarraSei = probe;', context);
+  const result = await Promise.race([
+    vm.runInContext('aguardarAbaDoProcesso(12, new Set([12, 25]), () => null, [], 12000)', context),
+    new Promise((_, reject) => { const t = setTimeout(() => reject(new Error('waiting on stalled tab')), 500); t.unref(); }),
+  ]);
+  assert.equal(result.tabId, 25);
+  assert.deepEqual(probes, [99, 25, 12]);
+});
+
+test('visible quick-search field works while unrelated resources still load', () => {
+  let clicks = 0;
+  const lupa = { closest: () => null, click: () => { clicks++; } };
+  const form = { querySelector: () => lupa, getAttribute: () => null };
+  const campo = { value: '', form, closest: () => form, focus() {}, dispatchEvent() {}, getClientRects: () => [{}] };
+  const document = { readyState: 'loading', querySelectorAll: (s) => s === '#txtPesquisaRapida' ? [campo] : [], querySelector: () => null };
+  campo.ownerDocument = document;
+  const window = {}; window.top = window;
+  const context = vm.createContext({ window, document, Event: class {} });
+  const src = source('background.js');
+  const start = src.indexOf('const pesquisar = (n) =>');
+  const end = src.indexOf('// Executa só no quadro principal', start);
+  const result = vm.runInContext(src.slice(start, end) + '; pesquisar("350007/018333/2026")', context);
+  assert.equal(result.via, 'lupa');
+  assert.equal(campo.value, '350007/018333/2026');
+  assert.equal(clicks, 1);
 });
