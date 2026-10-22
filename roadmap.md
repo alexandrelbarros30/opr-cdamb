@@ -4,4 +4,4 @@
 - [x] Reduzir leituras repetidas de tabelas sem alterar os fluxos de automação.
 - [x] Validar comunicação e leitura com testes locais e empacotar a versão 3.4.1.
 - [x] Reduzir a espera entre inclusões no bloco interno, testar a sequência e empacotar a versão 3.4.3.
-- [ ] Consultar a barra fixa e confirmar fechamento sem aguardar quadros em navegação; testar e empacotar 3.4.6.
+- [x] Consultar a barra fixa e confirmar fechamento sem aguardar quadros em navegação; 10 testes locais aprovados e pacote 3.4.6 verificado. Tempo no SEI real ainda não verificado.
