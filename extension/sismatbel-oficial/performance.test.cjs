@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.4.8');
+  assert.equal(manifest.version, '3.4.9');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -233,4 +233,41 @@ test("after block OK, quick search never jumps straight to the heavy home reload
   assert.ok(back > 0 && reload > back, "history back must be tried before reloading procedimento_controlar");
   assert.match(fn, /tentativa === 0 \? 3000/);
   assert.match(fn, /rel_bloco_protocolo_listar\|procedimento_controlar/);
+});
+
+test('with a captured quick-search form, the next search is sent directly without waiting for the field', async () => {
+  const harness = internalBlockHarness();
+  const labels = [];
+  vm.runInContext(`
+    pesquisaRapidaSei = { action: 'https://sei.rj.gov.br/sei/controlador.php?acao=protocolo_pesquisa_rapida&infra_hash=abc', metodo: 'post', nome: 'txtPesquisaRapida' };
+    aguardarBarraSei = async (tab, func, args, ms, log, label) => { mockLabel(label, func.name); return { ok: true, descricao: '1444034' }; };
+  `, harness.context);
+  harness.context.mockLabel = (label, name) => labels.push([label, name]);
+  const result = await harness.run();
+  assert.equal(result.bloco, '1444034');
+  assert.equal(labels[0][1], 'pesquisaDiretaSei');
+  assert.ok(!labels.some(([label]) => /campo Pesquisar/.test(label)));
+});
+
+test('direct quick search posts the process number to the captured SEI form', () => {
+  const created = [];
+  let submitted = null;
+  const document = {
+    body: { appendChild: (el) => created.push(el) },
+    createElement: (tag) => ({ tag, style: {}, children: [], appendChild(c) { this.children.push(c); } }),
+  };
+  const window = {}; window.top = window;
+  const context = vm.createContext({
+    chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } },
+    URL, setTimeout, clearTimeout, window, document,
+    HTMLFormElement: { prototype: { submit() { submitted = this; } } },
+  });
+  vm.runInContext(source('background.js'), context);
+  const r = vm.runInContext(`pesquisaDiretaSei('350007/024399/2026', { action: 'https://sei.rj.gov.br/sei/controlador.php?acao=protocolo_pesquisa_rapida&infra_hash=abc', metodo: 'post', nome: 'txtPesquisaRapida' })`, context);
+  assert.equal(r.via, 'direta');
+  assert.equal(submitted, created[0]);
+  assert.equal(submitted.method, 'post');
+  assert.match(submitted.action, /protocolo_pesquisa_rapida/);
+  assert.equal(submitted.children[0].name, 'txtPesquisaRapida');
+  assert.equal(submitted.children[0].value, '350007/024399/2026');
 });

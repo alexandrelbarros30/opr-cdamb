@@ -697,6 +697,39 @@ async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numer
   return { numero: escolhido.numero, blocoAssinatura: alvoBloco, log };
 }
 
+// Endereço do formulário de Pesquisa Rápida do SEI (com infra_hash da sessão),
+// capturado da barra fixa de uma tela de processo. Com ele, a próxima pesquisa
+// é enviada direto, sem esperar o campo Pesquisar nem recarregar a tela inicial.
+let pesquisaRapidaSei = null;
+async function lerPesquisaRapida() {
+  if (pesquisaRapidaSei) return pesquisaRapidaSei;
+  try { pesquisaRapidaSei = (await chrome.storage.session.get("pesquisaRapidaSei")).pesquisaRapidaSei || null; } catch {}
+  return pesquisaRapidaSei;
+}
+function guardarPesquisaRapida(p) {
+  if (!p || !p.action || !/^https:\/\/sei\.rj\.gov\.br\//i.test(p.action)) return;
+  pesquisaRapidaSei = p;
+  try { chrome.storage.session.set({ pesquisaRapidaSei: p }).catch(() => {}); } catch {}
+}
+
+// Envia a Pesquisa Rápida criando o formulário no quadro principal.
+// Funciona em qualquer tela do SEI (inclusive rel_bloco_protocolo_listar).
+function pesquisaDiretaSei(n, p) {
+  if (window !== window.top || !document.body || !p || !p.action) return null;
+  const form = document.createElement("form");
+  form.method = p.metodo || "post";
+  form.action = p.action;
+  form.style.display = "none";
+  const campo = document.createElement("input");
+  campo.type = "hidden";
+  campo.name = p.nome || "txtPesquisaRapida";
+  campo.value = n;
+  form.appendChild(campo);
+  document.body.appendChild(form);
+  HTMLFormElement.prototype.submit.call(form);
+  return { ok: true, via: "direta" };
+}
+
 // 5º fluxo: pesquisa rápida do processo e inclusão no bloco interno de destino.
 async function incluirBlocoInternoSei(processo, blocoDestino) {
   const log = [];
@@ -712,6 +745,14 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   anotar(`Pesquisando ${numero}`);
   const pesquisar = (n) => {
     if (window !== window.top || document.readyState === "loading") return null;
+    const capturar = (doc) => {
+      try {
+        const f = doc.querySelector("form#frmProtocoloPesquisaRapida, form[action*=pesquisa_rapida i]") || doc.querySelector("#txtPesquisaRapida")?.form;
+        if (!f || !f.getAttribute("action")) return null;
+        const c = f.querySelector("input[type=text], input[type=search], input:not([type])");
+        return { action: new URL(f.getAttribute("action"), doc.baseURI).href, metodo: (f.getAttribute("method") || "post").toLowerCase(), nome: c?.name || "txtPesquisaRapida" };
+      } catch { return null; }
+    };
     // Após o OK o SEI cai em rel_bloco_protocolo_listar, cuja barra fixa pode
     // usar outro id/nome ou deixar o campo recolhido. Aceita as variações do
     // campo Pesquisar (inclusive oculto) e envia pelo formulário, Enter ou lupa.
@@ -731,6 +772,7 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     }
     if (!campo) return null;
     const doc = campo.ownerDocument;
+    const pesquisa = capturar(doc);
     try { campo.focus(); } catch {}
     campo.value = n;
     campo.dispatchEvent(new Event("input", { bubbles: true }));
@@ -738,14 +780,14 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     const form = campo.form || campo.closest("form");
     if (form) {
       try { form.requestSubmit ? form.requestSubmit() : form.submit(); } catch { try { form.submit(); } catch { return null; } }
-      return { ok: true, via: "form" };
+      return { ok: true, via: "form", pesquisa };
     }
     const lupa = doc.querySelector("#spnPesquisaRapida, #imgPesquisaRapida, .pesquisaRapida img, [id*=PesquisaRapida i] img, a[onclick*=PesquisaRapida i], img[title*=Pesquis i]");
-    if (lupa) { (lupa.closest("a") || lupa).click(); return { ok: true, via: "lupa" }; }
+    if (lupa) { (lupa.closest("a") || lupa).click(); return { ok: true, via: "lupa", pesquisa }; }
     for (const tipo of ["keydown", "keypress", "keyup"]) {
       campo.dispatchEvent(new KeyboardEvent(tipo, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
     }
-    return { ok: true, via: "enter" };
+    return { ok: true, via: "enter", pesquisa };
   };
   // Executa só no quadro principal e lê os quadros internos diretamente:
   // quadros em navegação não seguram a sonda.
@@ -762,27 +804,46 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
       }
       return false;
     };
-    return procurar(document, 0) ? { ok: true } : null;
+    if (!procurar(document, 0)) return null;
+    // Guarda o formulário da barra fixa para a próxima pesquisa ser direta.
+    let pesquisa = null;
+    try {
+      const f = document.querySelector("form#frmProtocoloPesquisaRapida, form[action*=pesquisa_rapida i]") || document.querySelector("#txtPesquisaRapida")?.form;
+      if (f && f.getAttribute("action")) {
+        const c = f.querySelector("input[type=text], input[type=search], input:not([type])");
+        pesquisa = { action: new URL(f.getAttribute("action"), document.baseURI).href, metodo: (f.getAttribute("method") || "post").toLowerCase(), nome: c?.name || "txtPesquisaRapida" };
+      }
+    } catch {}
+    return { ok: true, pesquisa };
   };
   let aberto = false;
+  const direta = await lerPesquisaRapida();
   for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
     try {
-      await aguardarBarraSei(tabId, pesquisar, [numero], tentativa === 0 ? 3000 : 5000, anotar, "Não encontrei o campo Pesquisar do SEI.", 120);
+      if (direta && tentativa === 0) {
+        // Caminho rápido: não procura o campo (ausente em rel_bloco_protocolo_listar).
+        await aguardarBarraSei(tabId, pesquisaDiretaSei, [numero, direta], 2000, anotar, "Não consegui enviar a Pesquisa Rápida.", 100);
+        anotar("pesquisa rápida enviada direto");
+      } else {
+        const r = await aguardarBarraSei(tabId, pesquisar, [numero], tentativa === 0 ? 3000 : 5000, anotar, "Não encontrei o campo Pesquisar do SEI.", 120);
+        guardarPesquisaRapida(r.pesquisa);
+      }
     } catch (e) {
       if (tentativa === 2) falhar(e.message);
-      if (tentativa === 0) {
+      if (tentativa === 0 && !direta) {
         // Volta pelo histórico (rápido, usa cache) em vez de recarregar a
         // tela inicial pesada do SEI.
         anotar("campo Pesquisar indisponível; voltando pelo histórico");
         await chrome.tabs.goBack(tabId).catch(() => {});
-      } else {
+      } else if (tentativa === 1) {
         anotar("campo Pesquisar indisponível; reabrindo a tela inicial do SEI");
         await chrome.tabs.update(tabId, { url: `https://${SEI}/sei/controlador.php?acao=procedimento_controlar` }).catch(() => {});
       }
       continue;
     }
     try {
-      await aguardarBarraSei(tabId, abriu, [numero], 12000, anotar, "", 200);
+      const ok = await aguardarBarraSei(tabId, abriu, [numero], 12000, anotar, "", 200);
+      guardarPesquisaRapida(ok.pesquisa);
       aberto = true;
     } catch { anotar("pesquisa sem resposta; tentando de novo"); }
   }
