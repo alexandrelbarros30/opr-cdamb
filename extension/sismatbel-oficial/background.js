@@ -549,6 +549,25 @@ async function aguardarQuadros(tabId, func, args, ms, anotar, rotulo, intervalo 
   throw e;
 }
 
+// A barra fixa não depende do carregamento dos quadros da árvore/documento.
+async function aguardarBarraSei(tabId, func, args, ms, anotar, rotulo, intervalo = 200) {
+  const limite = Date.now() + ms;
+  while (Date.now() < limite) {
+    let timer;
+    const resultados = await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: "MAIN", func, args }).catch(() => []),
+      new Promise((resolve) => { timer = setTimeout(() => resolve([]), Math.min(1000, limite - Date.now())); }),
+    ]);
+    clearTimeout(timer);
+    const ok = (resultados || []).map((x) => x.result).find((x) => x?.ok);
+    if (ok) return ok;
+    if (Date.now() < limite) await espera(intervalo);
+  }
+  const erro = new Error(rotulo);
+  erro.log = [];
+  throw erro;
+}
+
 // 4º fluxo: inclui o Despacho (autorização) no bloco de assinatura.
 async function incluirBlocoAssinaturaSei(processo, bloco, blocoAssinatura, numeroDespacho) {
   const log = [];
@@ -721,7 +740,7 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     try {
       // Espera maior: após o OK a página ainda pode estar recarregando; só
       // recarregamos a tela inicial (lento) se o campo não voltar sozinho.
-      await aguardarQuadros(tabId, pesquisar, [numero], 8000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
+      await aguardarBarraSei(tabId, pesquisar, [numero], 8000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
     } catch (e) {
       // Após o OK a tela pode ficar presa na janela do bloco: recarrega a tela inicial do SEI.
       if (tentativa === 2) falhar(e.message);
@@ -778,8 +797,9 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   anotar(`bloco escolhido: ${r.descricao}`);
   // O SEI mantém linhas/frames ocultos depois do OK. Só a janela VISÍVEL
   // impede a próxima pesquisa; ausência de resposta nunca confirma inclusão.
+  let fechamento;
   try {
-    await aguardarQuadros(tabId, (a) => {
+    fechamento = await aguardarBarraSei(tabId, (a) => {
       if (window !== window.top || document.readyState === "loading") return null;
       const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
       const janelaAberta = (doc) => {
@@ -787,18 +807,22 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
         if ([...doc.querySelectorAll(".infraFundoTransparente, #divInfraModal")].some(visivel)) return true;
         for (const frame of doc.querySelectorAll("iframe, frame")) {
           if (!visivel(frame)) continue;
-          try { if (!frame.contentDocument || janelaAberta(frame.contentDocument)) return true; }
-          catch { return true; }
+          // Quadros comuns em navegação não são janelas de seleção do bloco.
+          const dialogo = /rel_bloco_protocolo_cadastrar|bloco_selecionar/i.test(frame.getAttribute?.("src") || "");
+          try {
+            if (frame.contentDocument) {
+              if (janelaAberta(frame.contentDocument)) return true;
+            } else if (dialogo) return true;
+          } catch { if (dialogo) return true; }
         }
         return false;
       };
-      return janelaAberta(document) ? null : { ok: true };
+      return janelaAberta(document) ? null : { ok: true, msg: window.__alertaSei || "" };
     }, [alvo], 10000, anotar, "O SEI não confirmou o fechamento da janela Selecionar Bloco após o OK.", 200);
   } catch (e) { falhar(e.message); }
 
   // 6. Confere mensagens do SEI após o OK.
-  const alertas = await emTodosQuadros(tabId, () => (window.__alertaSei ? { ok: true, msg: window.__alertaSei } : null));
-  const msg = alertas.map((x) => x.msg).find(Boolean) || "";
+  const msg = fechamento.msg || "";
   if (msg) {
     anotar(`SEI: ${msg}`);
     if (/j[aá]\s+(consta|est[aá]|inclu)/i.test(msg)) return { processo: numero, bloco: alvo, jaIncluido: true, mensagem: msg, log };

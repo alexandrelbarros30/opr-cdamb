@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.4.5');
+  assert.equal(manifest.version, '3.4.6');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -114,6 +114,7 @@ function internalBlockHarness() {
   vm.runInContext(`
     abaSei = async () => ({ id: 12 });
     aguardarQuadros = mockStep;
+    aguardarBarraSei = mockStep;
     emTodosQuadros = async () => [];
     espera = async (ms) => mockWait(ms);
   `, context);
