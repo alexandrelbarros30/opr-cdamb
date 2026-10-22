@@ -787,6 +787,7 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
       const ok = [...document.querySelectorAll("button, input[type=submit], input[type=button]")].find((b) => /^\s*ok\s*$/i.test(b.textContent || b.value || ""));
       if (!ok) return null;
       window.__alertaSei = "";
+      try { window.top.__alertaSei = ""; } catch {}
       const original = window.alert;
       window.alert = (m) => { window.__alertaSei = String(m || ""); try { window.top.__alertaSei = window.__alertaSei; } catch {} };
       setTimeout(() => { window.alert = original; }, 8000);
