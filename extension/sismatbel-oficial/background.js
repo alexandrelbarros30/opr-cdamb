@@ -753,16 +753,25 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
         return { action: new URL(f.getAttribute("action"), doc.baseURI).href, metodo: (f.getAttribute("method") || "post").toLowerCase(), nome: c?.name || "txtPesquisaRapida" };
       } catch { return null; }
     };
-    // Após o OK o SEI cai em rel_bloco_protocolo_listar, cuja barra fixa pode
-    // usar outro id/nome ou deixar o campo recolhido. Aceita as variações do
-    // campo Pesquisar (inclusive oculto) e envia pelo formulário, Enter ou lupa.
+    // Após o OK o SEI cai em rel_bloco_protocolo_listar, que tem o campo
+    // Pesquisar no cabeçalho (canto superior direito). Usa esse campo da
+    // própria tela: digita o próximo SEI e aciona a lupa "Pesquisa Rápida".
     const seletores = [
       "#txtPesquisaRapida", "input[name=txtPesquisaRapida]",
       "input[id*=PesquisaRapida i]", "input[name*=PesquisaRapida i]",
       "form[id*=PesquisaRapida i] input[type=text]", "form[action*=pesquisa_rapida i] input[type=text]",
       "input[type=text][placeholder*=Pesquis i]", "input[type=search]",
     ];
-    const achar = (doc) => { for (const s of seletores) { try { const c = doc.querySelector(s); if (c) return c; } catch {} } return null; };
+    const visivel = (el) => { try { return el.getClientRects().length > 0; } catch { return false; } };
+    const achar = (doc) => {
+      let reserva = null;
+      for (const s of seletores) {
+        try {
+          for (const c of doc.querySelectorAll(s)) { if (visivel(c)) return c; reserva = reserva || c; }
+        } catch {}
+      }
+      return reserva;
+    };
     let campo = achar(document);
     if (!campo) {
       for (const f of document.querySelectorAll("iframe, frame")) {
@@ -778,12 +787,15 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     campo.dispatchEvent(new Event("input", { bubbles: true }));
     campo.dispatchEvent(new Event("change", { bubbles: true }));
     const form = campo.form || campo.closest("form");
+    // Botão/lupa "Pesquisa Rápida" ao lado do campo (como o usuário faz).
+    const escopo = form || campo.parentElement || doc;
+    const lupa = escopo.querySelector("#spnPesquisaRapida, #imgPesquisaRapida, [id*=PesquisaRapida i] img, img[title*=Pesquisa i], a[title*=Pesquisa i], button[title*=Pesquisa i], a[onclick*=PesquisaRapida i], input[type=image], button[type=submit]")
+      || doc.querySelector("#spnPesquisaRapida, #imgPesquisaRapida, img[title*=Pesquisa R i], a[onclick*=PesquisaRapida i]");
+    if (lupa && lupa !== campo) { (lupa.closest("a, button") || lupa).click(); return { ok: true, via: "lupa", pesquisa }; }
     if (form) {
       try { form.requestSubmit ? form.requestSubmit() : form.submit(); } catch { try { form.submit(); } catch { return null; } }
       return { ok: true, via: "form", pesquisa };
     }
-    const lupa = doc.querySelector("#spnPesquisaRapida, #imgPesquisaRapida, .pesquisaRapida img, [id*=PesquisaRapida i] img, a[onclick*=PesquisaRapida i], img[title*=Pesquis i]");
-    if (lupa) { (lupa.closest("a") || lupa).click(); return { ok: true, via: "lupa", pesquisa }; }
     for (const tipo of ["keydown", "keypress", "keyup"]) {
       campo.dispatchEvent(new KeyboardEvent(tipo, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
     }
@@ -820,29 +832,31 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   const direta = await lerPesquisaRapida();
   for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
     try {
-      if (direta && tentativa === 0) {
-        // Caminho rápido: não procura o campo (ausente em rel_bloco_protocolo_listar).
-        await aguardarBarraSei(tabId, pesquisaDiretaSei, [numero, direta], 2000, anotar, "Não consegui enviar a Pesquisa Rápida.", 100);
-        anotar("pesquisa rápida enviada direto");
+      if (tentativa < 2) {
+        // Imediato: campo Pesquisar do cabeçalho da tela atual (inclusive a
+        // tela do bloco interno após o OK) + botão Pesquisa Rápida.
+        try {
+          const r = await aguardarBarraSei(tabId, pesquisar, [numero], tentativa === 0 ? 2500 : 4000, anotar, "Não encontrei o campo Pesquisar do SEI.", 100);
+          guardarPesquisaRapida(r.pesquisa);
+          anotar(`pesquisa rápida pelo campo Pesquisar (${r.via})`);
+        } catch (e) {
+          if (!direta) throw e;
+          // Contingência sem recarregar: envia a Pesquisa Rápida capturada.
+          await aguardarBarraSei(tabId, pesquisaDiretaSei, [numero, direta], 2000, anotar, "Não consegui enviar a Pesquisa Rápida.", 100);
+          anotar("pesquisa rápida enviada direto");
+        }
       } else {
-        const r = await aguardarBarraSei(tabId, pesquisar, [numero], tentativa === 0 ? 3000 : 5000, anotar, "Não encontrei o campo Pesquisar do SEI.", 120);
+        anotar("campo Pesquisar indisponível; reabrindo a tela inicial do SEI");
+        await chrome.tabs.update(tabId, { url: `https://${SEI}/sei/controlador.php?acao=procedimento_controlar` }).catch(() => {});
+        const r = await aguardarBarraSei(tabId, pesquisar, [numero], 15000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
         guardarPesquisaRapida(r.pesquisa);
       }
     } catch (e) {
       if (tentativa === 2) falhar(e.message);
-      if (tentativa === 0 && !direta) {
-        // Volta pelo histórico (rápido, usa cache) em vez de recarregar a
-        // tela inicial pesada do SEI.
-        anotar("campo Pesquisar indisponível; voltando pelo histórico");
-        await chrome.tabs.goBack(tabId).catch(() => {});
-      } else if (tentativa === 1) {
-        anotar("campo Pesquisar indisponível; reabrindo a tela inicial do SEI");
-        await chrome.tabs.update(tabId, { url: `https://${SEI}/sei/controlador.php?acao=procedimento_controlar` }).catch(() => {});
-      }
       continue;
     }
     try {
-      const ok = await aguardarBarraSei(tabId, abriu, [numero], 12000, anotar, "", 200);
+      const ok = await aguardarBarraSei(tabId, abriu, [numero], 12000, anotar, "", 150);
       guardarPesquisaRapida(ok.pesquisa);
       aberto = true;
     } catch { anotar("pesquisa sem resposta; tentando de novo"); }
