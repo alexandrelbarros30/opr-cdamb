@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.4.5');
+  assert.equal(manifest.version, '3.4.6');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -114,6 +114,7 @@ function internalBlockHarness() {
   vm.runInContext(`
     abaSei = async () => ({ id: 12 });
     aguardarQuadros = mockStep;
+    aguardarBarraSei = mockStep;
     emTodosQuadros = async () => [];
     espera = async (ms) => mockWait(ms);
   `, context);
@@ -168,4 +169,50 @@ test('unconfirmed closure stays an error rather than marking the process include
   const harness = internalBlockHarness();
   harness.fail();
   await assert.rejects(harness.run(), /Janela ainda aberta/);
+});
+
+test('ordinary navigating frames do not hold closure; an unreadable selection dialog does', async () => {
+  const harness = internalBlockHarness();
+  await harness.run();
+  let src = '/sei/controlador.php?acao=procedimento_visualizar';
+  const frame = {
+    getClientRects: () => [{}],
+    getAttribute: () => src,
+    contentDocument: null,
+  };
+  harness.document.querySelectorAll = (selector) => selector === 'iframe, frame' ? [frame] : [];
+  assert.equal(harness.check().ok, true);
+  src = '/sei/controlador.php?acao=rel_bloco_protocolo_cadastrar';
+  assert.equal(harness.check(), null);
+});
+
+test('closure returns captured SEI alert without a second all-frame scan', async () => {
+  const harness = internalBlockHarness();
+  await harness.run();
+  vm.runInContext('window.__alertaSei = "Erro ao incluir"', harness.context);
+  assert.equal(harness.check().msg, 'Erro ao incluir');
+});
+
+test('fixed-bar probes run only in frame 0 and do not wait for unrelated frames', async () => {
+  const targets = [];
+  const context = vm.createContext({
+    chrome: {
+      runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } },
+      scripting: { executeScript: async ({ target }) => {
+        targets.push(target);
+        return [{ frameId: 0, result: { ok: true } }];
+      } },
+    },
+    URL, setTimeout, clearTimeout,
+  });
+  vm.runInContext(source('background.js'), context);
+  for (let index = 0; index < 2; index++) {
+    const result = await vm.runInContext('aguardarBarraSei(12, () => ({ ok: true }), [], 1000, () => {}, "timeout")', context);
+    assert.equal(result.ok, true);
+  }
+  assert.equal(targets.length, 2);
+  for (const target of targets) {
+    assert.deepEqual(Array.from(target.frameIds), [0]);
+    assert.equal(target.allFrames, undefined);
+  }
 });
