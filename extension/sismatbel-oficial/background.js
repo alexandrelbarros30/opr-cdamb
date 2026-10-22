@@ -711,27 +711,49 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   // 1-2. Coloca o número no campo Pesquisar e aciona a pesquisa rápida.
   anotar(`Pesquisando ${numero}`);
   const pesquisar = (n) => {
-    const campo = document.querySelector("#txtPesquisaRapida, input[name=txtPesquisaRapida]");
+    if (window !== window.top || document.readyState === "loading") return null;
+    // Após o OK o SEI cai em rel_bloco_protocolo_listar, cuja barra fixa pode
+    // usar outro id/nome ou deixar o campo recolhido. Aceita as variações do
+    // campo Pesquisar (inclusive oculto) e envia pelo formulário, Enter ou lupa.
+    const seletores = [
+      "#txtPesquisaRapida", "input[name=txtPesquisaRapida]",
+      "input[id*=PesquisaRapida i]", "input[name*=PesquisaRapida i]",
+      "form[id*=PesquisaRapida i] input[type=text]", "form[action*=pesquisa_rapida i] input[type=text]",
+      "input[type=text][placeholder*=Pesquis i]", "input[type=search]",
+    ];
+    const achar = (doc) => { for (const s of seletores) { try { const c = doc.querySelector(s); if (c) return c; } catch {} } return null; };
+    let campo = achar(document);
+    if (!campo) {
+      for (const f of document.querySelectorAll("iframe, frame")) {
+        try { campo = achar(f.contentDocument); } catch {}
+        if (campo) break;
+      }
+    }
     if (!campo) return null;
-    // O SEI deixa camadas transparentes retidas sobre a barra após fechar a
-    // janela do bloco; elas não impedem preencher e enviar o formulário.
-    // Por isso não há trava por sobreposição: só exige o campo visível.
-    const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
-    if (!visivel(campo)) return null;
-    campo.focus();
+    const doc = campo.ownerDocument;
+    try { campo.focus(); } catch {}
     campo.value = n;
     campo.dispatchEvent(new Event("input", { bubbles: true }));
-    const form = campo.form;
-    const lupa = form?.querySelector("img, button, input[type=image], a") || document.querySelector("#spnPesquisaRapida, .pesquisaRapida img");
-    if (form) { try { form.requestSubmit ? form.requestSubmit() : form.submit(); } catch { form.submit(); } }
-    else if (lupa) lupa.click();
-    else return null;
-    return { ok: true };
+    campo.dispatchEvent(new Event("change", { bubbles: true }));
+    const form = campo.form || campo.closest("form");
+    if (form) {
+      try { form.requestSubmit ? form.requestSubmit() : form.submit(); } catch { try { form.submit(); } catch { return null; } }
+      return { ok: true, via: "form" };
+    }
+    const lupa = doc.querySelector("#spnPesquisaRapida, #imgPesquisaRapida, .pesquisaRapida img, [id*=PesquisaRapida i] img, a[onclick*=PesquisaRapida i], img[title*=Pesquis i]");
+    if (lupa) { (lupa.closest("a") || lupa).click(); return { ok: true, via: "lupa" }; }
+    for (const tipo of ["keydown", "keypress", "keyup"]) {
+      campo.dispatchEvent(new KeyboardEvent(tipo, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+    }
+    return { ok: true, via: "enter" };
   };
   // Executa só no quadro principal e lê os quadros internos diretamente:
   // quadros em navegação não seguram a sonda.
   const abriu = (n) => {
     if (window !== window.top) return null;
+    // A listagem do bloco/tela inicial pode mostrar o número sem o processo
+    // ter sido aberto; só conta a tela do processo.
+    if (/rel_bloco_protocolo_listar|procedimento_controlar|bloco_listar/i.test(location.href)) return null;
     const procurar = (doc, prof) => {
       if (!doc || prof > 4) return false;
       if ([...doc.querySelectorAll("a, span")].some((x) => (x.textContent || "").trim().replace(/^SEI-?/i, "") === n)) return true;
@@ -745,12 +767,18 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   let aberto = false;
   for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
     try {
-      // Só recarregamos a tela inicial (lento) se o campo não aparecer.
-      await aguardarBarraSei(tabId, pesquisar, [numero], 6000, anotar, "Não encontrei o campo Pesquisar do SEI.", 150);
+      await aguardarBarraSei(tabId, pesquisar, [numero], tentativa === 0 ? 3000 : 5000, anotar, "Não encontrei o campo Pesquisar do SEI.", 120);
     } catch (e) {
       if (tentativa === 2) falhar(e.message);
-      anotar("campo Pesquisar indisponível; reabrindo a tela inicial do SEI");
-      await chrome.tabs.update(tabId, { url: `https://${SEI}/sei/controlador.php?acao=procedimento_controlar` }).catch(() => {});
+      if (tentativa === 0) {
+        // Volta pelo histórico (rápido, usa cache) em vez de recarregar a
+        // tela inicial pesada do SEI.
+        anotar("campo Pesquisar indisponível; voltando pelo histórico");
+        await chrome.tabs.goBack(tabId).catch(() => {});
+      } else {
+        anotar("campo Pesquisar indisponível; reabrindo a tela inicial do SEI");
+        await chrome.tabs.update(tabId, { url: `https://${SEI}/sei/controlador.php?acao=procedimento_controlar` }).catch(() => {});
+      }
       continue;
     }
     try {

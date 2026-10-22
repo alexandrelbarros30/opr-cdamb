@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.4.7');
+  assert.equal(manifest.version, '3.4.8');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -224,4 +224,13 @@ test('fixed-bar probes run only in frame 0 and do not wait for unrelated frames'
     assert.deepEqual(Array.from(target.frameIds), [0]);
     assert.equal(target.allFrames, undefined);
   }
+});
+test("after block OK, quick search never jumps straight to the heavy home reload", () => {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "background.js"), "utf8");
+  const fn = src.slice(src.indexOf("async function incluirBlocoInternoSei"), src.indexOf("async function temListaBloco"));
+  const back = fn.indexOf("chrome.tabs.goBack(tabId)");
+  const reload = fn.indexOf("acao=procedimento_controlar`");
+  assert.ok(back > 0 && reload > back, "history back must be tried before reloading procedimento_controlar");
+  assert.match(fn, /tentativa === 0 \? 3000/);
+  assert.match(fn, /rel_bloco_protocolo_listar\|procedimento_controlar/);
 });
