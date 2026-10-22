@@ -713,14 +713,11 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   const pesquisar = (n) => {
     const campo = document.querySelector("#txtPesquisaRapida, input[name=txtPesquisaRapida]");
     if (!campo) return null;
-    // Só bloqueia se o campo ou uma sobreposição estiver realmente VISÍVEL;
-    // o SEI mantém camadas ocultas retidas no DOM após fechar janelas.
+    // O SEI deixa camadas transparentes retidas sobre a barra após fechar a
+    // janela do bloco; elas não impedem preencher e enviar o formulário.
+    // Por isso não há trava por sobreposição: só exige o campo visível.
     const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
     if (!visivel(campo)) return null;
-    // Bloqueio real = algo cobrindo o campo no ponto onde ele está (barra fixa).
-    const rc = campo.getBoundingClientRect();
-    const topo = document.elementFromPoint(rc.left + rc.width / 2, rc.top + rc.height / 2);
-    if (topo && topo !== campo && !campo.contains(topo) && !topo.contains(campo)) return null;
     campo.focus();
     campo.value = n;
     campo.dispatchEvent(new Event("input", { bubbles: true }));
@@ -731,25 +728,33 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     else return null;
     return { ok: true };
   };
+  // Executa só no quadro principal e lê os quadros internos diretamente:
+  // quadros em navegação não seguram a sonda.
   const abriu = (n) => {
-    const achou = [...document.querySelectorAll("a, span")].some((x) => (x.textContent || "").trim().replace(/^SEI-?/i, "") === n);
-    return achou ? { ok: true } : null;
+    if (window !== window.top) return null;
+    const procurar = (doc, prof) => {
+      if (!doc || prof > 4) return false;
+      if ([...doc.querySelectorAll("a, span")].some((x) => (x.textContent || "").trim().replace(/^SEI-?/i, "") === n)) return true;
+      for (const f of doc.querySelectorAll("iframe, frame")) {
+        try { if (procurar(f.contentDocument, prof + 1)) return true; } catch {}
+      }
+      return false;
+    };
+    return procurar(document, 0) ? { ok: true } : null;
   };
   let aberto = false;
   for (let tentativa = 0; tentativa < 3 && !aberto; tentativa++) {
     try {
-      // Espera maior: após o OK a página ainda pode estar recarregando; só
-      // recarregamos a tela inicial (lento) se o campo não voltar sozinho.
-      await aguardarBarraSei(tabId, pesquisar, [numero], 8000, anotar, "Não encontrei o campo Pesquisar do SEI.", 200);
+      // Só recarregamos a tela inicial (lento) se o campo não aparecer.
+      await aguardarBarraSei(tabId, pesquisar, [numero], 6000, anotar, "Não encontrei o campo Pesquisar do SEI.", 150);
     } catch (e) {
-      // Após o OK a tela pode ficar presa na janela do bloco: recarrega a tela inicial do SEI.
       if (tentativa === 2) falhar(e.message);
       anotar("campo Pesquisar indisponível; reabrindo a tela inicial do SEI");
       await chrome.tabs.update(tabId, { url: `https://${SEI}/sei/controlador.php?acao=procedimento_controlar` }).catch(() => {});
       continue;
     }
     try {
-      await aguardarQuadros(tabId, abriu, [numero], 12000, anotar, "", 200);
+      await aguardarBarraSei(tabId, abriu, [numero], 12000, anotar, "", 200);
       aberto = true;
     } catch { anotar("pesquisa sem resposta; tentando de novo"); }
   }
@@ -796,30 +801,33 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     }, [alvo], 25000, anotar, `Não encontrei o bloco ${alvo} na janela Selecionar Bloco.`, 200);
   } catch (e) { falhar(e.message); }
   anotar(`bloco escolhido: ${r.descricao}`);
-  // O SEI mantém linhas/frames ocultos depois do OK. Só a janela VISÍVEL
-  // impede a próxima pesquisa; ausência de resposta nunca confirma inclusão.
+  // O SEI mantém linhas/frames ocultos e camadas de fundo (.infraFundoTransparente)
+  // depois do OK. Só a janela Selecionar Bloco VISÍVEL impede a próxima pesquisa;
+  // o fundo genérico não conta. Ausência de resposta nunca confirma inclusão.
   let fechamento;
   try {
     fechamento = await aguardarBarraSei(tabId, (a) => {
       if (window !== window.top || document.readyState === "loading") return null;
       const visivel = (el) => Boolean(el && el.getClientRects().length && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
-      const janelaAberta = (doc) => {
+      const dialogoUrl = /rel_bloco_protocolo_cadastrar|bloco_selecionar/i;
+      const janelaAberta = (doc, prof = 0) => {
+        if (!doc || prof > 4) return false;
         if ([...doc.querySelectorAll("tr")].some((tr) => visivel(tr) && tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === a))) return true;
-        if ([...doc.querySelectorAll(".infraFundoTransparente, #divInfraModal")].some(visivel)) return true;
         for (const frame of doc.querySelectorAll("iframe, frame")) {
           if (!visivel(frame)) continue;
           // Quadros comuns em navegação não são janelas de seleção do bloco.
-          const dialogo = /rel_bloco_protocolo_cadastrar|bloco_selecionar/i.test(frame.getAttribute?.("src") || "");
+          let dialogo = dialogoUrl.test(frame.getAttribute?.("src") || "");
           try {
-            if (frame.contentDocument) {
-              if (janelaAberta(frame.contentDocument)) return true;
-            } else if (dialogo) return true;
+            const interno = frame.contentDocument;
+            if (!dialogo && interno?.location) dialogo = dialogoUrl.test(String(interno.location.href || ""));
+            if (dialogo) return true;
+            if (interno && janelaAberta(interno, prof + 1)) return true;
           } catch { if (dialogo) return true; }
         }
         return false;
       };
       return janelaAberta(document) ? null : { ok: true, msg: window.__alertaSei || "" };
-    }, [alvo], 10000, anotar, "O SEI não confirmou o fechamento da janela Selecionar Bloco após o OK.", 200);
+    }, [alvo], 10000, anotar, "O SEI não confirmou o fechamento da janela Selecionar Bloco após o OK.", 150);
   } catch (e) { falhar(e.message); }
 
   // 6. Confere mensagens do SEI após o OK.
