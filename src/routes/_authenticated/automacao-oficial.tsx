@@ -391,6 +391,12 @@ function AutomacaoOficial() {
         return { ...l, selecionada: false, situacao: "erro", detalhe: `Bloqueado: ${r.motivo}` };
       }));
       const ruins = res.filter((r) => r.situacao !== "valida").length;
+      void gravarHistorico(
+        "conferencia",
+        "Conferência de autorizações (bloco × planilha)",
+        `${res.length - ruins} válida(s), ${ruins} com problema(s).`,
+        res.map((r) => ({ id: `ordem ${r.ordem} — ${r.sei || r.rg}`, ok: r.situacao === "valida", detalhe: r.motivo })),
+      );
       if (ruins) toast.warning(`${ruins} linha(s) bloqueada(s) para cadastro. Veja a conferência.`);
       else toast.success("Todas as autorizações são únicas e casam com a ordem da planilha.");
     } catch (error) {
@@ -1062,9 +1068,12 @@ function AutomacaoOficial() {
         municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
         colete: incluirColete ? { autorizacao: autorizacaoFinal, numero: colete.trim() } : null,
       });
+      void gravarHistorico("execucao", NOMES_SESSAO.fila, `Cadastro único do RG ${rgLimpo}: ${final.message}.`, [{ id: rgLimpo, ok: true, detalhe: final.message }]);
       toast.success(final.message);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível iniciar.");
+      const msg = error instanceof Error ? error.message : "Não foi possível iniciar.";
+      void gravarHistorico("execucao", NOMES_SESSAO.fila, `Cadastro único do RG ${rgLimpo} falhou: ${msg}.`, [{ id: rgLimpo, ok: false, detalhe: msg }]);
+      toast.error(msg);
     } finally {
       setExecutando(false);
     }
@@ -2072,7 +2081,7 @@ function AutomacaoOficial() {
                   <p className="text-xs uppercase text-muted-foreground">Conferir por lista de SEIs (cole um por linha, na ordem desejada)</p>
                   <Textarea value={textoConferencia} onChange={(e) => setTextoConferencia(e.target.value)} placeholder={"SEI-350007/018333/2026\nSEI-350007/017774/2026"} className="min-h-20 text-xs" />
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" size="sm" onClick={() => setConferenciaSei(seisColados(textoConferencia))}>Conferir lista</Button>
+                    <Button type="button" size="sm" onClick={conferirListaSei}>Conferir lista</Button>
                     <Button type="button" size="sm" variant="ghost" onClick={() => { setConferenciaSei([]); setTextoConferencia(""); }}>Limpar conferência</Button>
                     {(["Todos", "Acerto", "Erro", "Pendente"] as const).map((f) => (
                       <Button key={f} type="button" size="sm" variant={filtroSituacao === f ? "secondary" : "outline"} onClick={() => setFiltroSituacao(f)}>{f}</Button>
