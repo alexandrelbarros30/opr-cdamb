@@ -341,10 +341,10 @@ const formatarRg = (rg) => String(rg || "").replace(/\D/g, "");
 // Escreve diretamente no quadro em que o SEI abriu "Anotações". Esse caminho
 // não depende da troca de mensagens entre os frames: cada frame procura seu
 // próprio textarea, confirma o valor escrito e clica no Salvar visível.
-async function salvarAnotacaoDireto(tabId, texto) {
+async function salvarAnotacaoDireto(tabId, texto, apagar = false) {
   const resultados = await chrome.scripting.executeScript({
-    target: { tabId, allFrames: true }, world: "MAIN", args: [texto],
-    func: (conteudo) => {
+    target: { tabId, allFrames: true }, world: "MAIN", args: [texto, apagar],
+    func: (conteudo, limpar) => {
       const normalizar = (valor) => String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
       const visivel = (el) => Boolean(el && (el.offsetParent !== null || el.getClientRects().length));
       // Um modal retido num iframe oculto não é a janela aberta.
@@ -368,7 +368,7 @@ async function salvarAnotacaoDireto(tabId, texto) {
         !/^autoriza\S*\s*[:nº°]*\s*[\d.]+\s*[-–—]\s*rg\s*[:nº°]*\s*[\d.]+\s*$/i.test(normalizar(linha))
         && !/^\d{7,10}\s*[-–—]\s*\d{3}\.?\d{3}\s*$/.test(linha.trim()));
       campo.focus();
-      campo.value = [...outras.filter((linha) => linha.trim()), conteudo].join("\n");
+      campo.value = limpar ? "" : [...outras.filter((linha) => linha.trim()), conteudo].join("\n");
       for (const tipo of ["input", "change"]) campo.dispatchEvent(new Event(tipo, { bubbles: true }));
       salvar.click(); // Uma única submissão; confirmação acontece fora do diálogo.
       return { enviado: true };
@@ -388,6 +388,22 @@ async function confirmarAnotacaoBloco(tabId, processo, numero, rg) {
   }));
 }
 
+async function confirmarAnotacaoVazia(tabId, processo) {
+  const respostas = await perguntarNaAbaSei({ id: tabId }, { type: "SEI_PROCESSOS" }).catch(() => []);
+  const alvo = String(processo).replace(/\D/g, "");
+  if (!alvo) return false;
+  return respostas.some((r) => (r.processos || []).some((p) =>
+    String(p.numero).replace(/\D/g, "") === alvo && p.anotacaoLida === true && String(p.anotacao ?? "").trim() === ""));
+}
+
+async function apagarAnotacaoBlocoSei(processo, bloco) {
+  const log = [];
+  const anotar = (texto) => log.push(texto);
+  const listagem = await garantirListagemBloco(bloco, anotar);
+  await gravarAnotacaoNoBloco(listagem.id, processo, "", "", "", anotar, true);
+  return { texto: "", log };
+}
+
 // 3º fluxo: abre o processo, lê o Despacho (autorização) e o RG do Requerimento,
 // fecha a aba e grava a anotação na linha daquele processo dentro do bloco interno.
 async function anotarBlocoSei(processo, bloco, dados = {}) {
@@ -395,7 +411,7 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
   const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
   const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
 
-  const reutilizar = /^\d{7,10}$/.test(String(dados.numero || "")) && /^\d{6}$/.test(formatarRg(dados.rg));
+  const reutilizar = /^\d{7,10}$/.test(String(dados.numero || "")) && /^\d{6}$/.test(formatarRg(dados.rg)) && formatarRg(dados.rg) !== "350007";
   let abertura;
   if (reutilizar) {
     const listagem = await garantirListagemBloco(bloco, anotar);
@@ -418,7 +434,7 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
       const ultimo = (r.despachos || []).filter((d) => d.numero).at(-1);
       if (!numero && ultimo) numero = ultimo.numero;
       if (!numero && r.numero) numero = r.numero;
-      if (!rg && r.rg) rg = r.rg;
+      if (!rg && /^\d{6}$/.test(formatarRg(r.rg)) && formatarRg(r.rg) !== "350007") rg = formatarRg(r.rg);
     }
     if (!numero || !rg) {
       const diag = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }, abertura.tabProcessoId).catch(() => []);
@@ -426,7 +442,7 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
         const dados = d.dados || {};
         const ultimo = (dados.despachos || []).filter((x) => x.numero).at(-1);
         if (!numero && ultimo) numero = ultimo.numero;
-        if (!rg && dados.rg) rg = dados.rg;
+        if (!rg && /^\d{6}$/.test(formatarRg(dados.rg)) && formatarRg(dados.rg) !== "350007") rg = formatarRg(dados.rg);
       }
     }
     if (numero && rg) {
@@ -443,7 +459,7 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
     falhar("Não consegui copiar o número do Despacho dentro do processo. A aba do processo ficou aberta para conferência.");
   }
   if (!rg) {
-    falhar("Não consegui copiar o RG do Requerimento dentro do processo. A aba do processo ficou aberta para conferência.");
+    falhar("Não consegui copiar o RG de seis dígitos do Requerimento, Anexo ou PDF. A aba do processo ficou aberta para conferência.");
   }
   if (abertura.tabProcessoId !== abertura.tabOrigemId) {
     await chrome.tabs.remove(abertura.tabProcessoId).catch(() => {});
@@ -458,6 +474,12 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
   await espera(500);
 
   const texto = `Autorização ${numero}${rg ? ` - RG ${formatarRg(rg)}` : ""}`;
+  await gravarAnotacaoNoBloco(tabListagem, processo, texto, numero, rg, anotar);
+  return { numero, rg: formatarRg(rg), texto, log };
+}
+
+async function gravarAnotacaoNoBloco(tabListagem, processo, texto, numero, rg, anotar, apagar = false) {
+  const falhar = (mensagem) => { throw new Error(mensagem); };
   const abasAntes = new Set((await abasSei()).map((tab) => tab.id));
   let aberturaAnotacao = [];
   let abriu = null;
@@ -486,7 +508,6 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
     const ordem = [
       ...candidatas.filter((tab) => tab.id === tabListagem),
       ...candidatas.filter((tab) => tab.id !== tabListagem && !abasAntes.has(tab.id)),
-      ...candidatas.filter((tab) => tab.id !== tabListagem && abasAntes.has(tab.id)),
     ];
     for (const tab of ordem) {
       const estado = await perguntarNaAbaSei(tab, { type: "SEI_ANOTACAO_PRONTA" }).catch(() => []);
@@ -495,7 +516,7 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
   }
   if (!abaAnotacao?.id) falhar("A janela de Anotações não abriu após clicar no ícone amarelo.");
 
-  const respostas = await salvarAnotacaoDireto(abaAnotacao.id, texto);
+  const respostas = await salvarAnotacaoDireto(abaAnotacao.id, texto, apagar);
   const erroSalvar = respostas.find((r) => r?.erro);
   if (erroSalvar && !respostas.some((r) => r?.enviado)) falhar(erroSalvar.erro);
   // Uma resposta perdida no fechamento não provoca outro clique em Salvar.
@@ -503,15 +524,16 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
   let confirmado = false;
   const limiteConfirmar = Date.now() + 15000;
   while (Date.now() < limiteConfirmar && !confirmado) {
-    confirmado = await confirmarAnotacaoBloco(tabListagem, processo, numero, rg);
+    confirmado = apagar
+      ? await confirmarAnotacaoVazia(tabListagem, processo)
+      : await confirmarAnotacaoBloco(tabListagem, processo, numero, rg);
     if (!confirmado) await espera(500);
   }
   if (!confirmado) falhar("Não consegui confirmar a anotação salva na linha deste processo. Confira no SEI antes de tentar novamente.");
-  anotar(`anotação conferida na listagem: ${texto}`);
+  anotar(apagar ? "anotação apagada e conferida na listagem" : `anotação conferida na listagem: ${texto}`);
   if (abaAnotacao.id !== tabListagem && !abasAntes.has(abaAnotacao.id)) {
     await chrome.tabs.remove(abaAnotacao.id).catch(() => {});
   }
-  return { numero, rg: formatarRg(rg), texto, log };
 }
 
 // Executa uma função no mundo da página, em todos os quadros da aba.
@@ -1220,6 +1242,11 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     }
     if (message?.type === "SEI_ANOTAR_BLOCO") {
       const resultado = await anotarBlocoSei(message.processo || "", message.bloco || "", { numero: message.numero, rg: message.rg });
+      sendResponse({ ok: true, ...resultado });
+      return;
+    }
+    if (message?.type === "SEI_APAGAR_ANOTACAO_BLOCO") {
+      const resultado = await apagarAnotacaoBlocoSei(message.processo || "", message.bloco || "");
       sendResponse({ ok: true, ...resultado });
       return;
     }
