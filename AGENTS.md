@@ -14,6 +14,5 @@
 - Internal-block inclusion must wait on visible dialog closure, not retained hidden rows or fixed sleeps; a missing response or timeout must never count as success.
 - Internal-block quick search and closure checks execute only in frame 0, inspecting visible same-origin dialog frames synchronously and returning captured alerts together; unrelated navigating frames must not hold the queue.
 - Confirm internal-block process opening concurrently across all SEI tabs, including reused tabs, after one search submission; this avoids serial tab waits and duplicate searches.
-- After internal-block inclusion, reopen the exact visible process row link and retain the confirmed process tab as the next quick-search origin; this follows SEI navigation without fabricated URLs or list-page searches.
-- Post-inclusion link discovery traverses visible same-origin documents synchronously from frame 0, including frameset frames without rectangles, and clicks only one matching real process link; this avoids duplicate clicks and waits on unrelated frames.
+- After internal-block inclusion is confirmed, the next quick search runs from the same SEI tab's own Pesquisar field; no row-link reopening or extra tab waits, because those waits left the UI stuck on "Incluindo...".
 - Internal-block row selection and OK run inside the dialog's own frame (all frames probed); before clicking, that frame writes a per-attempt receipt to the top frame, which is read first on each probe, because frame-0-only selection failed in real SEI and lost iframe replies must not repeat OK.
