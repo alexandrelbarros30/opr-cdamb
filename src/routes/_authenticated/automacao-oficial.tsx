@@ -230,9 +230,28 @@ function posicaoSei(processo: string, lista: { numero: string }[], resultados: R
   return i >= 0 ? i + 1 : resultados.findIndex((r) => r.processo === processo) + 1;
 }
 
-function linhasRelatorioSei(resultados: ResultadoSei[], lista: { numero: string }[]) {
+const chaveSei = (v: string) => v.replace(/\D/g, "");
+
+/** Extrai SEIs colados (um por linha), sem duplicados, na ordem colada. */
+function seisColados(texto: string) {
+  const achados = texto.toUpperCase().match(/(?:SEI-?)?\d{6}\/\d{6}\/\d{4}/g) ?? [];
+  const vistos = new Set<string>();
+  return achados.map((n) => "SEI-" + n.replace(/^SEI-?/, "")).filter((n) => !vistos.has(chaveSei(n)) && vistos.add(chaveSei(n)));
+}
+
+type LinhaRelatorioSei = ResultadoSei & { posicao: number; situacao: "Acerto" | "Erro" | "Pendente" };
+
+function linhasRelatorioSei(resultados: ResultadoSei[], lista: { numero: string }[], conferencia: string[] = []): LinhaRelatorioSei[] {
+  if (conferencia.length) {
+    const mapa = new Map(resultados.map((r) => [chaveSei(r.processo), r]));
+    return conferencia.map((proc, i) => {
+      const r = mapa.get(chaveSei(proc));
+      if (!r) return { processo: proc, numero: "", rg: "", erro: "", anotacao: "Não processado pela automação", posicao: i + 1, situacao: "Pendente" as const };
+      return { ...r, posicao: i + 1, situacao: r.erro ? ("Erro" as const) : ("Acerto" as const) };
+    });
+  }
   return resultados
-    .map((r) => ({ ...r, posicao: posicaoSei(r.processo, lista, resultados) }))
+    .map((r) => ({ ...r, posicao: posicaoSei(r.processo, lista, resultados), situacao: r.erro ? ("Erro" as const) : ("Acerto" as const) }))
     .sort((a, b) => a.posicao - b.posicao);
 }
 
