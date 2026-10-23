@@ -1,6 +1,6 @@
 # Otimização da extensão SEI
 
-- [ ] 3.5.3: após confirmar inclusão, clicar no link exato do processo na listagem e manter a tela do processo para pesquisar o próximo SEI; testar e empacotar.
+- [x] 3.5.3: após confirmar inclusão, clicar no link exato do processo na listagem e manter a tela do processo para pesquisar o próximo SEI; 20 testes locais e simulação no navegador aprovados, pacote verificado. Fluxo e tempo no SEI real não verificados.
 
 - [x] 3.5.2: sondas concorrentes incluem abas reutilizadas, sem repesquisas ou recarga de contingência; 18 testes locais aprovados e pacote verificado. Tempo no SEI real não verificado.
 
