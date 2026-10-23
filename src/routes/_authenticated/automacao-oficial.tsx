@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
@@ -230,16 +231,35 @@ function posicaoSei(processo: string, lista: { numero: string }[], resultados: R
   return i >= 0 ? i + 1 : resultados.findIndex((r) => r.processo === processo) + 1;
 }
 
-function linhasRelatorioSei(resultados: ResultadoSei[], lista: { numero: string }[]) {
+const chaveSei = (v: string) => v.replace(/\D/g, "");
+
+/** Extrai SEIs colados (um por linha), sem duplicados, na ordem colada. */
+function seisColados(texto: string) {
+  const achados = texto.toUpperCase().match(/(?:SEI-?)?\d{6}\/\d{6}\/\d{4}/g) ?? [];
+  const vistos = new Set<string>();
+  return achados.map((n) => "SEI-" + n.replace(/^SEI-?/, "")).filter((n) => !vistos.has(chaveSei(n)) && vistos.add(chaveSei(n)));
+}
+
+type LinhaRelatorioSei = ResultadoSei & { posicao: number; situacao: "Acerto" | "Erro" | "Pendente" };
+
+function linhasRelatorioSei(resultados: ResultadoSei[], lista: { numero: string }[], conferencia: string[] = []): LinhaRelatorioSei[] {
+  if (conferencia.length) {
+    const mapa = new Map(resultados.map((r) => [chaveSei(r.processo), r]));
+    return conferencia.map((proc, i) => {
+      const r = mapa.get(chaveSei(proc));
+      if (!r) return { processo: proc, numero: "", rg: "", erro: "", anotacao: "Não processado pela automação", posicao: i + 1, situacao: "Pendente" as const };
+      return { ...r, posicao: i + 1, situacao: r.erro ? ("Erro" as const) : ("Acerto" as const) };
+    });
+  }
   return resultados
-    .map((r) => ({ ...r, posicao: posicaoSei(r.processo, lista, resultados) }))
+    .map((r) => ({ ...r, posicao: posicaoSei(r.processo, lista, resultados), situacao: r.erro ? ("Erro" as const) : ("Acerto" as const) }))
     .sort((a, b) => a.posicao - b.posicao);
 }
 
 function exportarRelatorioSei(linhas: ReturnType<typeof linhasRelatorioSei>) {
   const tabela = [
     ["Nº", "Processo SEI", "Nº da Autorização", "RG", "Situação", "Detalhe"],
-    ...linhas.map((l) => [l.posicao, l.processo, l.numero, l.rg, l.erro ? "Erro" : "Acerto", l.erro || l.anotacao || ""]),
+    ...linhas.map((l) => [l.posicao, l.processo, l.numero, l.rg, l.situacao, l.erro || l.anotacao || ""]),
   ];
   const csv = tabela.map((linha) => linha.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
   const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
@@ -252,13 +272,14 @@ function exportarRelatorioSei(linhas: ReturnType<typeof linhasRelatorioSei>) {
 
 function imprimirRelatorioSei(linhas: ReturnType<typeof linhasRelatorioSei>) {
   const esc = (v: string) => v.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
-  const acertos = linhas.filter((l) => !l.erro).length;
-  const corpo = linhas.map((l) => `<tr><td>${l.posicao}</td><td>${esc(l.processo)}</td><td>${esc(l.numero)}</td><td>${esc(l.rg)}</td><td>${l.erro ? "Erro" : "Acerto"}</td><td>${esc(l.erro || l.anotacao || "")}</td></tr>`).join("");
+  const acertos = linhas.filter((l) => l.situacao === "Acerto").length;
+  const erros = linhas.filter((l) => l.situacao === "Erro").length;
+  const corpo = linhas.map((l) => `<tr><td>${l.posicao}</td><td>${esc(l.processo)}</td><td>${esc(l.numero)}</td><td>${esc(l.rg)}</td><td>${l.situacao}</td><td>${esc(l.erro || l.anotacao || "")}</td></tr>`).join("");
   const janela = window.open("", "_blank", "width=1000,height=700");
   if (!janela) return;
   janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório SEI — Despachos (Autorização)</title>
 <style>body{font-family:Georgia,serif;padding:32px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;font-size:12px;text-align:left}</style></head>
-<body><h2>Relatório SEI — Despachos (Autorização)</h2><p>Emitido em ${new Date().toLocaleString("pt-BR")} · Total ${linhas.length} · Acertos ${acertos} · Erros ${linhas.length - acertos}</p>
+<body><h2>Relatório SEI — Despachos (Autorização)</h2><p>Emitido em ${new Date().toLocaleString("pt-BR")} · Total ${linhas.length} · Acertos ${acertos} · Erros ${erros} · Pendentes ${linhas.length - acertos - erros}</p>
 <table><thead><tr><th>Nº</th><th>Processo SEI</th><th>Nº da Autorização</th><th>RG</th><th>Situação</th><th>Detalhe</th></tr></thead><tbody>${corpo}</tbody></table>
 <script>window.onload=()=>window.print()</script></body></html>`);
   janela.document.close();
@@ -304,6 +325,9 @@ function AutomacaoOficial() {
   const [buscaProcessos, setBuscaProcessos] = useState("");
   const [listaColada, setListaColada] = useState("");
   const [buscaResultados, setBuscaResultados] = useState("");
+  const [textoConferencia, setTextoConferencia] = useState("");
+  const [conferenciaSei, setConferenciaSei] = useState<string[]>([]);
+  const [filtroSituacao, setFiltroSituacao] = useState<"Todos" | "Acerto" | "Erro" | "Pendente">("Todos");
 
   const [selecionadosSei, setSelecionadosSei] = useState<string[]>([]);
   const [faixaDe, setFaixaDe] = useState("");
@@ -1108,6 +1132,11 @@ function AutomacaoOficial() {
   const processosFiltrados = processosSei.filter((item) =>
     semAcento(`${item.sequencia} ${item.numero} ${item.anotacao ?? ""}`).includes(semAcento(buscaProcessos)),
   );
+  const linhasRelatorio = linhasRelatorioSei(resultadosSei, processosSei, conferenciaSei);
+  const linhasVisiveis = linhasRelatorio.filter((item) =>
+    (filtroSituacao === "Todos" || item.situacao === filtroSituacao) &&
+    semAcento(`${item.posicao} ${item.processo} ${item.numero} ${item.rg} ${item.erro} ${item.anotacao ?? ""}`).includes(semAcento(buscaResultados)),
+  );
   const resultadosFiltrados = resultadosSei.filter((item) =>
     semAcento(`${item.processo} ${item.numero} ${item.rg} ${item.erro} ${item.anotacao ?? ""}`).includes(semAcento(buscaResultados)),
   );
@@ -1727,14 +1756,29 @@ function AutomacaoOficial() {
                   <span className="text-xs text-muted-foreground">
                     Acertos {resultadosSei.filter((r) => !r.erro).length} · Erros {resultadosSei.filter((r) => r.erro).length}
                   </span>
-                  <Button type="button" size="sm" variant="outline" onClick={() => exportarRelatorioSei(linhasRelatorioSei(resultadosSei, processosSei))}>Exportar Excel (CSV)</Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => imprimirRelatorioSei(linhasRelatorioSei(resultadosSei, processosSei))}>Imprimir relatório</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => exportarRelatorioSei(linhasVisiveis)}>Exportar Excel (CSV)</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => imprimirRelatorioSei(linhasVisiveis)}>Imprimir relatório</Button>
+                </div>
+                <div className="space-y-2 border-b border-border p-3">
+                  <p className="text-xs uppercase text-muted-foreground">Conferir por lista de SEIs (cole um por linha, na ordem desejada)</p>
+                  <Textarea value={textoConferencia} onChange={(e) => setTextoConferencia(e.target.value)} placeholder={"SEI-350007/018333/2026\nSEI-350007/017774/2026"} className="min-h-20 text-xs" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" onClick={() => setConferenciaSei(seisColados(textoConferencia))}>Conferir lista</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => { setConferenciaSei([]); setTextoConferencia(""); }}>Limpar conferência</Button>
+                    {(["Todos", "Acerto", "Erro", "Pendente"] as const).map((f) => (
+                      <Button key={f} type="button" size="sm" variant={filtroSituacao === f ? "secondary" : "outline"} onClick={() => setFiltroSituacao(f)}>{f}</Button>
+                    ))}
+                    {conferenciaSei.length > 0 && (
+                      <span className="text-xs text-muted-foreground">Conferindo {linhasRelatorio.length} SEIs · Acertos {linhasRelatorio.filter((x) => x.situacao === "Acerto").length} · Erros {linhasRelatorio.filter((x) => x.situacao === "Erro").length} · Pendentes {linhasRelatorio.filter((x) => x.situacao === "Pendente").length}</span>
+                    )}
+                  </div>
                 </div>
                 <ul className="max-h-56 divide-y divide-border overflow-auto text-sm">
-                  {resultadosFiltrados.map((item) => {
-                    const ordem = posicaoSei(item.processo, processosSei, resultadosSei);
+                  {linhasVisiveis.map((item) => {
+                    const ordem = item.posicao;
                     return (
                     <li key={item.processo} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                      {item.situacao === "Pendente" ? <span className="text-xs font-semibold text-muted-foreground">PENDENTE</span> : null}
                       <span className="w-8 shrink-0 text-right text-muted-foreground">{ordem}</span>
                       <span className="text-muted-foreground">{item.processo}</span>
                       {item.numero ? (
@@ -1755,7 +1799,7 @@ function AutomacaoOficial() {
                     );
                   })}
                 </ul>
-                <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{resultadosFiltrados.length} de {resultadosSei.length} resultados exibidos</p>
+                <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{linhasVisiveis.length} de {linhasRelatorio.length} linhas exibidas</p>
               </div>
             )}
             {despachosSei.length > 0 && (
