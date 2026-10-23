@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.5.2');
+  assert.equal(manifest.version, '3.5.3');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -295,7 +295,7 @@ test('direct quick search posts the process number to the captured SEI form', ()
   assert.equal(submitted.children[0].value, '350007/024399/2026');
 });
 
-test('process opened in a new tab is detected immediately, then closed and the block tab refocused', async () => {
+test('included process link is opened and retained as the next quick-search origin', async () => {
   const probes = [];
   const removed = [];
   const activated = [];
@@ -329,11 +329,38 @@ test('process opened in a new tab is detected immediately, then closed and the b
   assert.ok(Date.now() - started < 1000);
   assert.equal(result.bloco, '1444034');
   assert.ok(probes.filter(([, l]) => l === 'quadro').every(([id]) => id === 99));
-  assert.deepEqual(removed, [99]);
-  assert.deepEqual(activated, [12]);
+  assert.deepEqual(removed, []);
+  assert.deepEqual(activated, [99]);
+  assert.ok(probes.some(([id, label]) => id === 99 && label.includes('link do SEI')));
   const next = await vm.runInContext('incluirBlocoInternoSei("350007/018333/2026", "1444034")', context);
   assert.equal(next.processo, '350007/018333/2026');
-  assert.equal(probes.filter(([, l]) => l === 'pesquisa')[1][0], 12);
+  assert.equal(probes.filter(([, l]) => l === 'pesquisa')[1][0], 99);
+});
+
+test('post-inclusion click uses only the exact visible SEI row and preserves its real link', () => {
+  const clicks = [];
+  const link = (text, href, visible = true) => ({ textContent: text, getAttribute: () => href, getClientRects: () => visible ? [{}] : [], click: () => clicks.push(href) });
+  const links = [
+    link('SEI-350007/018333/2026', '/sei/wrong'),
+    link('SEI-350007/024399/2026', 'https://example.org/other'),
+    link('SEI-350007/024399/2026', '/sei/hidden', false),
+    link('SEI-350007/024399/2026', '/sei/controlador.php?acao=procedimento_trabalhar&infra_hash=real'),
+  ];
+  const window = {}; window.top = window;
+  const context = vm.createContext({ window, URL, setTimeout, clearTimeout, chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } }, document: { baseURI: 'https://sei.rj.gov.br/sei/', querySelectorAll: (selector) => selector === 'tr a[href]' ? links : [] } });
+  vm.runInContext(source('background.js'), context);
+  assert.equal(vm.runInContext('clicarProcessoIncluidoSei("350007/024399/2026")', context).ok, true);
+  assert.deepEqual(clicks, ['/sei/controlador.php?acao=procedimento_trabalhar&infra_hash=real']);
+  assert.equal(vm.runInContext('clicarProcessoIncluidoSei("350007/999999/2026")', context), null);
+});
+
+test('failure to reopen included link stops continuation instead of searching from the list', async () => {
+  const harness = internalBlockHarness();
+  vm.runInContext(`aguardarBarraSei = async (_tab, func) => {
+    if (func.name === 'clicarProcessoIncluidoSei') throw new Error('link ausente');
+    return { ok: true };
+  };`, harness.context);
+  await assert.rejects(harness.run(), /link ausente/);
 });
 
 test('a reused process tab responds without waiting for a stalled new tab', async () => {

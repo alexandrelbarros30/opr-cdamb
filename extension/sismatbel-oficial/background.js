@@ -734,6 +734,33 @@ function pesquisaDiretaSei(n, p) {
 // Procura a tela do processo na aba do bloco e em abas abertas depois da
 // pesquisa. Sondas curtas no quadro principal; retorna a aba que abriu.
 let abaBlocoInternoId = null;
+// Depois do OK, abre o link real da linha recém-incluída. Nunca inventa URL
+// nem pesquisa o próximo número na listagem do bloco.
+function clicarProcessoIncluidoSei(numero) {
+  if (window !== window.top) return null;
+  const procurar = (doc, profundidade = 0) => {
+    if (!doc || profundidade > 4) return null;
+    for (const link of doc.querySelectorAll("tr a[href]")) {
+      if (!(link.getClientRects().length > 0)) continue;
+      const texto = (link.textContent || "").trim().replace(/^SEI-?/i, "");
+      if (texto !== numero) continue;
+      try {
+        if (new URL(link.getAttribute("href"), doc.baseURI).origin !== "https://sei.rj.gov.br") continue;
+      } catch { continue; }
+      return link;
+    }
+    for (const frame of doc.querySelectorAll("iframe, frame")) {
+      if (!frame.getClientRects().length) continue;
+      try { const link = procurar(frame.contentDocument, profundidade + 1); if (link) return link; } catch {}
+    }
+    return null;
+  };
+  const link = procurar(document);
+  if (!link) return null;
+  link.click();
+  return { ok: true };
+}
+
 async function aguardarAbaDoProcesso(tabId, antes, func, args, ms) {
   const limite = Date.now() + ms;
   while (Date.now() < limite) {
@@ -768,8 +795,8 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
   const alvo = String(blocoDestino || "1444034").replace(/\D/g, "");
   const numero = String(processo || "").toUpperCase().replace(/^SEI-?/, "").trim();
   if (!/^\d+\/\d+\/\d{4}$/.test(numero)) falhar(`Número de processo inválido: ${processo}`);
-  // Aba da tela do bloco interno (onde fica o campo Pesquisar). Lembrada entre
-  // processos para nunca pesquisar na aba de um processo já aberto.
+  // Entre inclusões, lembra a tela do SEI recém-incluído: é nela que a
+  // próxima Pesquisa Rápida deve ser executada, conforme o fluxo manual.
   let tab = abaBlocoInternoId && chrome.tabs?.get ? await chrome.tabs.get(abaBlocoInternoId).catch(() => null) : null;
   try { if (tab && new URL(tab.url || "").hostname !== SEI) tab = null; } catch { tab = null; }
   if (!tab) tab = await abaSei();
@@ -864,6 +891,7 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     return { ok: true, pesquisa };
   };
   let aberto = false;
+  let continuacaoPronta = false;
   let tp = tabId; // aba onde o processo abriu (a mesma ou uma aba nova)
   let abasAntes = new Set();
   try { if (chrome.tabs?.query) abasAntes = new Set((await chrome.tabs.query({})).map((t) => t.id)); } catch {}
@@ -963,15 +991,26 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     const msg = fechamento.msg || "";
     if (msg) {
       anotar(`SEI: ${msg}`);
-      if (/j[aá]\s+(consta|est[aá]|inclu)/i.test(msg)) return { processo: numero, bloco: alvo, jaIncluido: true, mensagem: msg, log };
-      if (!/sucesso|inclu[ií]do/i.test(msg)) falhar(`SEI: ${msg}`);
+      if (!/j[aá]\s+(consta|est[aá]|inclu)|sucesso|inclu[ií]do/i.test(msg)) falhar(`SEI: ${msg}`);
     }
     anotar(`processo incluído no bloco ${alvo}`);
-    return { processo: numero, bloco: alvo, jaIncluido: false, mensagem: msg, log };
+    // 7. Clica na linha do SEI incluído e confirma a tela desse processo.
+    // Não usa histórico, recarga nem Pesquisa Rápida para esse retorno.
+    let antesDoLink = new Set();
+    try { if (chrome.tabs?.query) antesDoLink = new Set((await chrome.tabs.query({})).map((t) => t.id)); } catch {}
+    await aguardarBarraSei(tp, clicarProcessoIncluidoSei, [numero], 8000, anotar, `Não encontrei o link do SEI ${numero} na listagem após a inclusão.`, 100);
+    anotar(`link do SEI ${numero} acionado na listagem`);
+    const retorno = await aguardarAbaDoProcesso(tp, antesDoLink, abriu, [numero], 12000);
+    guardarPesquisaRapida(retorno.pesquisa);
+    abaBlocoInternoId = retorno.tabId;
+    continuacaoPronta = true;
+    if (chrome.tabs?.update) await chrome.tabs.update(retorno.tabId, { active: true }).catch(() => {});
+    anotar("tela do processo pronta para pesquisar o próximo SEI");
+    return { processo: numero, bloco: alvo, jaIncluido: /j[aá]\s+(consta|est[aá]|inclu)/i.test(msg), mensagem: msg, log };
   } finally {
-    // Processo aberto em aba separada: fecha e volta para a tela do bloco
-    // interno, pronta para digitar o próximo SEI no campo Pesquisar.
-    if (tp !== tabId && chrome.tabs?.remove) {
+    // A tela reaberta pelo link fica disponível para a próxima pesquisa.
+    // Somente em falha mantém a limpeza anterior da aba auxiliar.
+    if (!continuacaoPronta && tp !== tabId && chrome.tabs?.remove) {
       await chrome.tabs.remove(tp).catch(() => {});
       await chrome.tabs.update(tabId, { active: true }).catch(() => {});
     }
