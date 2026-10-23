@@ -57,6 +57,34 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
     return itens;
   }
 
+  function despachoCdamb(documentos = docsTodos()) {
+    const encontrados = [];
+    for (const doc of documentos) {
+      for (const link of doc.querySelectorAll("a")) {
+        const texto = limpo(link.innerText || link.textContent || link.getAttribute("title"));
+        if (!/^despacho\b/i.test(texto)) continue;
+        const numero = /(?<!\d)\d{7,10}(?!\d)/.exec(texto)?.[0];
+        if (!numero) continue;
+        const rotulos = [texto, link.getAttribute("title") || ""];
+        // A etiqueta de unidade é irmã do link na árvore; nunca ler a árvore
+        // inteira, pois outro documento pode pertencer a SEPM/CDAMB.
+        let irmao = link.nextElementSibling;
+        for (let i = 0; i < 3 && irmao; i++, irmao = irmao.nextElementSibling) {
+          if (/^despacho\b/i.test(limpo(irmao.innerText || irmao.textContent))) break;
+          rotulos.push(limpo(irmao.innerText || irmao.textContent), irmao.getAttribute?.("title") || "", irmao.getAttribute?.("alt") || "");
+        }
+        const pai = link.parentElement;
+        if (pai) {
+          const textoPai = limpo(pai.innerText || pai.textContent);
+          const numeros = [...textoPai.matchAll(/(?<!\d)\d{7,10}(?!\d)/g)].map((m) => m[0]);
+          if (numeros.length && numeros.every((n) => n === numero)) rotulos.push(textoPai);
+        }
+        if (rotulos.some((rotulo) => /\bSEPM\s*\/\s*CDAMB\b/i.test(rotulo))) encontrados.push({ numero, texto, unidade: "SEPM/CDAMB" });
+      }
+    }
+    return encontrados.at(-1) || null;
+  }
+
   // O RG do formando (6 dígitos, com ou sem ponto: 111.222 ou 111222) costuma
   // estar no nome do Requerimento, mas pode estar em outro documento da árvore
   // (normalmente um PDF). Procuramos primeiro no Requerimento; se não achar,
@@ -804,6 +832,11 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
     }
 
     if (message?.type === "SEI_DIAGNOSTICO") { sendResponse({ ok: true, dados: diagnostico() }); return false; }
+    if (message?.type === "SEI_DESPACHO_CDAMB") {
+      const despacho = despachoCdamb();
+      sendResponse({ ok: Boolean(despacho), ...despacho });
+      return false;
+    }
     if (message?.type === "SEI_NUMERO") {
       const despachos = despachosDaArvore().filter((item) => item.numero);
       const numeros = numerosDaPagina();

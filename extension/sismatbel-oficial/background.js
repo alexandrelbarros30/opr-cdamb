@@ -383,6 +383,7 @@ async function confirmarAnotacaoBloco(tabId, processo, numero, rg) {
   return respostas.some((r) => (r.processos || []).some((p) => {
     if (chave(p.numero) !== chave(processo)) return false;
     const texto = String(p.anotacao || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (!rg) return texto.split(/\r?\n/).some((linha) => new RegExp(`^\\s*Autorizacao\\s+${numero}\\s*$`, "i").test(linha));
     const pares = [...texto.matchAll(/(?:autoriza\S*\s*[:nº°]*\s*)?(\d{7,10})\s*[-–—]\s*(?:RG\s*[:nº°]*\s*)?(\d{3}\.?\d{3})\b/gi)];
     return pares.some((m) => m[1] === numero && chave(m[2]) === chave(rg));
   }));
@@ -404,49 +405,28 @@ async function apagarAnotacaoBlocoSei(processo, bloco) {
   return { texto: "", log };
 }
 
-// 3º fluxo: abre o processo, lê o Despacho (autorização) e o RG do Requerimento,
+// 3º fluxo: abre o processo e lê somente o Despacho da unidade SEPM/CDAMB,
 // fecha a aba e grava a anotação na linha daquele processo dentro do bloco interno.
 async function anotarBlocoSei(processo, bloco, dados = {}) {
   const log = [];
   const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
   const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
 
-  const reutilizar = /^\d{7,10}$/.test(String(dados.numero || "")) && /^\d{6}$/.test(formatarRg(dados.rg)) && formatarRg(dados.rg) !== "350007";
   let abertura;
-  if (reutilizar) {
-    const listagem = await garantirListagemBloco(bloco, anotar);
-    abertura = { tabProcessoId: listagem.id, tabOrigemId: listagem.id };
-    anotar("usando autorização e RG já obtidos para este processo");
-  } else {
-    anotar(`Abrindo processo ${processo}`);
-    try { abertura = await abrirProcessoEmAbaNova(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
-  }
-  let numero = reutilizar ? String(dados.numero) : "";
-  let rg = reutilizar ? formatarRg(dados.rg) : "";
+  anotar(`Abrindo processo ${processo}`);
+  try { abertura = await abrirProcessoEmAbaNova(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
+  let numero = "";
+  const rg = "";
   let leituraEstavel = "";
   let repeticoesEstaveis = 0;
-  // Espera o processo carregar de verdade: só saímos quando temos número E RG
+  // Espera o processo carregar de verdade: só saímos com Despacho SEPM/CDAMB.
   // (ou quando o tempo acaba). A aba só é fechada depois de copiar os dados.
   const limite = Date.now() + 45000;
-  while (!reutilizar && Date.now() < limite && repeticoesEstaveis < 2) {
-    const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, abertura.tabProcessoId).catch(() => []);
-    for (const r of respostas) {
-      const ultimo = (r.despachos || []).filter((d) => d.numero).at(-1);
-      if (!numero && ultimo) numero = ultimo.numero;
-      if (!numero && r.numero) numero = r.numero;
-      if (!rg && /^\d{6}$/.test(formatarRg(r.rg)) && formatarRg(r.rg) !== "350007") rg = formatarRg(r.rg);
-    }
-    if (!numero || !rg) {
-      const diag = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" }, abertura.tabProcessoId).catch(() => []);
-      for (const d of diag) {
-        const dados = d.dados || {};
-        const ultimo = (dados.despachos || []).filter((x) => x.numero).at(-1);
-        if (!numero && ultimo) numero = ultimo.numero;
-        if (!rg && /^\d{6}$/.test(formatarRg(dados.rg)) && formatarRg(dados.rg) !== "350007") rg = formatarRg(dados.rg);
-      }
-    }
-    if (numero && rg) {
-      const leituraAtual = `${numero}|${formatarRg(rg)}`;
+  while (Date.now() < limite && repeticoesEstaveis < 2) {
+    const respostas = await perguntarAoSei({ type: "SEI_DESPACHO_CDAMB" }, abertura.tabProcessoId).catch(() => []);
+    numero = respostas.find((r) => r.unidade === "SEPM/CDAMB" && /^\d{7,10}$/.test(r.numero || ""))?.numero || "";
+    if (numero) {
+      const leituraAtual = numero;
       repeticoesEstaveis = leituraAtual === leituraEstavel ? repeticoesEstaveis + 1 : 1;
       leituraEstavel = leituraAtual;
     } else {
@@ -454,12 +434,9 @@ async function anotarBlocoSei(processo, bloco, dados = {}) {
     }
     if (repeticoesEstaveis < 2) await espera(1500);
   }
-  anotar(`copiado do processo: despacho ${numero || "(não achei)"} / RG ${rg ? formatarRg(rg) : "(não achei)"}`);
+  anotar(`copiado do processo: Despacho ${numero || "(não achei)"} — SEPM/CDAMB`);
   if (!numero) {
-    falhar("Não consegui copiar o número do Despacho dentro do processo. A aba do processo ficou aberta para conferência.");
-  }
-  if (!rg) {
-    falhar("Não consegui copiar o RG de seis dígitos do Requerimento, Anexo ou PDF. A aba do processo ficou aberta para conferência.");
+    falhar("Não encontrei Despacho com unidade SEPM/CDAMB. A aba do processo ficou aberta para conferência.");
   }
   if (abertura.tabProcessoId !== abertura.tabOrigemId) {
     await chrome.tabs.remove(abertura.tabProcessoId).catch(() => {});

@@ -1,5 +1,7 @@
 # Otimização da extensão SEI
 
+- [ ] Anotar somente autorização do Despacho SEPM/CDAMB, sem RG nem reutilização de números sem unidade verificada; testar e empacotar 3.6.2.
+
 - [x] Corrigir RG de seis dígitos nos títulos/alt de PDFs/Anexos entre quadros, incluindo geração; impedir reutilização do prefixo 350007 como RG.
 - [x] Adicionar Apagar anotações com confirmação de limpeza, parada e retomada; 40 testes da extensão e 3 testes de associação aprovados, limpeza simulada em iframe verificada e ZIP 3.6.1 conferido; SEI real ainda não validado.
 
