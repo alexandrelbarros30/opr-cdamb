@@ -1,6 +1,6 @@
 # Otimização da extensão SEI
 
-- [ ] 3.5.5: corrigir falso erro após OK, impedir cliques repetidos, testar a confirmação e atualizar o pacote.
+- [x] 3.5.5: envio do OK registrado antes de destruir o diálogo, sem sondagem de todos os quadros ou repetição do clique; 26 testes locais, simulação no navegador, pacote e compilação verificados. Confirmação e tempo no SEI real ainda não verificados.
 
 - [x] 3.5.4: clique no link exato corrigido para quadros internos e frameset; 22 testes locais e simulação no navegador aprovados, pacote e compilação verificados. Fluxo e tempo no SEI real não verificados.
 
