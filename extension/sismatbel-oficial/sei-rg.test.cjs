@@ -44,3 +44,11 @@ test('número do documento entre parênteses nunca vira RG', () => {
   assert.equal(rgDe([{ texto: 'Requerimento CAUTELA (142462900)' }]), '');
   assert.equal(rgDe([]), '');
 });
+
+test('prefixo 350007 do processo nunca vira RG; RG vem do Anexo', () => {
+  assert.equal(rgDe([
+    { texto: 'SEI-350007/026758/2026' },
+    { texto: 'Parecer 1658 (143837305) SEPM/CFAP' },
+    { texto: 'Anexo S/N 113.301 (143837405)' },
+  ]), '113301');
+});

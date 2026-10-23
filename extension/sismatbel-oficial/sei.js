@@ -64,23 +64,28 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
   // ("... CFP 113"), então também olhamos o título (tooltip) do link, que
   // guarda o nome completo do documento.
   function rgDoProcesso() {
-    const textos = [];
-    const demais = [];
+    const req = [], anexos = [], demais = [];
     for (const el of document.querySelectorAll("a,span,td")) {
       for (const bruto of [el.getAttribute?.("title"), el.getAttribute?.("aria-label"), limpo(el.innerText)]) {
         const texto = limpo(bruto || "");
         if (!texto) continue;
-        if (/requerimento/i.test(texto)) textos.push(texto);
-        else demais.push(texto);
+        if (/requerimento/i.test(texto)) req.push(texto);
+        else if (/anexo|comprovante|\.pdf/i.test(texto)) anexos.push(texto);
+        else if (!/despacho|parecer|correspond|oficio|memorando/i.test(texto)) demais.push(texto);
       }
     }
     const extrair = (texto) => {
-      const m = /(\d{3}\.\d{3}|\d{6})/.exec(texto.replace(/\(\d{7,10}\)/g, ""));
-      return m ? m[1].replace(/\D/g, "") : "";
+      const semIds = texto
+        .replace(/(?:SEI[-\s]?)?\d{5,7}[-.]?\d{0,7}\/\d{4,7}\/\d{4}/gi, " ")
+        .replace(/\(\d{7,10}\)/g, " ");
+      const m = /(?<![\d./])(\d{3}\.\d{3}|\d{6})(?![\d/])/.exec(semIds);
+      const rg = m ? m[1].replace(/\D/g, "") : "";
+      return rg === "350007" ? "" : rg;
     };
-    // Primeiro os textos do Requerimento; depois qualquer outro documento.
-    for (const texto of textos) { const rg = extrair(texto); if (rg) return rg; }
-    for (const texto of demais) { const rg = extrair(texto); if (rg) return rg; }
+    // Requerimento, depois Anexo/Comprovante/PDF, depois outros (sem Despacho/Parecer).
+    for (const lista of [req, anexos, demais]) {
+      for (const texto of lista) { const rg = extrair(texto); if (rg) return rg; }
+    }
     return "";
   }
 
