@@ -187,6 +187,45 @@ export type Database = {
         }
         Relationships: []
       }
+      historico_automacoes: {
+        Row: {
+          acertos: number
+          automacao: string
+          criado_em: string
+          detalhes: Json
+          erros: number
+          id: string
+          resumo: string
+          tipo: string
+          total: number
+          usuario: string
+        }
+        Insert: {
+          acertos?: number
+          automacao: string
+          criado_em?: string
+          detalhes?: Json
+          erros?: number
+          id?: string
+          resumo?: string
+          tipo: string
+          total?: number
+          usuario?: string
+        }
+        Update: {
+          acertos?: number
+          automacao?: string
+          criado_em?: string
+          detalhes?: Json
+          erros?: number
+          id?: string
+          resumo?: string
+          tipo?: string
+          total?: number
+          usuario?: string
+        }
+        Relationships: []
+      }
       lotes_municao: {
         Row: {
           calibre: string
