@@ -788,6 +788,12 @@ function AutomacaoOficial() {
     }
     setGerandoBloco(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.gerar,
+      `${resultados.filter((r) => r.numero).length} de ${alvos.length} Despacho(s) gerado(s).`,
+      resultados.map((r) => ({ id: r.processo, ok: !!r.numero && !r.erro, detalhe: r.erro || (r.numero ? `Despacho ${r.numero}` : "sem número") })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.numero).length;
     if (ok) {
@@ -850,6 +856,12 @@ function AutomacaoOficial() {
 
     setAnotandoBloco(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.anotar,
+      `${resultados.filter((r) => r.anotacao).length} de ${alvos.length} anotação(ões) gravada(s).`,
+      resultados.map((r) => ({ id: r.processo, ok: !r.erro, detalhe: r.erro || r.anotacao || "sem anotação" })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.anotacao).length;
     if (ok) toast.success(`${ok} anotação(ões) gravada(s) no bloco interno.`);
@@ -885,6 +897,12 @@ function AutomacaoOficial() {
       setApagandoAnotacoes(false);
       finalizarSessao();
     }
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.apagar,
+      `${resultados.filter((r) => !r.erro).length} de ${alvos.length} anotação(ões) apagada(s).`,
+      resultados.map((r) => ({ id: r.processo, ok: !r.erro, detalhe: r.erro || "Anotação apagada e conferida" })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const total = resultados.filter((r) => !r.erro).length;
     if (total) toast.success(`${total} anotação(ões) apagada(s) e conferida(s).`);
@@ -919,6 +937,12 @@ function AutomacaoOficial() {
     }
     setIncluindoAssinatura(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.assinatura,
+      `${resultados.filter((r) => !r.erro).length} de ${alvos.length} despacho(s) incluído(s) no bloco de assinatura ${blocoAssinatura}.`,
+      resultados.map((r) => ({ id: r.processo, ok: !r.erro, detalhe: r.erro || r.anotacao || "" })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => !r.erro).length;
     if (ok) toast.success(`${ok} despacho(s) incluído(s) no bloco de assinatura.`);
@@ -951,6 +975,12 @@ function AutomacaoOficial() {
     }
     setIncluindoInterno(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.interno,
+      `${resultados.filter((r) => !r.erro).length} de ${alvos.length} processo(s) incluído(s) no bloco interno ${blocoDestino}.`,
+      resultados.map((r) => ({ id: r.processo, ok: !r.erro, detalhe: r.erro || r.anotacao || "" })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => !r.erro).length;
     if (ok) toast.success(`${ok} processo(s) no bloco interno ${blocoDestino}.`);
@@ -1175,6 +1205,12 @@ function AutomacaoOficial() {
       }
     }
     setConsultando(false);
+    void gravarHistorico(
+      "execucao",
+      "Consulta de fichas (prévia)",
+      `Consulta finalizada para ${fila.filter((l) => l.selecionada).length} policial(is).`,
+      fila.filter((l) => l.selecionada).map((l) => ({ id: l.rg, ok: l.situacao !== "erro", detalhe: l.detalhe })),
+    );
     if (parar.current) { toast.warning("Consulta parada pelo operador."); liberarParada(); return; }
     toast.success("Consulta das fichas finalizada.");
   }
@@ -1246,6 +1282,12 @@ function AutomacaoOficial() {
     if (naoCadastrados.length) toast.warning(`${naoCadastrados.length} policial(is) com material não cadastrado. Veja a lista e imprima o relatório.`);
     setExecutando(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.fila,
+      `${selecionadas.length} processado(s); ${naoCadastrados.length} com pendência(s).`,
+      selecionadas.map((l) => ({ id: l.rg, ok: l.situacao === "concluido", detalhe: l.detalhe })),
+    );
     if (parar.current) { toast.warning("Processamento parado pelo operador."); liberarParada(); return; }
     toast.success("Processamento da planilha finalizado.");
   }
@@ -1286,6 +1328,15 @@ function AutomacaoOficial() {
       }
     }
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.materiais,
+      `${coletadas.length} ficha(s) lida(s) de ${alvos.length}.`,
+      alvos.map((alvo) => {
+        const lida = coletadas.some((f) => f.rg.replace(/\D/g, "") === alvo.replace(/\D/g, ""));
+        return { id: alvo, ok: lida, detalhe: lida ? "Ficha consultada." : "Ficha não consultada." };
+      }),
+    );
     if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return; }
     setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
     setConsultandoMateriais(false);
