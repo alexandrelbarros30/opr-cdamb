@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
   head: () => ({
@@ -353,6 +354,51 @@ function AutomacaoOficial() {
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
   const [fila, setFila] = useState<Linha[]>([]);
+  const [conferencia, setConferencia] = useState<ResultadoConferencia[]>([]);
+  const [varrendo, setVarrendo] = useState(false);
+  const [filtroConf, setFiltroConf] = useState<"todas" | "problemas">("problemas");
+
+  /** Varre o bloco interno (ou usa os registros da automação) e casa as autorizações com a ordem da planilha. */
+  async function varrerAutorizacoes(usarBloco: boolean) {
+    if (!fila.length) { toast.error("Carregue a planilha da lista primeiro."); return; }
+    setVarrendo(true);
+    try {
+      let lidos = processosSei;
+      if (usarBloco) {
+        const resposta = await enviar({ type: "SEI_PROCESSOS", bloco });
+        lidos = resposta.processos ?? [];
+        setProcessosSei(lidos);
+      }
+      const fontes: FonteBloco[] = [
+        ...lidos.map((p) => ({ processo: p.numero, autorizacao: autorizacaoDaAnotacao(p.anotacao ?? ""), origem: "bloco" as const })),
+        ...resultadosSei.filter((r) => !r.erro).map((r) => ({ processo: r.processo, autorizacao: r.numero || autorizacaoDaAnotacao(r.anotacao ?? ""), origem: "automacao" as const })),
+      ];
+      const res = conferir(fila.map((l, i) => ({ ordem: i + 1, sei: l.sei, nome: l.nome, rg: l.rg, autorizacao: l.autorizacao })), fontes);
+      setConferencia(res);
+      setFila((atual) => atual.map((l, i) => {
+        const r = res[i]!;
+        if (r.situacao === "valida") return { ...l, autorizacao: r.autorizacaoBloco || l.autorizacao };
+        return { ...l, selecionada: false, situacao: "erro", detalhe: `Bloqueado: ${r.motivo}` };
+      }));
+      const ruins = res.filter((r) => r.situacao !== "valida").length;
+      if (ruins) toast.warning(`${ruins} linha(s) bloqueada(s) para cadastro. Veja a conferência.`);
+      else toast.success("Todas as autorizações são únicas e casam com a ordem da planilha.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não consegui varrer o bloco interno.");
+    } finally {
+      setVarrendo(false);
+    }
+  }
+
+  function exportarConferencia() {
+    const cab = ["Ordem", "SEI", "Nome", "RG", "Autorização planilha", "Autorização bloco", "Situação", "Motivo"];
+    const linhas = conferencia.map((r) => [r.ordem, r.sei ?? "", r.nome ?? "", r.rg, r.autorizacao, r.autorizacaoBloco, r.situacao, r.motivo]);
+    const csv = [cab, ...linhas].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
+    a.download = "conferencia-autorizacoes.csv";
+    a.click();
+  }
   const [faixaFilaDe, setFaixaFilaDe] = useState("");
   const [faixaFilaAte, setFaixaFilaAte] = useState("");
   const [lotePadrao, setLotePadrao] = useState("");
