@@ -63,16 +63,18 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
   // varremos os demais documentos. Na árvore o nome costuma vir cortado
   // ("... CFP 113"), então também olhamos o título (tooltip) do link, que
   // guarda o nome completo do documento.
-  function rgDoProcesso() {
+  function rgDoProcesso(documentos = docsTodos()) {
     const req = [], anexos = [], demais = [];
-    for (const el of document.querySelectorAll("a,span,td")) {
-      for (const bruto of [el.getAttribute?.("title"), el.getAttribute?.("aria-label"), limpo(el.innerText)]) {
+    for (const doc of documentos) {
+    for (const el of doc.querySelectorAll("a,span,td,img,[title],[aria-label],[alt]")) {
+      for (const bruto of [el.getAttribute?.("title"), el.getAttribute?.("aria-label"), el.getAttribute?.("alt"), el.textContent, el.innerText]) {
         const texto = limpo(bruto || "");
         if (!texto) continue;
         if (/requerimento/i.test(texto)) req.push(texto);
         else if (/anexo|comprovante|\.pdf/i.test(texto)) anexos.push(texto);
         else if (!/despacho|parecer|correspond|oficio|memorando/i.test(texto)) demais.push(texto);
       }
+    }
     }
     const extrair = (texto) => {
       const semIds = texto
@@ -103,6 +105,7 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
 
   // Descobre a posição da coluna "Anotações" pelo cabeçalho da tabela.
   function indiceColunaAnotacao(tr, cache) {
+    if (!tr) return -1;
     const tabela = tr.closest("table");
     if (!tabela) return -1;
     if (cache.has(tabela)) return cache.get(tabela);
@@ -123,8 +126,7 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
     const tds = [...tr.querySelectorAll("td")];
     const idx = indiceColunaAnotacao(tr, cache);
     if (idx >= 0 && tds[idx]) {
-      const texto = limpo(tds[idx].innerText || "");
-      if (texto) return texto;
+      return limpo(tds[idx].innerText || "");
     }
     for (const td of tds) {
       const texto = limpo(td.innerText || "");
@@ -153,6 +155,7 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
         sequencia: linhaDaSequencia(link),
         href: link.getAttribute("href") || "",
         anotacao: anotacaoDaLinha(link, colunas),
+        anotacaoLida: indiceColunaAnotacao(link.closest("tr"), colunas) >= 0,
       });
     }
     itens.sort((a, b) => (Number(a.sequencia) || 0) - (Number(b.sequencia) || 0));
@@ -383,15 +386,7 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
   }
 
   function rgTodos() {
-    for (const doc of docsTodos()) {
-      for (const a of doc.querySelectorAll("a,span,td")) {
-        const t = limpo(a.innerText);
-        if (!/requerimento/i.test(t)) continue;
-        const m = /(\d{3}\.?\d{3})/.exec(t.replace(/\(\d{7,10}\)/g, ""));
-        if (m) return m[1].replace(/\D/g, "");
-      }
-    }
-    return "";
+    return rgDoProcesso();
   }
 
   function radioPorRotuloTodos(alvo) {

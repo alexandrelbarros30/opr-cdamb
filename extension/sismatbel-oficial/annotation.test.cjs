@@ -41,3 +41,30 @@ test('complete supplied pair skips process opening and still saves and reads bac
   const result = await vm.runInContext('anotarBlocoSei("SEI-350007/024399/2026", "1444034", {numero:"142462951", rg:"112996"})', context);
   assert.equal(result.texto, 'Autorização 142462951 - RG 112996');
 });
+
+test('clearing writes empty text, saves once, and confirms the exact row', async () => {
+  const context = harness('Observação antiga\nAutorização 142462951 - RG 112996');
+  vm.runInContext(`
+    let saves = 0;
+    const campo = { id: 'txaDescricao', value: annotation, offsetParent: {}, focus() {}, dispatchEvent() {} };
+    const salvar = { innerText: 'Salvar', offsetParent: {}, getAttribute() {}, click() { saves++; annotation = campo.value; } };
+    document = { querySelectorAll: (sel) => sel === 'textarea' ? [campo] : [salvar] };
+    window = {}; window.top = window;
+    Event = class {};
+    chrome.scripting = { executeScript: async ({func, args}) => [{ result: func(...args) }] };
+    perguntarNaAbaSei = async () => [{ processos: [{numero: '350007/024399/2026', anotacao: annotation, anotacaoLida: true}] }];
+  `, context);
+  await vm.runInContext('salvarAnotacaoDireto(12, "", true)', context);
+  assert.equal(vm.runInContext('annotation', context), '');
+  assert.equal(vm.runInContext('saves', context), 1);
+  assert.equal(await vm.runInContext('confirmarAnotacaoVazia(12, "SEI-350007/024399/2026")', context), true);
+  assert.equal(await vm.runInContext('confirmarAnotacaoVazia(12, "350007/024400/2026")', context), false);
+});
+
+test('missing annotation column, missing row, and lost response never confirm cleanup', async () => {
+  const context = harness('');
+  for (const response of ['[{processos:[{numero:"350007/024399/2026", anotacao:""}]}]', '[]', '[{processos:[]}]']) {
+    vm.runInContext(`perguntarNaAbaSei = async () => ${response}`, context);
+    assert.equal(await vm.runInContext('confirmarAnotacaoVazia(12, "350007/024399/2026")', context), false);
+  }
+});
