@@ -220,7 +220,8 @@ async function abrirProcessoEmAbaNova(processo, bloco, anotar = () => {}) {
   const r = await chrome.scripting.executeScript({
     target: { tabId: listagem.id, allFrames: true }, world: "MAIN", args: [alvo],
     func: (p) => {
-      const a = [...document.querySelectorAll("a[href]")].find((x) => (x.textContent || "").replace(/\s+/g, "") === p);
+      const chave = (v) => (String(v || "").match(/\d{5,7}[-.]?\d{0,7}\/\d{5,7}\/\d{4}/)?.[0] || "").replace(/\D/g, "");
+      const a = [...document.querySelectorAll("a[href]")].find((x) => chave(x.textContent) === chave(p) && chave(p));
       return a ? a.href : null;
     },
   }).catch(() => []);
@@ -342,88 +343,76 @@ const formatarRg = (rg) => String(rg || "").replace(/\D/g, "");
 // próprio textarea, confirma o valor escrito e clica no Salvar visível.
 async function salvarAnotacaoDireto(tabId, texto) {
   const resultados = await chrome.scripting.executeScript({
-    target: { tabId, allFrames: true },
-    world: "MAIN",
-    args: [texto],
-    func: async (conteudo) => {
-      const normalizar = (valor) => String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+    target: { tabId, allFrames: true }, world: "MAIN", args: [texto],
+    func: (conteudo) => {
+      const normalizar = (valor) => String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
       const visivel = (el) => Boolean(el && (el.offsetParent !== null || el.getClientRects().length));
-      const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const campos = [...document.querySelectorAll("textarea")].filter(visivel);
-      const campo = document.getElementById("txaDescricao") || document.getElementById("txaAnotacao") || campos[0];
-      if (!campo) return { ok: false, ignorar: true };
-
-      const atual = normalizar(campo.value);
-      const valor = atual.includes(conteudo) ? campo.value : (atual ? `${campo.value}\n${conteudo}` : conteudo);
-      campo.focus();
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-      if (setter) setter.call(campo, valor);
-      else campo.value = valor;
-      for (const tipo of ["input", "change", "keyup"]) campo.dispatchEvent(new Event(tipo, { bubbles: true }));
-      campo.blur();
-
-      if (!normalizar(campo.value).includes(normalizar(conteudo))) {
-        return { ok: false, erro: "O texto não permaneceu na área de Anotações." };
-      }
-
-      const ehSalvar = (el) => [el.innerText, el.textContent, el.value, el.title, el.getAttribute("aria-label")]
-        .filter(Boolean)
-        .some((rotulo) => /^salvar$/i.test(normalizar(rotulo)));
-      const seletorControle = "button,input[type=button],input[type=submit],a,[role=button]";
-      const caixa = campo.closest("[role=dialog],.ui-dialog,.modal,.infraAreaDados") || campo.parentElement;
-      const controlesDaCaixa = caixa ? [...caixa.querySelectorAll(seletorControle)] : [];
-      const controles = [...controlesDaCaixa, ...document.querySelectorAll(seletorControle)];
-      const salvar = [...new Set(controles)].find((el) => ehSalvar(el) && visivel(el));
-      if (!salvar) return { ok: false, erro: "O texto foi inserido, mas não achei o botão Salvar acima da anotação." };
-
-      salvar.scrollIntoView?.({ block: "center", inline: "center" });
-      salvar.focus?.();
-      HTMLElement.prototype.click.call(salvar);
-      await esperar(1200);
-
-      // O SEI às vezes ignora click() simples nesse botão. Se a caixa continuar
-      // aberta, repetimos os eventos de um clique real e acionamos o formulário.
-      if (campo.isConnected && visivel(campo)) {
-        for (const tipo of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
-          salvar.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window }));
+      // Um modal retido num iframe oculto não é a janela aberta.
+      try {
+        let w = window;
+        while (w !== w.top) {
+          if (!visivel(w.frameElement)) return { ignorar: true };
+          w = w.parent;
         }
-        await esperar(800);
-      }
-      if (campo.isConnected && visivel(campo)) {
-        const form = salvar.closest("form") || campo.closest("form");
-        if (form?.requestSubmit) form.requestSubmit(salvar.matches("button,input[type=submit]") ? salvar : undefined);
-        else if (form) form.submit();
-        await esperar(1200);
-      }
-
-      const fechado = !campo.isConnected || !visivel(campo);
-      return fechado
-        ? { ok: true, texto: conteudo, repetida: atual.includes(conteudo), log: [`texto inserido e conferido: ${conteudo}`, "cliquei em Salvar e a janela de Anotações fechou"] }
-        : { ok: false, erro: "O texto foi inserido, mas o SEI não confirmou o botão Salvar." };
+      } catch { return { ignorar: true }; }
+      const campo = [...document.querySelectorAll("textarea")].find((el) => visivel(el)
+        && /^(txaDescricao|txaAnotacao)$/.test(el.id))
+        || [...document.querySelectorAll("textarea")].find(visivel);
+      if (!campo) return { ignorar: true };
+      const controles = [...document.querySelectorAll("button,input[type=button],input[type=submit],a,[role=button]")];
+      const salvar = controles.find((el) => visivel(el) && [el.innerText, el.textContent, el.value, el.title, el.getAttribute("aria-label")]
+        .filter(Boolean).some((rotulo) => /^salvar$/i.test(normalizar(rotulo))));
+      if (!salvar) return { erro: "Não achei o botão Salvar na janela de Anotações." };
+      // Preserva observações alheias e substitui a linha de autorização anterior.
+      const outras = String(campo.value || "").split(/\r?\n/).filter((linha) =>
+        !/^autoriza\S*\s*[:nº°]*\s*[\d.]+\s*[-–—]\s*rg\s*[:nº°]*\s*[\d.]+\s*$/i.test(normalizar(linha))
+        && !/^\d{7,10}\s*[-–—]\s*\d{3}\.?\d{3}\s*$/.test(linha.trim()));
+      campo.focus();
+      campo.value = [...outras.filter((linha) => linha.trim()), conteudo].join("\n");
+      for (const tipo of ["input", "change"]) campo.dispatchEvent(new Event(tipo, { bubbles: true }));
+      salvar.click(); // Uma única submissão; confirmação acontece fora do diálogo.
+      return { enviado: true };
     },
   }).catch(() => []);
   return resultados.map((item) => item.result).filter(Boolean);
 }
 
+async function confirmarAnotacaoBloco(tabId, processo, numero, rg) {
+  const respostas = await perguntarNaAbaSei({ id: tabId }, { type: "SEI_PROCESSOS" }).catch(() => []);
+  const chave = (v) => String(v || "").replace(/\D/g, "");
+  return respostas.some((r) => (r.processos || []).some((p) => {
+    if (chave(p.numero) !== chave(processo)) return false;
+    const texto = String(p.anotacao || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const pares = [...texto.matchAll(/(?:autoriza\S*\s*[:nº°]*\s*)?(\d{7,10})\s*[-–—]\s*(?:RG\s*[:nº°]*\s*)?(\d{3}\.?\d{3})\b/gi)];
+    return pares.some((m) => m[1] === numero && chave(m[2]) === chave(rg));
+  }));
+}
+
 // 3º fluxo: abre o processo, lê o Despacho (autorização) e o RG do Requerimento,
 // fecha a aba e grava a anotação na linha daquele processo dentro do bloco interno.
-async function anotarBlocoSei(processo, bloco) {
+async function anotarBlocoSei(processo, bloco, dados = {}) {
   const log = [];
   const anotar = (texto) => { log.push(texto); if (log.length > 60) log.shift(); };
   const falhar = (mensagem) => { const e = new Error(mensagem); e.log = log; throw e; };
 
-  anotar(`Abrindo processo ${processo}`);
+  const reutilizar = /^\d{7,10}$/.test(String(dados.numero || "")) && /^\d{6}$/.test(formatarRg(dados.rg));
   let abertura;
-  try { abertura = await abrirProcessoSei(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
-
-  let numero = "";
-  let rg = "";
+  if (reutilizar) {
+    const listagem = await garantirListagemBloco(bloco, anotar);
+    abertura = { tabProcessoId: listagem.id, tabOrigemId: listagem.id };
+    anotar("usando autorização e RG já obtidos para este processo");
+  } else {
+    anotar(`Abrindo processo ${processo}`);
+    try { abertura = await abrirProcessoEmAbaNova(processo, bloco, anotar); } catch (error) { anotar(error.message); falhar(error.message); }
+  }
+  let numero = reutilizar ? String(dados.numero) : "";
+  let rg = reutilizar ? formatarRg(dados.rg) : "";
   let leituraEstavel = "";
   let repeticoesEstaveis = 0;
   // Espera o processo carregar de verdade: só saímos quando temos número E RG
   // (ou quando o tempo acaba). A aba só é fechada depois de copiar os dados.
   const limite = Date.now() + 45000;
-  while (Date.now() < limite && repeticoesEstaveis < 2) {
+  while (!reutilizar && Date.now() < limite && repeticoesEstaveis < 2) {
     const respostas = await perguntarAoSei({ type: "SEI_NUMERO" }, abertura.tabProcessoId).catch(() => []);
     for (const r of respostas) {
       const ultimo = (r.despachos || []).filter((d) => d.numero).at(-1);
@@ -506,22 +495,23 @@ async function anotarBlocoSei(processo, bloco) {
   }
   if (!abaAnotacao?.id) falhar("A janela de Anotações não abriu após clicar no ícone amarelo.");
 
-  // Primeiro usamos a execução direta no mesmo quadro da caixa aberta. É o
-  // equivalente ao procedimento manual mostrado no vídeo do usuário.
-  let respostas = await salvarAnotacaoDireto(abaAnotacao.id, texto);
-  if (!respostas.some((r) => r?.ok)) {
-    respostas = await perguntarNaAbaSei(abaAnotacao, { type: "SEI_SALVAR_ANOTACAO", texto });
+  const respostas = await salvarAnotacaoDireto(abaAnotacao.id, texto);
+  const erroSalvar = respostas.find((r) => r?.erro);
+  if (erroSalvar && !respostas.some((r) => r?.enviado)) falhar(erroSalvar.erro);
+  // Uma resposta perdida no fechamento não provoca outro clique em Salvar.
+  // Só registramos sucesso quando a listagem lê de volta o par correto.
+  let confirmado = false;
+  const limiteConfirmar = Date.now() + 15000;
+  while (Date.now() < limiteConfirmar && !confirmado) {
+    confirmado = await confirmarAnotacaoBloco(tabListagem, processo, numero, rg);
+    if (!confirmado) await espera(500);
   }
-  const boa = respostas.find((r) => r?.ok);
-  if (!boa) {
-    const erro = respostas.find((r) => r && !r.ignorar && r.erro);
-    falhar(erro?.erro || "Não consegui escrever e salvar a anotação.");
-  }
-  for (const t of boa.log || []) anotar(t);
+  if (!confirmado) falhar("Não consegui confirmar a anotação salva na linha deste processo. Confira no SEI antes de tentar novamente.");
+  anotar(`anotação conferida na listagem: ${texto}`);
   if (abaAnotacao.id !== tabListagem && !abasAntes.has(abaAnotacao.id)) {
     await chrome.tabs.remove(abaAnotacao.id).catch(() => {});
   }
-  return { numero, rg: formatarRg(rg), texto, repetida: Boolean(boa.repetida), log };
+  return { numero, rg: formatarRg(rg), texto, log };
 }
 
 // Executa uma função no mundo da página, em todos os quadros da aba.
@@ -1229,7 +1219,7 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       return;
     }
     if (message?.type === "SEI_ANOTAR_BLOCO") {
-      const resultado = await anotarBlocoSei(message.processo || "", message.bloco || "");
+      const resultado = await anotarBlocoSei(message.processo || "", message.bloco || "", { numero: message.numero, rg: message.rg });
       sendResponse({ ok: true, ...resultado });
       return;
     }

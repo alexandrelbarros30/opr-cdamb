@@ -16,3 +16,4 @@
 - Confirm internal-block process opening concurrently across all SEI tabs, including reused tabs, after one search submission; this avoids serial tab waits and duplicate searches.
 - After internal-block inclusion is confirmed, the next quick search runs from the same SEI tab's own Pesquisar field; no row-link reopening or extra tab waits, because those waits left the UI stuck on "Incluindo...".
 - Internal-block row selection and OK run inside the dialog's own frame (all frames probed); before clicking, that frame writes a per-attempt receipt to the top frame, which is read first on each probe, because frame-0-only selection failed in real SEI and lost iframe replies must not repeat OK.
+- Resolve reusable SEI annotation data by exact normalized process in src/lib/sei-annotation.ts; never borrow the authorization/RG of another selected process.
