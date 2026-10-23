@@ -443,3 +443,62 @@ test('process link number must be exact, not another row, a longer number or a d
   assert.equal(vm.runInContext('clicarProcessoIncluidoSei("350007/024399/2026")', context).ok, true);
   assert.deepEqual(clicks, ['/sei/?acao=procedimento_trabalhar&numero=350007%2F024399%2F2026']);
 });
+
+function blockSubmissionHarness() {
+  let clicks = 0;
+  let detached = false;
+  let shown = true;
+  const storage = new Map();
+  const radio = { checked: false, click() { this.checked = true; } };
+  const row = {
+    getClientRects: () => [{}],
+    querySelector: () => radio,
+    querySelectorAll: () => [{ textContent: '1444034' }],
+    get textContent() { if (detached) throw new Error('dialog destroyed'); return '1444034 CAUTELA ALUNOS DO CFAP OUTUBRO 2026'; },
+  };
+  const ok = { getClientRects: () => [{}], textContent: 'OK', click() { clicks++; detached = true; shown = false; } };
+  const inner = { querySelectorAll: (s) => s === 'tr' ? [row] : s.startsWith('button') ? [ok] : [], defaultView: { alert() {} } };
+  const frame = { tagName: 'FRAME', getClientRects: () => [], contentDocument: inner };
+  const window = { sessionStorage: { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) } };
+  window.top = window;
+  const document = { querySelectorAll: (s) => s === 'iframe, frame' && shown ? [frame] : [] };
+  const context = vm.createContext({ window, document, URL, setTimeout: () => {}, clearTimeout,
+    chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } },
+  });
+  vm.runInContext(source('background.js'), context);
+  return { context, clicks: () => clicks, hide: () => { shown = false; }, run: (attempt = 'one') => vm.runInContext(`selecionarBlocoInternoSei('1444034', '350007/024399/2026', '${attempt}')`, context) };
+}
+
+test('OK is confirmed as submitted even when the child dialog destroys its row synchronously', () => {
+  const h = blockSubmissionHarness();
+  const r = h.run();
+  assert.equal(r.ok, true);
+  assert.equal(r.enviado, true);
+  assert.equal(r.alvo, '1444034');
+  assert.equal(r.numero, '350007/024399/2026');
+  assert.equal(h.clicks(), 1);
+});
+
+test('lost OK response is recovered after navigation without clicking twice or confirming a new attempt', () => {
+  const h = blockSubmissionHarness();
+  h.run();
+  vm.runInContext('delete window.__envioBlocoInterno', h.context);
+  assert.equal(h.run().enviado, true);
+  assert.equal(h.clicks(), 1);
+  assert.equal(h.run('two'), null);
+});
+
+test('missing dialog never creates a submission receipt', () => {
+  const h = blockSubmissionHarness();
+  h.hide();
+  assert.equal(h.run(), null);
+  assert.equal(h.clicks(), 0);
+  assert.equal(vm.runInContext('window.__envioBlocoInterno', h.context), undefined);
+});
+
+test('failed OK click clears the receipt instead of reporting submitted', () => {
+  const h = blockSubmissionHarness();
+  vm.runInContext(`document.querySelectorAll('iframe, frame')[0].contentDocument.querySelectorAll('button')[0].click = () => { throw new Error('clique falhou'); };`, h.context);
+  assert.throws(() => h.run(), /clique falhou/);
+  assert.equal(vm.runInContext('window.__envioBlocoInterno', h.context), null);
+});
