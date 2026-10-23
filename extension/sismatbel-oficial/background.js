@@ -1062,19 +1062,12 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
       anotar(`SEI: ${msg}`);
       if (!/j[aá]\s+(consta|est[aá]|inclu)|sucesso|inclu[ií]do/i.test(msg)) falhar(`SEI: ${msg}`);
     }
-    // 7. Clica na linha do SEI incluído e confirma a tela desse processo.
-    // Não usa histórico, recarga nem Pesquisa Rápida para esse retorno.
-    let antesDoLink = new Set();
-    try { if (chrome.tabs?.query) antesDoLink = new Set((await chrome.tabs.query({})).map((t) => t.id)); } catch {}
-    await aguardarBarraSei(tp, clicarProcessoIncluidoSei, [numero], 8000, anotar, `Não encontrei o link do SEI ${numero} na listagem após a inclusão.`, 100);
-    anotar(`processo incluído no bloco ${alvo}: linha do SEI confirmada após o OK`);
-    anotar(`link do SEI ${numero} acionado na listagem`);
-    const retorno = await aguardarAbaDoProcesso(tp, antesDoLink, abriu, [numero], 12000);
-    guardarPesquisaRapida(retorno.pesquisa);
-    abaBlocoInternoId = retorno.tabId;
+    // 7. Inclusão confirmada: a próxima Pesquisa Rápida usa o campo Pesquisar
+    // da própria tela atual (listagem do bloco), sem abrir links nem esperar abas.
+    anotar(`processo incluído no bloco ${alvo}`);
+    abaBlocoInternoId = tp;
     continuacaoPronta = true;
-    if (chrome.tabs?.update) await chrome.tabs.update(retorno.tabId, { active: true }).catch(() => {});
-    anotar("tela do processo pronta para pesquisar o próximo SEI");
+    anotar("pronto para pesquisar o próximo SEI na mesma tela");
     return { processo: numero, bloco: alvo, jaIncluido: /j[aá]\s+(consta|est[aá]|inclu)/i.test(msg), mensagem: msg, log };
   } finally {
     // A tela reaberta pelo link fica disponível para a próxima pesquisa.
