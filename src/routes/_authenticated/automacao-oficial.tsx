@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { listarHistorico, registrarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -357,6 +359,14 @@ function AutomacaoOficial() {
   const [conferencia, setConferencia] = useState<ResultadoConferencia[]>([]);
   const [varrendo, setVarrendo] = useState(false);
   const [filtroConf, setFiltroConf] = useState<"todas" | "problemas">("problemas");
+  const [historico, setHistorico] = useState<LinhaHistorico[]>([]);
+  const [buscandoHistorico, setBuscandoHistorico] = useState(false);
+  const [histTipo, setHistTipo] = useState("");
+  const [histAuto, setHistAuto] = useState("");
+  const [histDe, setHistDe] = useState("");
+  const [histAte, setHistAte] = useState("");
+  const registrarHistoricoFn = useServerFn(registrarHistorico);
+  const listarHistoricoFn = useServerFn(listarHistorico);
 
   /** Varre o bloco interno (ou usa os registros da automação) e casa as autorizações com a ordem da planilha. */
   async function varrerAutorizacoes(usarBloco: boolean) {
@@ -381,6 +391,12 @@ function AutomacaoOficial() {
         return { ...l, selecionada: false, situacao: "erro", detalhe: `Bloqueado: ${r.motivo}` };
       }));
       const ruins = res.filter((r) => r.situacao !== "valida").length;
+      void gravarHistorico(
+        "conferencia",
+        "Conferência de autorizações (bloco × planilha)",
+        `${res.length - ruins} válida(s), ${ruins} com problema(s).`,
+        res.map((r) => ({ id: `ordem ${r.ordem} — ${r.sei || r.rg}`, ok: r.situacao === "valida", detalhe: r.motivo })),
+      );
       if (ruins) toast.warning(`${ruins} linha(s) bloqueada(s) para cadastro. Veja a conferência.`);
       else toast.success("Todas as autorizações são únicas e casam com a ordem da planilha.");
     } catch (error) {
@@ -398,6 +414,100 @@ function AutomacaoOficial() {
     a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
     a.download = "conferencia-autorizacoes.csv";
     a.click();
+  }
+
+  /** Grava uma entrada no histórico (falha silenciosa para não travar a automação). */
+  async function gravarHistorico(tipo: "execucao" | "conferencia", automacao: string, resumo: string, itens: { id: string; ok: boolean; detalhe: string }[]) {
+    try {
+      await registrarHistoricoFn({
+        data: {
+          tipo,
+          automacao,
+          resumo,
+          total: itens.length,
+          acertos: itens.filter((i) => i.ok).length,
+          erros: itens.filter((i) => !i.ok).length,
+          detalhes: itens.slice(0, 500),
+        },
+      });
+    } catch (error) {
+      console.warn("Histórico não registrado:", error);
+    }
+  }
+
+  /** Conferência da lista de SEIs colada no relatório, registrada no histórico. */
+  function conferirListaSei() {
+    const lista = seisColados(textoConferencia);
+    if (!lista.length) {
+      toast.error("Nenhum SEI válido na lista.");
+      return;
+    }
+    setConferenciaSei(lista);
+    const linhas = linhasRelatorioSei(resultadosSei, processosSei, lista);
+    const acertos = linhas.filter((l) => l.situacao === "Acerto").length;
+    const erros = linhas.filter((l) => l.situacao === "Erro").length;
+    const pendentes = linhas.filter((l) => l.situacao === "Pendente").length;
+    void gravarHistorico(
+      "conferencia",
+      "Conferência de lista de SEIs (relatório)",
+      `${acertos} acerto(s), ${erros} erro(s), ${pendentes} pendente(s).`,
+      linhas.map((l) => ({ id: l.processo, ok: l.situacao === "Acerto", detalhe: l.erro || l.anotacao || l.situacao })),
+    );
+    toast.success(`Lista conferida: ${acertos} acerto(s), ${erros} erro(s), ${pendentes} pendente(s).`);
+  }
+
+  /** Busca os registros do histórico gravados no banco. */
+  async function buscarHistorico() {
+    setBuscandoHistorico(true);
+    try {
+      const linhas = await listarHistoricoFn({ data: { tipo: histTipo, automacao: histAuto, de: histDe, ate: histAte, limite: 500 } });
+      setHistorico(linhas);
+      toast.success(`${linhas.length} registro(s) no histórico.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível buscar o histórico.");
+    } finally {
+      setBuscandoHistorico(false);
+    }
+  }
+
+  function exportarHistorico(formato: "csv" | "txt" | "pdf") {
+    if (!historico.length) {
+      toast.error("Busque o histórico antes de exportar.");
+      return;
+    }
+    const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR");
+    if (formato === "csv") {
+      const cab = ["Data/Hora", "Tipo", "Automação", "Usuário", "Total", "Acertos", "Erros", "Resumo"];
+      const linhas = historico.map((r) => [dataHora(r.criado_em), r.tipo, r.automacao, r.usuario, r.total, r.acertos, r.erros, r.resumo]);
+      const csv = [cab, ...linhas].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+      a.download = "historico-automacoes.csv";
+      a.click();
+      return;
+    }
+    if (formato === "txt") {
+      const texto = historico
+        .map((r) => `${dataHora(r.criado_em)} | ${r.tipo} | ${r.automacao} | ${r.usuario} | total ${r.total} · acertos ${r.acertos} · erros ${r.erros} | ${r.resumo}`)
+        .join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + texto], { type: "text/plain;charset=utf-8" }));
+      a.download = "historico-automacoes.txt";
+      a.click();
+      return;
+    }
+  const esc = (v: string) => v.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+    const corpo = historico
+      .map((r) => `<tr><td>${esc(dataHora(r.criado_em))}</td><td>${esc(r.tipo)}</td><td>${esc(r.automacao)}</td><td>${esc(r.usuario)}</td><td>${r.total}</td><td>${r.acertos}</td><td>${r.erros}</td><td>${esc(r.resumo)}</td></tr>`)
+      .join("");
+    const janela = window.open("", "_blank", "width=1000,height=750");
+    if (!janela) return;
+    janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Histórico de conferências e execuções</title>
+<style>body{font-family:Georgia,serif;padding:32px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;font-size:12px;text-align:left}td,th{vertical-align:top}</style></head>
+<body><h2>SisMatBel — Histórico de conferências e execuções</h2><p>Emitido em ${new Date().toLocaleString("pt-BR")} · ${historico.length} registro(s)</p>
+<table><thead><tr><th>Data/Hora</th><th>Tipo</th><th>Automação</th><th>Usuário</th><th>Total</th><th>Acertos</th><th>Erros</th><th>Resumo</th></tr></thead><tbody>${corpo}</tbody></table>
+<script>window.onload=()=>window.print()</script></body></html>`);
+    janela.document.close();
   }
   const [faixaFilaDe, setFaixaFilaDe] = useState("");
   const [faixaFilaAte, setFaixaFilaAte] = useState("");
@@ -684,6 +794,12 @@ function AutomacaoOficial() {
     }
     setGerandoBloco(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.gerar,
+      `${resultados.filter((r) => r.numero).length} de ${alvos.length} Despacho(s) gerado(s).`,
+      resultados.map((r) => ({ id: r.processo, ok: !!r.numero && !r.erro, detalhe: r.erro || (r.numero ? `Despacho ${r.numero}` : "sem número") })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.numero).length;
     if (ok) {
@@ -746,6 +862,12 @@ function AutomacaoOficial() {
 
     setAnotandoBloco(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.anotar,
+      `${resultados.filter((r) => r.anotacao).length} de ${alvos.length} anotação(ões) gravada(s).`,
+      resultados.map((r) => ({ id: r.processo, ok: !r.erro, detalhe: r.erro || r.anotacao || "sem anotação" })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => r.anotacao).length;
     if (ok) toast.success(`${ok} anotação(ões) gravada(s) no bloco interno.`);
@@ -781,6 +903,12 @@ function AutomacaoOficial() {
       setApagandoAnotacoes(false);
       finalizarSessao();
     }
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.apagar,
+      `${resultados.filter((r) => !r.erro).length} de ${alvos.length} anotação(ões) apagada(s).`,
+      resultados.map((r) => ({ id: r.processo, ok: !r.erro, detalhe: r.erro || "Anotação apagada e conferida" })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const total = resultados.filter((r) => !r.erro).length;
     if (total) toast.success(`${total} anotação(ões) apagada(s) e conferida(s).`);
@@ -815,6 +943,12 @@ function AutomacaoOficial() {
     }
     setIncluindoAssinatura(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.assinatura,
+      `${resultados.filter((r) => !r.erro).length} de ${alvos.length} despacho(s) incluído(s) no bloco de assinatura ${blocoAssinatura}.`,
+      resultados.map((r) => ({ id: r.processo, ok: !r.erro, detalhe: r.erro || r.anotacao || "" })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => !r.erro).length;
     if (ok) toast.success(`${ok} despacho(s) incluído(s) no bloco de assinatura.`);
@@ -847,6 +981,12 @@ function AutomacaoOficial() {
     }
     setIncluindoInterno(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.interno,
+      `${resultados.filter((r) => !r.erro).length} de ${alvos.length} processo(s) incluído(s) no bloco interno ${blocoDestino}.`,
+      resultados.map((r) => ({ id: r.processo, ok: !r.erro, detalhe: r.erro || r.anotacao || "" })),
+    );
     if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
     const ok = resultados.filter((r) => !r.erro).length;
     if (ok) toast.success(`${ok} processo(s) no bloco interno ${blocoDestino}.`);
@@ -928,9 +1068,12 @@ function AutomacaoOficial() {
         municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
         colete: incluirColete ? { autorizacao: autorizacaoFinal, numero: colete.trim() } : null,
       });
+      void gravarHistorico("execucao", NOMES_SESSAO.fila, `Cadastro único do RG ${rgLimpo}: ${final.message}.`, [{ id: rgLimpo, ok: true, detalhe: final.message }]);
       toast.success(final.message);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível iniciar.");
+      const msg = error instanceof Error ? error.message : "Não foi possível iniciar.";
+      void gravarHistorico("execucao", NOMES_SESSAO.fila, `Cadastro único do RG ${rgLimpo} falhou: ${msg}.`, [{ id: rgLimpo, ok: false, detalhe: msg }]);
+      toast.error(msg);
     } finally {
       setExecutando(false);
     }
@@ -1071,6 +1214,12 @@ function AutomacaoOficial() {
       }
     }
     setConsultando(false);
+    void gravarHistorico(
+      "execucao",
+      "Consulta de fichas (prévia)",
+      `Consulta finalizada para ${fila.filter((l) => l.selecionada).length} policial(is).`,
+      fila.filter((l) => l.selecionada).map((l) => ({ id: l.rg, ok: l.situacao !== "erro", detalhe: l.detalhe })),
+    );
     if (parar.current) { toast.warning("Consulta parada pelo operador."); liberarParada(); return; }
     toast.success("Consulta das fichas finalizada.");
   }
@@ -1142,6 +1291,12 @@ function AutomacaoOficial() {
     if (naoCadastrados.length) toast.warning(`${naoCadastrados.length} policial(is) com material não cadastrado. Veja a lista e imprima o relatório.`);
     setExecutando(false);
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.fila,
+      `${selecionadas.length} processado(s); ${naoCadastrados.length} com pendência(s).`,
+      selecionadas.map((l) => ({ id: l.rg, ok: l.situacao === "concluido", detalhe: l.detalhe })),
+    );
     if (parar.current) { toast.warning("Processamento parado pelo operador."); liberarParada(); return; }
     toast.success("Processamento da planilha finalizado.");
   }
@@ -1182,6 +1337,15 @@ function AutomacaoOficial() {
       }
     }
     finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.materiais,
+      `${coletadas.length} ficha(s) lida(s) de ${alvos.length}.`,
+      alvos.map((alvo) => {
+        const lida = coletadas.some((f) => f.rg.replace(/\D/g, "") === alvo.replace(/\D/g, ""));
+        return { id: alvo, ok: lida, detalhe: lida ? "Ficha consultada." : "Ficha não consultada." };
+      }),
+    );
     if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return; }
     setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
     setConsultandoMateriais(false);
@@ -1917,7 +2081,7 @@ function AutomacaoOficial() {
                   <p className="text-xs uppercase text-muted-foreground">Conferir por lista de SEIs (cole um por linha, na ordem desejada)</p>
                   <Textarea value={textoConferencia} onChange={(e) => setTextoConferencia(e.target.value)} placeholder={"SEI-350007/018333/2026\nSEI-350007/017774/2026"} className="min-h-20 text-xs" />
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" size="sm" onClick={() => setConferenciaSei(seisColados(textoConferencia))}>Conferir lista</Button>
+                    <Button type="button" size="sm" onClick={conferirListaSei}>Conferir lista</Button>
                     <Button type="button" size="sm" variant="ghost" onClick={() => { setConferenciaSei([]); setTextoConferencia(""); }}>Limpar conferência</Button>
                     {(["Todos", "Acerto", "Erro", "Pendente"] as const).map((f) => (
                       <Button key={f} type="button" size="sm" variant={filtroSituacao === f ? "secondary" : "outline"} onClick={() => setFiltroSituacao(f)}>{f}</Button>
@@ -2030,6 +2194,68 @@ function AutomacaoOficial() {
 
 
           {status && <Resultado status={status} />}
+          </section>
+        </details>
+
+        <details className="surface-panel group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
+            <div>
+              <h2 className="font-display text-2xl uppercase">Histórico de conferências e execuções</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Cada automação e conferência fica registrada com data e hora; pesquise e exporte o que foi feito.</p>
+            </div>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-4 border-t border-border p-6">
+            <div className="flex flex-wrap items-end gap-3">
+              <Campo label="Tipo">
+                <select value={histTipo} onChange={(e) => setHistTipo(e.target.value)} className="h-9 rounded-md border border-border bg-background px-3 text-sm">
+                  <option value="">Todos</option>
+                  <option value="execucao">Execução</option>
+                  <option value="conferencia">Conferência</option>
+                </select>
+              </Campo>
+              <Campo label="Automação"><Input value={histAuto} onChange={(e) => setHistAuto(e.target.value)} placeholder="Ex.: bloco interno" className="w-56" /></Campo>
+              <Campo label="De"><Input type="date" value={histDe} onChange={(e) => setHistDe(e.target.value)} className="w-40" /></Campo>
+              <Campo label="Até"><Input type="date" value={histAte} onChange={(e) => setHistAte(e.target.value)} className="w-40" /></Campo>
+              <Button type="button" onClick={() => void buscarHistorico()} disabled={buscandoHistorico} className="gap-2">
+                {buscandoHistorico ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />} Buscar
+              </Button>
+            </div>
+            {historico.length > 0 && (
+              <div className="rounded-md border border-border">
+                <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+                  <History className="size-4 text-muted-foreground" />
+                  <span className="text-sm">{historico.length} registro(s)</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => exportarHistorico("csv")}><Download className="size-4" /> Excel (CSV)</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => exportarHistorico("txt")}>TXT</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => exportarHistorico("pdf")}>PDF / Imprimir</Button>
+                </div>
+                <div className="max-h-72 overflow-auto">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-muted/60 text-left text-xs uppercase text-muted-foreground">
+                      <tr>
+                        <th className="p-2">Data/Hora</th><th className="p-2">Tipo</th><th className="p-2">Automação</th><th className="p-2">Usuário</th>
+                        <th className="p-2">Total</th><th className="p-2">Acertos</th><th className="p-2">Erros</th><th className="p-2">Resumo</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {historico.map((r) => (
+                        <tr key={r.id}>
+                          <td className="whitespace-nowrap p-2">{new Date(r.criado_em).toLocaleString("pt-BR")}</td>
+                          <td className="p-2">{r.tipo === "conferencia" ? "Conferência" : "Execução"}</td>
+                          <td className="p-2">{r.automacao}</td>
+                          <td className="p-2">{r.usuario}</td>
+                          <td className="p-2">{r.total}</td>
+                          <td className="p-2 text-success">{r.acertos}</td>
+                          <td className={r.erros ? "p-2 text-destructive" : "p-2"}>{r.erros}</td>
+                          <td className="p-2">{r.resumo}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </section>
         </details>
 
