@@ -1,6 +1,8 @@
 # Otimização da extensão SEI
 
-- [x] 3.5.5: envio do OK registrado antes de destruir o diálogo, sem sondagem de todos os quadros ou repetição do clique; 26 testes locais, simulação no navegador, pacote e compilação verificados. Confirmação e tempo no SEI real ainda não verificados.
+- [x] 3.5.6: escolha do bloco e OK voltam a rodar dentro da janela Selecionar Bloco (como na 3.5.4); recibo lido antes de cada sonda evita repetir OK e o falso "não encontrei o bloco". 27 testes e pacote verificados; SEI real não verificado.
+
+- [x] 3.5.5: envio do OK registrado antes de destruir o diálogo (quebrou a seleção do bloco no SEI real; substituído pela 3.5.6).
 
 - [x] 3.5.4: clique no link exato corrigido para quadros internos e frameset; 22 testes locais e simulação no navegador aprovados, pacote e compilação verificados. Fluxo e tempo no SEI real não verificados.
 
