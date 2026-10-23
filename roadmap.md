@@ -1,6 +1,6 @@
 # Otimização da extensão SEI
 
-- [ ] 3.5.4: corrigir o clique no link exato do processo em quadros internos e frameset; testar e atualizar o pacote.
+- [x] 3.5.4: clique no link exato corrigido para quadros internos e frameset; 22 testes locais e simulação no navegador aprovados, pacote e compilação verificados. Fluxo e tempo no SEI real não verificados.
 
 - [x] 3.5.3: após confirmar inclusão, clicar no link exato do processo na listagem e manter a tela do processo para pesquisar o próximo SEI; 20 testes locais e simulação no navegador aprovados, pacote verificado. Fluxo e tempo no SEI real não verificados.
 
