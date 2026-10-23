@@ -1244,7 +1244,7 @@ function AutomacaoOficial() {
           <section className="space-y-5 border-t border-border p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
-              Modelo CFAP (colunas A–K): Pel, RG, Nome, Nº do SEI, GH, Arma, Policial Fem, Colete, Tamanho, Lote, Autorização. O título na 1ª linha é ignorado.
+              Cadastro direto no SisMatBel pela planilha, sem depender do bloco do SEI: cada militar usa a arma, os carregadores, o lote, a quantidade (máx. 50), o colete e a autorização da própria linha. Os campos padrão só preenchem células vazias. Selecione por faixa (da ordem X até Y) ou por blocos.
             </p>
             <div className="flex flex-wrap gap-3">
               <label className="inline-flex">
