@@ -365,6 +365,8 @@ async function salvarAnotacaoDireto(tabId, texto, apagar = false) {
       if (!salvar) return { erro: "Não achei o botão Salvar na janela de Anotações." };
       // Preserva observações alheias e substitui a linha de autorização anterior.
       const outras = String(campo.value || "").split(/\r?\n/).filter((linha) =>
+        !/^autoriza\S*\s+\d{7,10}\s*$/i.test(normalizar(linha))
+        &&
         !/^autoriza\S*\s*[:nº°]*\s*[\d.]+\s*[-–—]\s*rg\s*[:nº°]*\s*[\d.]+\s*$/i.test(normalizar(linha))
         && !/^\d{7,10}\s*[-–—]\s*\d{3}\.?\d{3}\s*$/.test(linha.trim()));
       campo.focus();
