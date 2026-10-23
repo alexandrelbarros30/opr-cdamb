@@ -162,6 +162,8 @@ type Payload = {
 
 type Linha = {
   rg: string;
+  sei?: string;
+  nome?: string;
   autorizacao: string;
   arma: string;
   carregadores: number;
@@ -866,32 +868,36 @@ function AutomacaoOficial() {
       const planilha = XLSX.read(await arquivo.arrayBuffer());
       const primeira = planilha.SheetNames[0];
       if (!primeira) throw new Error("A planilha está vazia.");
-      // Modelo CFAP: colunas A–K (Pel, RG, Nome, Nº SEI, GH, Arma, Policial Fem, Colete, Tamanho, Lote, Autorização).
+      // Modelo CFAP: Pel, RG, Nome, Nº do SEI, Arma, Carregador, Lote, QTD, Colete, Tamanho, Policial Fem, Autorização.
       // O título pode estar na 1ª linha; procura a linha que contém "RG".
       const matriz = XLSX.utils.sheet_to_json<unknown[]>(planilha.Sheets[primeira]!, { header: 1, defval: "" });
       const idxCab = matriz.slice(0, 15).findIndex((r) => r.some((c) => semAcento(c) === "rg"));
-      const cab = (matriz[idxCab >= 0 ? idxCab : 0] ?? []).slice(0, 11).map((c) => String(c ?? "").trim());
+      const cab = (matriz[idxCab >= 0 ? idxCab : 0] ?? []).slice(0, 13).map((c) => String(c ?? "").trim());
       const bruto = matriz.slice((idxCab >= 0 ? idxCab : 0) + 1).map((r) => {
         const obj: Record<string, unknown> = {};
-        cab.forEach((nome, i) => { if (nome) obj[nome] = r[i] ?? ""; });
+        cab.forEach((nome, i) => { if (nome && !(nome in obj)) obj[nome] = r[i] ?? ""; });
         return obj;
       });
+      const inteiro = (v: string) => v.replace(/\.0+$/, "");
+      const seiDe = (v: string) => (v.toUpperCase().match(/\d{6}\/\d{6}\/\d{4}/)?.[0] ?? "");
       const linhas: Linha[] = bruto
         .map((item) => ({
-          rg: achar(item, "rg").replace(/\D/g, ""),
-          autorizacao: achar(item, "autoriza").replace(/\D/g, ""),
+          rg: inteiro(achar(item, "rg")).replace(/\D/g, ""),
+          sei: seiDe(achar(item, "sei")),
+          nome: achar(item, "nome"),
+          autorizacao: inteiro(achar(item, "autoriza")).replace(/\D/g, ""),
           arma: achar(item, "arma"),
           carregadores: Number(achar(item, "carregad")) || 0,
           lote: achar(item, "lote"),
-          quantidade: Number(achar(item, "quantidade")) || 0,
+          quantidade: Number(achar(item, "qtd", "quantidade")) || 0,
           colete: achar(item, "colete"),
           selecionada: true,
           situacao: "aguardando" as const,
-          detalhe: [achar(item, "pel"), achar(item, "nome"), achar(item, "sei"), achar(item, "gh"),
-            achar(item, "fem") ? `Fem: ${achar(item, "fem")}` : "", achar(item, "tamanho") ? `Tam: ${achar(item, "tamanho")}` : ""]
-            .filter(Boolean).join(" · "),
+          detalhe: "",
         }))
         .filter((linha) => linha.rg.length > 0);
+      const seis = [...new Set(linhas.map((l) => l.sei).filter(Boolean))];
+      if (seis.length) setListaColada(seis.map((n) => `SEI-${n}`).join("\n"));
       if (!linhas.length) throw new Error("Nenhuma linha válida encontrada. Confira os títulos das colunas.");
       setFila(linhas);
       toast.success(`${linhas.length} militar(es) carregado(s) da planilha.`);
