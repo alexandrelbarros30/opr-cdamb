@@ -14,4 +14,3 @@
 - Internal-block inclusion must wait on visible dialog closure, not retained hidden rows or fixed sleeps; a missing response or timeout must never count as success.
 - Internal-block quick search and closure checks execute only in frame 0, inspecting visible same-origin dialog frames synchronously and returning captured alerts together; unrelated navigating frames must not hold the queue.
 - Confirm internal-block process opening concurrently across all SEI tabs, including reused tabs, after one search submission; this avoids serial tab waits and duplicate searches.
-- Extension page probes (chrome.scripting func injections) use injectImmediately so heavy SEI pages never block automation until full load; probe functions must tolerate partial DOM.

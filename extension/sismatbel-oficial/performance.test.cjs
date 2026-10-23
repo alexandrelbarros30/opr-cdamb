@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.5.3');
+  assert.equal(manifest.version, '3.5.2');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -224,22 +224,6 @@ test('fixed-bar probes run only in frame 0 and do not wait for unrelated frames'
     assert.deepEqual(Array.from(target.frameIds), [0]);
     assert.equal(target.allFrames, undefined);
   }
-});
-
-test('probes run immediately instead of waiting for the heavy SEI page to finish loading', async () => {
-  const calls = [];
-  const context = vm.createContext({
-    chrome: {
-      runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } },
-      scripting: { executeScript: async (opts) => { calls.push(opts); return [{ frameId: 0, result: { ok: true } }]; } },
-    },
-    URL, setTimeout, clearTimeout,
-  });
-  vm.runInContext(source('background.js'), context);
-  await vm.runInContext('aguardarBarraSei(12, () => ({ ok: true }), [], 1000, () => {}, "t")', context);
-  await vm.runInContext('emTodosQuadros(12, () => ({ ok: true }), [], 1000)', context);
-  assert.equal(calls.length, 2);
-  for (const c of calls) assert.equal(c.injectImmediately, true);
 });
 test('a missing process confirmation does not repeat search or reload the list', async () => {
   const harness = internalBlockHarness();

@@ -528,7 +528,7 @@ async function anotarBlocoSei(processo, bloco) {
 async function emTodosQuadros(tabId, func, args = [], limiteMs = 8000) {
   // Limite de tempo: durante a navegação do SEI o executeScript pode ficar sem resposta.
   const r = await Promise.race([
-    chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func, args, injectImmediately: true }).catch(() => []),
+    chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func, args }).catch(() => []),
     espera(limiteMs).then(() => []),
   ]);
   return (r || []).map((x) => x.result).filter(Boolean);
@@ -555,7 +555,7 @@ async function aguardarBarraSei(tabId, func, args, ms, anotar, rotulo, intervalo
   while (Date.now() < limite) {
     let timer;
     const resultados = await Promise.race([
-      chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: "MAIN", func, args, injectImmediately: true }).catch(() => []),
+      chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: "MAIN", func, args }).catch(() => []),
       new Promise((resolve) => { timer = setTimeout(() => resolve([]), Math.min(1000, limite - Date.now())); }),
     ]);
     clearTimeout(timer);
@@ -734,7 +734,6 @@ function pesquisaDiretaSei(n, p) {
 // Procura a tela do processo na aba do bloco e em abas abertas depois da
 // pesquisa. Sondas curtas no quadro principal; retorna a aba que abriu.
 let abaBlocoInternoId = null;
-let fimInclusaoInterna = 0;
 async function aguardarAbaDoProcesso(tabId, antes, func, args, ms) {
   const limite = Date.now() + ms;
   while (Date.now() < limite) {
@@ -764,11 +763,8 @@ async function aguardarAbaDoProcesso(tabId, antes, func, args, ms) {
 
 async function incluirBlocoInternoSei(processo, blocoDestino) {
   const log = [];
-  // Cada passo leva o tempo decorrido, para mostrar onde está a demora.
-  const t0 = Date.now();
-  const anotar = (t) => { log.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${t}`); if (log.length > 60) log.shift(); };
+  const anotar = (t) => { log.push(t); if (log.length > 60) log.shift(); };
   const falhar = (m) => { const e = new Error(m); e.log = log; throw e; };
-  if (fimInclusaoInterna) anotar(`intervalo desde a inclusão anterior: ${((t0 - fimInclusaoInterna) / 1000).toFixed(1)}s`);
   const alvo = String(blocoDestino || "1444034").replace(/\D/g, "");
   const numero = String(processo || "").toUpperCase().replace(/^SEI-?/, "").trim();
   if (!/^\d+\/\d+\/\d{4}$/.test(numero)) falhar(`Número de processo inválido: ${processo}`);
@@ -973,7 +969,6 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     anotar(`processo incluído no bloco ${alvo}`);
     return { processo: numero, bloco: alvo, jaIncluido: false, mensagem: msg, log };
   } finally {
-    fimInclusaoInterna = Date.now();
     // Processo aberto em aba separada: fecha e volta para a tela do bloco
     // interno, pronta para digitar o próximo SEI no campo Pesquisar.
     if (tp !== tabId && chrome.tabs?.remove) {
