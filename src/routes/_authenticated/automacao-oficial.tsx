@@ -222,6 +222,48 @@ function imprimirPendencias(lista: { rg: string; motivos: string[] }[]) {
   janela.document.close();
 }
 
+type ResultadoSei = { processo: string; numero: string; rg: string; erro: string; anotacao?: string };
+
+/** Posição do SEI na lista original (1º da lista = 1, 254º = 254). */
+export function posicaoSei(processo: string, lista: { numero: string }[], resultados: ResultadoSei[]) {
+  const i = lista.findIndex((p) => p.numero === processo);
+  return i >= 0 ? i + 1 : resultados.findIndex((r) => r.processo === processo) + 1;
+}
+
+function linhasRelatorioSei(resultados: ResultadoSei[], lista: { numero: string }[]) {
+  return resultados
+    .map((r) => ({ ...r, posicao: posicaoSei(r.processo, lista, resultados) }))
+    .sort((a, b) => a.posicao - b.posicao);
+}
+
+function exportarRelatorioSei(linhas: ReturnType<typeof linhasRelatorioSei>) {
+  const tabela = [
+    ["Nº", "Processo SEI", "Nº da Autorização", "RG", "Situação", "Detalhe"],
+    ...linhas.map((l) => [l.posicao, l.processo, l.numero, l.rg, l.erro ? "Erro" : "Acerto", l.erro || l.anotacao || ""]),
+  ];
+  const csv = tabela.map((linha) => linha.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
+  const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "relatorio-sei-autorizacoes.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function imprimirRelatorioSei(linhas: ReturnType<typeof linhasRelatorioSei>) {
+  const esc = (v: string) => v.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+  const acertos = linhas.filter((l) => !l.erro).length;
+  const corpo = linhas.map((l) => `<tr><td>${l.posicao}</td><td>${esc(l.processo)}</td><td>${esc(l.numero)}</td><td>${esc(l.rg)}</td><td>${l.erro ? "Erro" : "Acerto"}</td><td>${esc(l.erro || l.anotacao || "")}</td></tr>`).join("");
+  const janela = window.open("", "_blank", "width=1000,height=700");
+  if (!janela) return;
+  janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório SEI — Despachos (Autorização)</title>
+<style>body{font-family:Georgia,serif;padding:32px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;font-size:12px;text-align:left}</style></head>
+<body><h2>Relatório SEI — Despachos (Autorização)</h2><p>Emitido em ${new Date().toLocaleString("pt-BR")} · Total ${linhas.length} · Acertos ${acertos} · Erros ${linhas.length - acertos}</p>
+<table><thead><tr><th>Nº</th><th>Processo SEI</th><th>Nº da Autorização</th><th>RG</th><th>Situação</th><th>Detalhe</th></tr></thead><tbody>${corpo}</tbody></table>
+<script>window.onload=()=>window.print()</script></body></html>`);
+  janela.document.close();
+}
+
 function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, string> = {}): Payload {
   const rg = linha.rg.replace(/\D/g, "");
   const autorizacao = linha.autorizacao?.trim() || autorizacoes[rg] || "";
@@ -1677,15 +1719,20 @@ function AutomacaoOficial() {
             )}
             {resultadosSei.length > 0 && (
               <div className="mt-3 rounded-md border border-border">
-                <div className="border-b border-border p-3">
-                  <div className="relative max-w-sm">
+                <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+                  <div className="relative max-w-sm flex-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input value={buscaResultados} onChange={(e) => setBuscaResultados(e.target.value)} placeholder="Pesquisar resultado" className="h-9 pl-9" />
                   </div>
+                  <span className="text-xs text-muted-foreground">
+                    Acertos {resultadosSei.filter((r) => !r.erro).length} · Erros {resultadosSei.filter((r) => r.erro).length}
+                  </span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => exportarRelatorioSei(linhasRelatorioSei(resultadosSei, processosSei))}>Exportar Excel (CSV)</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => imprimirRelatorioSei(linhasRelatorioSei(resultadosSei, processosSei))}>Imprimir relatório</Button>
                 </div>
                 <ul className="max-h-56 divide-y divide-border overflow-auto text-sm">
                   {resultadosFiltrados.map((item) => {
-                    const ordem = resultadosSei.findIndex((resultado) => resultado.processo === item.processo) + 1;
+                    const ordem = posicaoSei(item.processo, processosSei, resultadosSei);
                     return (
                     <li key={item.processo} className="flex flex-wrap items-center gap-3 px-3 py-2">
                       <span className="w-8 shrink-0 text-right text-muted-foreground">{ordem}</span>
