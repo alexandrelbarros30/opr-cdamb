@@ -1288,6 +1288,47 @@ function AutomacaoOficial() {
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
           </summary>
           <section className="space-y-5 border-t border-border p-6">
+          <div className="rounded-md border border-border p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">Conferir autorizações (bloco interno × ordem da planilha)</p>
+                <p className="text-sm text-muted-foreground">Autorização repetida, ausente ou diferente da planilha bloqueia o cadastro daquela ordem no SisMatBel.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={() => varrerAutorizacoes(true)} disabled={varrendo || !fila.length}>
+                  {varrendo ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} Varrer bloco interno
+                </Button>
+                <Button type="button" variant="outline" onClick={() => varrerAutorizacoes(false)} disabled={varrendo || !fila.length}>Usar registros da automação</Button>
+                {conferencia.length > 0 && <Button type="button" variant="ghost" onClick={exportarConferencia}><Download className="size-4" /> Exportar</Button>}
+              </div>
+            </div>
+            {conferencia.length > 0 && (
+              <>
+                <div className="flex flex-wrap items-center gap-4 text-sm">
+                  <span>Válidas: <b>{conferencia.filter((r) => r.situacao === "valida").length}</b></span>
+                  <span className="text-destructive">Repetidas: <b>{conferencia.filter((r) => r.situacao === "repetida").length}</b></span>
+                  <span>Divergentes: <b>{conferencia.filter((r) => r.situacao === "divergente").length}</b></span>
+                  <span>Sem autorização / fora do bloco: <b>{conferencia.filter((r) => r.situacao === "sem_autorizacao" || r.situacao === "fora_do_bloco").length}</b></span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setFiltroConf(filtroConf === "todas" ? "problemas" : "todas")}>
+                    {filtroConf === "todas" ? "Só problemas" : "Mostrar todas"}
+                  </Button>
+                </div>
+                <div className="max-h-72 overflow-auto rounded border border-border">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-card"><tr className="text-left"><th className="p-2">Ordem</th><th className="p-2">SEI</th><th className="p-2">Nome</th><th className="p-2">Planilha</th><th className="p-2">Bloco</th><th className="p-2">Motivo</th></tr></thead>
+                    <tbody>
+                      {conferencia.filter((r) => filtroConf === "todas" || r.situacao !== "valida").map((r) => (
+                        <tr key={r.ordem} className={r.situacao === "valida" ? "" : "text-destructive"}>
+                          <td className="p-2">{r.ordem}</td><td className="p-2">{r.sei}</td><td className="p-2">{r.nome}</td>
+                          <td className="p-2">{r.autorizacao}</td><td className="p-2">{r.autorizacaoBloco}</td><td className="p-2">{r.motivo}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
               Cadastro direto no SisMatBel pela planilha, sem depender do bloco do SEI: cada militar usa a arma, os carregadores, o lote, a quantidade (máx. 50), o colete e a autorização da própria linha. Os campos padrão só preenchem células vazias. Selecione por faixa (da ordem X até Y) ou por blocos.
