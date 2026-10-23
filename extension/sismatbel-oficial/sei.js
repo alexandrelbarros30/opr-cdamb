@@ -578,10 +578,12 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
   // ---------- Anotação na listagem do bloco interno ----------
 
   function linhaDoProcesso(processo) {
-    const alvo = limpo(processo).replace(/\s+/g, "");
+    const chave = (valor) => (limpo(valor).match(RE_PROCESSO)?.[1] || "").replace(/\D/g, "");
+    const alvo = chave(processo);
+    if (!alvo) return null;
     for (const doc of docsTodos()) {
       for (const link of doc.querySelectorAll("a")) {
-        if (limpo(link.innerText).replace(/\s+/g, "") !== alvo) continue;
+        if (chave(link.innerText || link.textContent) !== alvo || !visivel(link)) continue;
         const tr = link.closest("tr");
         if (tr) return { tr, doc };
       }
@@ -609,7 +611,7 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
         doc.getElementById?.("txaDescricao") ||
         doc.getElementById?.("txaAnotacao") ||
         [...doc.querySelectorAll("textarea")].find((t) => visivel(t));
-      if (el) return { el, doc };
+      if (el && visivel(el)) return { el, doc };
     }
     return null;
   }
