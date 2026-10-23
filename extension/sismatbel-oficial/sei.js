@@ -57,22 +57,30 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
     return itens;
   }
 
-  // O requerimento traz o RG do policial: "Requerimento CAUTELA AL CFP 113.013 (...)"
-  // Na árvore o nome costuma vir cortado ("... CFP 113"), então também olhamos o
-  // título (tooltip) do link, que guarda o nome completo do documento.
+  // O RG do formando (6 dígitos, com ou sem ponto: 111.222 ou 111222) costuma
+  // estar no nome do Requerimento, mas pode estar em outro documento da árvore
+  // (normalmente um PDF). Procuramos primeiro no Requerimento; se não achar,
+  // varremos os demais documentos. Na árvore o nome costuma vir cortado
+  // ("... CFP 113"), então também olhamos o título (tooltip) do link, que
+  // guarda o nome completo do documento.
   function rgDoProcesso() {
     const textos = [];
+    const demais = [];
     for (const el of document.querySelectorAll("a,span,td")) {
       for (const bruto of [el.getAttribute?.("title"), el.getAttribute?.("aria-label"), limpo(el.innerText)]) {
         const texto = limpo(bruto || "");
-        if (texto && /requerimento/i.test(texto)) textos.push(texto);
+        if (!texto) continue;
+        if (/requerimento/i.test(texto)) textos.push(texto);
+        else demais.push(texto);
       }
     }
-    // Primeiro os textos completos (com RG no formato 113.087 ou 113087).
-    for (const texto of textos) {
+    const extrair = (texto) => {
       const m = /(\d{3}\.\d{3}|\d{6})/.exec(texto.replace(/\(\d{7,10}\)/g, ""));
-      if (m) return m[1].replace(/\D/g, "");
-    }
+      return m ? m[1].replace(/\D/g, "") : "";
+    };
+    // Primeiro os textos do Requerimento; depois qualquer outro documento.
+    for (const texto of textos) { const rg = extrair(texto); if (rg) return rg; }
+    for (const texto of demais) { const rg = extrair(texto); if (rg) return rg; }
     return "";
   }
 
