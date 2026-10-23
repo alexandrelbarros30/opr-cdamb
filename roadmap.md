@@ -1,7 +1,7 @@
 # Otimização da extensão SEI
 
-- [ ] Corrigir RG de seis dígitos nos títulos de PDFs/Anexos e entre quadros do processo.
-- [ ] Adicionar Apagar anotações com confirmação de limpeza, parada e retomada; testar e empacotar 3.6.1.
+- [x] Corrigir RG de seis dígitos nos títulos/alt de PDFs/Anexos entre quadros, incluindo geração; impedir reutilização do prefixo 350007 como RG.
+- [x] Adicionar Apagar anotações com confirmação de limpeza, parada e retomada; 40 testes da extensão e 3 testes de associação aprovados, limpeza simulada em iframe verificada e ZIP 3.6.1 conferido; SEI real ainda não validado.
 
 - [x] Corrigir Anotar no bloco: correspondência do processo, reutilização de dados completos, atualização de notas e confirmação de salvamento; pacote 3.5.8, 32 testes e simulação com diálogo em iframe aprovados. SEI real não verificado.
 
