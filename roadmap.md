@@ -1,5 +1,8 @@
 # Otimização da extensão SEI
 
+- [ ] Corrigir RG de seis dígitos nos títulos de PDFs/Anexos e entre quadros do processo.
+- [ ] Adicionar Apagar anotações com confirmação de limpeza, parada e retomada; testar e empacotar 3.6.1.
+
 - [x] Corrigir Anotar no bloco: correspondência do processo, reutilização de dados completos, atualização de notas e confirmação de salvamento; pacote 3.5.8, 32 testes e simulação com diálogo em iframe aprovados. SEI real não verificado.
 
 - [x] 3.5.7: após o OK confirmado, não abre mais o link do processo; a próxima pesquisa usa o campo Pesquisar da mesma tela, encerrando o "Incluindo..." preso. 27 testes e pacote verificados; SEI real não verificado.
