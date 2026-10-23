@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { listarHistorico, registrarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -357,6 +359,14 @@ function AutomacaoOficial() {
   const [conferencia, setConferencia] = useState<ResultadoConferencia[]>([]);
   const [varrendo, setVarrendo] = useState(false);
   const [filtroConf, setFiltroConf] = useState<"todas" | "problemas">("problemas");
+  const [historico, setHistorico] = useState<LinhaHistorico[]>([]);
+  const [buscandoHistorico, setBuscandoHistorico] = useState(false);
+  const [histTipo, setHistTipo] = useState("");
+  const [histAuto, setHistAuto] = useState("");
+  const [histDe, setHistDe] = useState("");
+  const [histAte, setHistAte] = useState("");
+  const registrarHistoricoFn = useServerFn(registrarHistorico);
+  const listarHistoricoFn = useServerFn(listarHistorico);
 
   /** Varre o bloco interno (ou usa os registros da automação) e casa as autorizações com a ordem da planilha. */
   async function varrerAutorizacoes(usarBloco: boolean) {
