@@ -496,7 +496,7 @@ function AutomacaoOficial() {
       a.click();
       return;
     }
-    const esc = (v: string) => v.replace(/[&<>]/g, (c) => ({ "&amp;": "&amp;", "<": "<", ">": ">" })[c]!);
+  const esc = (v: string) => v.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
     const corpo = historico
       .map((r) => `<tr><td>${esc(dataHora(r.criado_em))}</td><td>${esc(r.tipo)}</td><td>${esc(r.automacao)}</td><td>${esc(r.usuario)}</td><td>${r.total}</td><td>${r.acertos}</td><td>${r.erros}</td><td>${esc(r.resumo)}</td></tr>`)
       .join("");
