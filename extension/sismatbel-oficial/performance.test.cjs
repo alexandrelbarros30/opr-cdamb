@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.5.3');
+  assert.equal(manifest.version, '3.5.4');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -347,7 +347,7 @@ test('post-inclusion click uses only the exact visible SEI row and preserves its
     link('SEI-350007/024399/2026', '/sei/controlador.php?acao=procedimento_trabalhar&infra_hash=real'),
   ];
   const window = {}; window.top = window;
-  const context = vm.createContext({ window, URL, setTimeout, clearTimeout, chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } }, document: { baseURI: 'https://sei.rj.gov.br/sei/', querySelectorAll: (selector) => selector === 'tr a[href]' ? links : [] } });
+  const context = vm.createContext({ window, URL, setTimeout, clearTimeout, chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } }, document: { baseURI: 'https://sei.rj.gov.br/sei/', querySelectorAll: (selector) => selector === 'a[href]' ? links : [] } });
   vm.runInContext(source('background.js'), context);
   assert.equal(vm.runInContext('clicarProcessoIncluidoSei("350007/024399/2026")', context).ok, true);
   assert.deepEqual(clicks, ['/sei/controlador.php?acao=procedimento_trabalhar&infra_hash=real']);
@@ -407,4 +407,39 @@ test('visible quick-search field works while unrelated resources still load', ()
   assert.equal(result.via, 'lupa');
   assert.equal(campo.value, '350007/018333/2026');
   assert.equal(clicks, 1);
+});
+
+test('post-inclusion traverses visible iframe and zero-rectangle frameset, ignoring hidden or unreadable frames', () => {
+  const clicks = [];
+  const href = '/sei/controlador.php?acao=procedimento_trabalhar&infra_hash=real';
+  const link = { textContent: ' SEI – 350007 / 024399 / 2026\u200B ', getAttribute: () => href, getClientRects: () => [{}], click: () => clicks.push(href) };
+  const doc = (links = [], frames = []) => ({ baseURI: 'https://sei.rj.gov.br/sei/', querySelectorAll: (s) => s === 'a[href]' ? links : frames });
+  const inner = doc([link]);
+  const hidden = { tagName: 'FRAME', hidden: true, getClientRects: () => [], contentDocument: inner };
+  const unreadable = { tagName: 'IFRAME', getClientRects: () => [{}], get contentDocument() { throw new Error('cross-origin'); } };
+  const legacy = { tagName: 'FRAME', getClientRects: () => [], contentDocument: inner };
+  const visible = { tagName: 'IFRAME', getClientRects: () => [{}], contentDocument: doc([], [legacy]) };
+  const window = {}; window.top = window;
+  const context = vm.createContext({ window, URL, setTimeout, clearTimeout, chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } }, document: doc([], [hidden, unreadable, visible]) });
+  vm.runInContext(source('background.js'), context);
+  assert.equal(vm.runInContext('clicarProcessoIncluidoSei("350007/024399/2026")', context).href, href);
+  assert.deepEqual(clicks, [href]);
+});
+
+test('process link number must be exact, not another row, a longer number or a document link', () => {
+  const clicks = [];
+  const link = (text, href) => ({ textContent: text, getAttribute: () => href, getClientRects: () => [{}], click: () => clicks.push(href) });
+  const links = [
+    link('SEI-1350007/024399/2026', '/sei/wrong-prefix'),
+    link('SEI-350007/024399/20260', '/sei/wrong-year'),
+    link('SEI-350007/018333/2026', '/sei/?numero=350007%2F024399%2F2026'),
+    link('SEI-350007/024399/2026', '/sei/?acao=documento_visualizar'),
+    link('Abrir processo', '/sei/?acao=procedimento_trabalhar&numero=350007%2F024399%2F2026'),
+  ];
+  const window = {}; window.top = window;
+  const document = { baseURI: 'https://sei.rj.gov.br/sei/', querySelectorAll: (s) => s === 'a[href]' ? links : [] };
+  const context = vm.createContext({ window, document, URL, setTimeout, clearTimeout, chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } } });
+  vm.runInContext(source('background.js'), context);
+  assert.equal(vm.runInContext('clicarProcessoIncluidoSei("350007/024399/2026")', context).ok, true);
+  assert.deepEqual(clicks, ['/sei/?acao=procedimento_trabalhar&numero=350007%2F024399%2F2026']);
 });

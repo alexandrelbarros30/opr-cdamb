@@ -738,19 +738,39 @@ let abaBlocoInternoId = null;
 // nem pesquisa o próximo número na listagem do bloco.
 function clicarProcessoIncluidoSei(numero) {
   if (window !== window.top) return null;
+  const normalizar = (texto) => String(texto || "").replace(/[\s\u200B-\u200D\uFEFF]/g, "").replace(/^SEI[-–—]?/i, "");
+  const alvo = normalizar(numero);
+  if (!/^\d+\/\d+\/\d{4}$/.test(alvo)) return null;
+  const visivel = (el, quadro = false) => {
+    try {
+      const estilo = el.ownerDocument?.defaultView?.getComputedStyle(el);
+      if (el.hidden || estilo?.display === "none" || estilo?.visibility === "hidden" || estilo?.visibility === "collapse") return false;
+      // <frame> de frameset pode não expor retângulos apesar de estar ativo.
+      return (quadro && String(el.tagName).toLowerCase() === "frame") || el.getClientRects().length > 0;
+    } catch { return false; }
+  };
+  const corresponde = (texto) => {
+    const limpo = normalizar(texto);
+    const numeros = limpo.match(/\d+\/\d+\/\d{4}/g) || [];
+    return numeros.length === 1 && numeros[0] === alvo && !new RegExp(`\\d${alvo.replace(/\//g, "\\/")}|${alvo.replace(/\//g, "\\/")}\\d`).test(limpo);
+  };
   const procurar = (doc, profundidade = 0) => {
-    if (!doc || profundidade > 4) return null;
-    for (const link of doc.querySelectorAll("tr a[href]")) {
-      if (!(link.getClientRects().length > 0)) continue;
-      const texto = (link.textContent || "").trim().replace(/^SEI-?/i, "");
-      if (texto !== numero) continue;
+    if (!doc || profundidade > 8) return null;
+    for (const link of doc.querySelectorAll("a[href]")) {
+      if (!visivel(link)) continue;
       try {
-        if (new URL(link.getAttribute("href"), doc.baseURI).origin !== "https://sei.rj.gov.br") continue;
+        const url = new URL(link.getAttribute("href"), doc.baseURI);
+        if (url.origin !== "https://sei.rj.gov.br") continue;
+        if (/documento_visualizar|documento_consultar|protocolo_visualizar/i.test(url.searchParams.get("acao") || "")) continue;
+        const texto = link.textContent || link.innerText || "";
+        // Primeiro identifica o número exibido; URL só serve para links sem número no rótulo.
+        const temNumero = /\d+\/\d+\/\d{4}/.test(normalizar(texto));
+        if (!corresponde(texto) && (temNumero || !corresponde(link.getAttribute("title") || link.getAttribute("aria-label") || "") && !corresponde(decodeURIComponent(url.href)))) continue;
       } catch { continue; }
       return link;
     }
     for (const frame of doc.querySelectorAll("iframe, frame")) {
-      if (!frame.getClientRects().length) continue;
+      if (!visivel(frame, true)) continue;
       try { const link = procurar(frame.contentDocument, profundidade + 1); if (link) return link; } catch {}
     }
     return null;
@@ -758,7 +778,7 @@ function clicarProcessoIncluidoSei(numero) {
   const link = procurar(document);
   if (!link) return null;
   link.click();
-  return { ok: true };
+  return { ok: true, href: link.getAttribute("href") };
 }
 
 async function aguardarAbaDoProcesso(tabId, antes, func, args, ms) {
