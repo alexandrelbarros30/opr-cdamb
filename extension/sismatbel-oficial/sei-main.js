@@ -119,14 +119,30 @@
     return itens;
   }
 
-  function rg() {
-    for (const doc of docs()) {
-      for (const a of doc.querySelectorAll("a,span,td")) {
-        const t = limpo(a.innerText);
-        if (!/requerimento/i.test(t)) continue;
-        const m = /(\d{3}\.?\d{3})/.exec(t.replace(/\(\d{7,10}\)/g, ""));
-        if (m) return m[1].replace(/\D/g, "");
+  function rg(documentos = docs()) {
+    const req = [], anexos = [], demais = [];
+    for (const doc of documentos) {
+    for (const el of doc.querySelectorAll("a,span,td,img,[title],[aria-label],[alt]")) {
+      for (const bruto of [el.getAttribute?.("title"), el.getAttribute?.("aria-label"), el.getAttribute?.("alt"), el.textContent, el.innerText]) {
+        const texto = limpo(bruto || "");
+        if (!texto) continue;
+        if (/requerimento/i.test(texto)) req.push(texto);
+        else if (/anexo|comprovante|\.pdf/i.test(texto)) anexos.push(texto);
+        else if (!/despacho|parecer|correspond|oficio|memorando/i.test(texto)) demais.push(texto);
       }
+    }
+    }
+    const extrair = (texto) => {
+      const semIds = texto
+        .replace(/(?:SEI[-\s]?)?\d{5,7}[-.]?\d{0,7}\/\d{4,7}\/\d{4}/gi, " ")
+        .replace(/\(\d{7,10}\)/g, " ");
+      const m = /(?<![\d./])(\d{3}\.\d{3}|\d{6})(?![\d/])/.exec(semIds);
+      const rg = m ? m[1].replace(/\D/g, "") : "";
+      return rg === "350007" ? "" : rg;
+    };
+    // Requerimento, depois Anexo/Comprovante/PDF, depois outros (sem Despacho/Parecer).
+    for (const lista of [req, anexos, demais]) {
+      for (const texto of lista) { const rg = extrair(texto); if (rg) return rg; }
     }
     return "";
   }

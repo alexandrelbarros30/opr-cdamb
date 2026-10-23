@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, Search, ShieldCheck, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -177,12 +177,13 @@ type Linha = {
 
 type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
-type TipoSessao = "gerar" | "anotar" | "assinatura" | "fila" | "materiais" | "interno";
+type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno";
 type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
 const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
 const NOMES_SESSAO: Record<TipoSessao, string> = {
   gerar: "Gerar Despacho no SEI",
   anotar: "Anotar no bloco interno",
+  apagar: "Apagar anotações do bloco interno",
   assinatura: "Incluir no bloco de assinatura",
   fila: "Cadastro completo no SisMatBel",
   materiais: "Consulta de materiais por RG",
@@ -338,6 +339,7 @@ function AutomacaoOficial() {
   const [gerandoBloco, setGerandoBloco] = useState(false);
   const [logSei, setLogSei] = useState<string[]>([]);
   const [anotandoBloco, setAnotandoBloco] = useState(false);
+  const [apagandoAnotacoes, setApagandoAnotacoes] = useState(false);
   const [incluindoAssinatura, setIncluindoAssinatura] = useState(false);
   const [blocoAssinatura, setBlocoAssinatura] = useState("1425301");
   const [blocoDestino, setBlocoDestino] = useState("1444034");
@@ -422,6 +424,7 @@ function AutomacaoOficial() {
     if (!sessao) return;
     if (sessao.tipo === "gerar") void gerarBlocoSei(pendentesSessao);
     else if (sessao.tipo === "anotar") void anotarBlocoSei(pendentesSessao);
+    else if (sessao.tipo === "apagar") void apagarAnotacoesBloco(pendentesSessao);
     else if (sessao.tipo === "assinatura") void incluirBlocoAssinatura(pendentesSessao);
     else if (sessao.tipo === "interno") void incluirBlocoInterno(pendentesSessao);
     else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
@@ -429,7 +432,7 @@ function AutomacaoOficial() {
   }
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
@@ -491,7 +494,7 @@ function AutomacaoOficial() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "sismatbel-extensao-3.6.0.zip";
+      link.download = "sismatbel-extensao-3.6.1.zip";
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -709,6 +712,39 @@ function AutomacaoOficial() {
   }
 
 
+
+  async function apagarAnotacoesBloco(lista?: string[]) {
+    const alvos = lista ?? selecionadosSei;
+    if (automacaoAtiva || !alvos.length) return;
+    if (!window.confirm(`Apagar TODO o texto das anotações de ${alvos.length} processo(s) selecionado(s)? Esta ação não pode ser desfeita.`)) return;
+    liberarParada();
+    setApagandoAnotacoes(true);
+    const resultados: typeof resultadosSei = lista ? resultadosSei.filter((r) => !alvos.includes(r.processo)) : [];
+    iniciarSessao("apagar", alvos, !!lista);
+    setResultadosSei([...resultados]);
+    try {
+      for (const numeroProcesso of alvos) {
+        if (parar.current) break;
+        try {
+          const resposta = await enviar({ type: "SEI_APAGAR_ANOTACAO_BLOCO", processo: numeroProcesso, bloco });
+          setLogSei(resposta.log ?? []);
+          resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: "", anotacao: "Anotação apagada e conferida" });
+          setProcessosSei((atual) => atual.map((p) => chaveSei(p.numero) === chaveSei(numeroProcesso) ? { ...p, anotacao: "" } : p));
+          marcarFeito(numeroProcesso);
+        } catch (error) {
+          resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: error instanceof Error ? error.message : "Falha ao apagar a anotação." });
+        }
+        setResultadosSei([...resultados]);
+      }
+    } finally {
+      setApagandoAnotacoes(false);
+      finalizarSessao();
+    }
+    if (parar.current) { toast.warning("Automação parada pelo operador."); liberarParada(); return; }
+    const total = resultados.filter((r) => !r.erro).length;
+    if (total) toast.success(`${total} anotação(ões) apagada(s) e conferida(s).`);
+    else toast.error("Nenhuma limpeza confirmada. Veja o motivo em cada linha.");
+  }
 
   /** 4º fluxo: inclui o Despacho (autorização) de cada processo no bloco de assinatura. */
   async function incluirBlocoAssinatura(lista?: string[]) {
@@ -1630,7 +1666,7 @@ function AutomacaoOficial() {
                     <Input value={buscaProcessos} onChange={(e) => setBuscaProcessos(e.target.value)} placeholder="Pesquisar processo ou anotação" className="h-9 pl-9" />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" size="sm" onClick={() => gerarBlocoSei()} disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}>
+                    <Button type="button" size="sm" onClick={() => gerarBlocoSei()} disabled={automacaoAtiva || !selecionadosSei.length}>
                       {gerandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                       {gerandoBloco ? "Gerando despachos..." : `Gerar despachos dos selecionados (${selecionadosSei.length})`}
                     </Button>
@@ -1639,10 +1675,14 @@ function AutomacaoOficial() {
                       size="sm"
                       variant="secondary"
                       onClick={() => anotarBlocoSei()}
-                      disabled={gerandoBloco || anotandoBloco || !selecionadosSei.length}
+                      disabled={automacaoAtiva || !selecionadosSei.length}
                     >
                       {anotandoBloco ? <LoaderCircle className="size-4 animate-spin" /> : null}
                       {anotandoBloco ? "Anotando..." : `Anotar no bloco (${selecionadosSei.length})`}
+                    </Button>
+                    <Button type="button" size="sm" variant="destructive" onClick={() => apagarAnotacoesBloco()} disabled={automacaoAtiva || !selecionadosSei.length}>
+                      {apagandoAnotacoes ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                      {apagandoAnotacoes ? "Apagando anotações..." : `Apagar anotações (${selecionadosSei.length})`}
                     </Button>
                     <Input
                       value={blocoAssinatura}
@@ -1657,7 +1697,7 @@ function AutomacaoOficial() {
                       size="sm"
                       variant="outline"
                       onClick={() => incluirBlocoAssinatura()}
-                      disabled={gerandoBloco || anotandoBloco || incluindoAssinatura || !selecionadosSei.length}
+                      disabled={automacaoAtiva || !selecionadosSei.length}
                     >
                       {incluindoAssinatura ? <LoaderCircle className="size-4 animate-spin" /> : null}
                       {incluindoAssinatura ? "Incluindo..." : `Incluir no bloco de assinatura (${selecionadosSei.length})`}
@@ -1893,7 +1933,7 @@ function AutomacaoOficial() {
           <section className="surface-panel space-y-4 p-5">
             <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
             <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
-            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.6.0)</Button>
+            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.6.1)</Button>
             <p className="mt-1 text-xs text-muted-foreground">Após baixar, extraia a pasta e clique em Recarregar no chrome://extensions. A versão instalada aparece no cartão da extensão.</p>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
               <li>Descompacte o arquivo baixado.</li>
