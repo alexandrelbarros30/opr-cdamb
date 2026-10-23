@@ -7,7 +7,7 @@ const source = (name) => readFileSync(join(__dirname, name), 'utf8');
 
 test('SEI stays unloaded during idle browsing', () => {
   const manifest = JSON.parse(source('manifest.json'));
-  assert.equal(manifest.version, '3.5.6');
+  assert.equal(manifest.version, '3.5.7');
   assert.equal(manifest.content_scripts.some((entry) => entry.matches.some((url) => url.includes('sei.rj.gov.br'))), false);
 });
 
@@ -330,8 +330,7 @@ test('included process link is opened and retained as the next quick-search orig
   assert.equal(result.bloco, '1444034');
   assert.ok(probes.filter(([, l]) => l === 'quadro').every(([id]) => id === 99));
   assert.deepEqual(removed, []);
-  assert.deepEqual(activated, [99]);
-  assert.ok(probes.some(([id, label]) => id === 99 && label.includes('link do SEI')));
+  assert.ok(!probes.some(([, label]) => label.includes('link do SEI')));
   const next = await vm.runInContext('incluirBlocoInternoSei("350007/018333/2026", "1444034")', context);
   assert.equal(next.processo, '350007/018333/2026');
   assert.equal(probes.filter(([, l]) => l === 'pesquisa')[1][0], 99);
@@ -354,13 +353,12 @@ test('post-inclusion click uses only the exact visible SEI row and preserves its
   assert.equal(vm.runInContext('clicarProcessoIncluidoSei("350007/999999/2026")', context), null);
 });
 
-test('failure to reopen included link stops continuation instead of searching from the list', async () => {
+test('after confirmed inclusion no link is clicked and the call resolves', async () => {
   const harness = internalBlockHarness();
-  vm.runInContext(`aguardarBarraSei = async (_tab, func) => {
-    if (func.name === 'clicarProcessoIncluidoSei') throw new Error('link ausente');
-    return { ok: true };
-  };`, harness.context);
-  await assert.rejects(harness.run(), /link ausente/);
+  const chamadas = [];
+  vm.runInContext(`aguardarBarraSei = async (_tab, func) => { onChamada(func.name); return { ok: true }; };`, Object.assign(harness.context, { onChamada: (n) => chamadas.push(n) }));
+  await harness.run();
+  assert.ok(!chamadas.includes('clicarProcessoIncluidoSei'));
 });
 
 test('a reused process tab responds without waiting for a stalled new tab', async () => {

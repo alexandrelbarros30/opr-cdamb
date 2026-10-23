@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SisMatBel — Cadastro Oficial",
-  "version": "3.5.6",
+  "version": "3.5.7",
   "description": "Executa cautelas de arma, munição e colete no SisMatBel oficial e lê o número de autorização no SEI-RJ.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtTF3ZKVv7mEO94+E05Yk2NW83fI3GnabaZzu67GfO4q9FPAoa8CiQU1ThqzQDExlY8BFoTdJbeVEqbWcGNvJVv+aCh7jXCS8wfXGUKG9PKU8T1FQ/8CAye/sm3Bt7b4VqqkV2gWCjypK2LnA3nKcvjYwBkbZkR/if/I7Tai+7nk/IDNqaUkdcbJMthAwOHQU0dzaKVbXTJ0LTcUImQcQKB2gi6Aj6s6VUpkgSTRSwAjOiGi4ACg+5GWk327okGkBvLoxd8DDi+oIaJEZuYVex7MjfGSpaqv78yd+m4uWK9EsRCfs0czwZlNxhIMbgp0UX2/RZxp4BoN8NdA+e2fWywIDAQAB",
   "permissions": ["tabs", "storage", "scripting", "webNavigation"],

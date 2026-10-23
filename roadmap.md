@@ -1,5 +1,7 @@
 # Otimização da extensão SEI
 
+- [x] 3.5.7: após o OK confirmado, não abre mais o link do processo; a próxima pesquisa usa o campo Pesquisar da mesma tela, encerrando o "Incluindo..." preso. 27 testes e pacote verificados; SEI real não verificado.
+
 - [x] 3.5.6: escolha do bloco e OK voltam a rodar dentro da janela Selecionar Bloco (como na 3.5.4); recibo lido antes de cada sonda evita repetir OK e o falso "não encontrei o bloco". 27 testes e pacote verificados; SEI real não verificado.
 
 - [x] 3.5.5: envio do OK registrado antes de destruir o diálogo (quebrou a seleção do bloco no SEI real; substituído pela 3.5.6).
