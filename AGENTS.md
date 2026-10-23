@@ -16,3 +16,4 @@
 - Confirm internal-block process opening concurrently across all SEI tabs, including reused tabs, after one search submission; this avoids serial tab waits and duplicate searches.
 - After internal-block inclusion, reopen the exact visible process row link and retain the confirmed process tab as the next quick-search origin; this follows SEI navigation without fabricated URLs or list-page searches.
 - Post-inclusion link discovery traverses visible same-origin documents synchronously from frame 0, including frameset frames without rectangles, and clicks only one matching real process link; this avoids duplicate clicks and waits on unrelated frames.
+- Internal-block OK runs from frame 0 and records a per-attempt submission receipt before clicking, without reading detached dialog rows afterward; lost iframe replies must not repeat OK or count as confirmed inclusion.

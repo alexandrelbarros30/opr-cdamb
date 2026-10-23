@@ -734,6 +734,57 @@ function pesquisaDiretaSei(n, p) {
 // Procura a tela do processo na aba do bloco e em abas abertas depois da
 // pesquisa. Sondas curtas no quadro principal; retorna a aba que abriu.
 let abaBlocoInternoId = null;
+// O OK pode destruir o iframe antes de executeScript devolver o resultado.
+// Registra o envio no quadro principal ANTES do clique; isso não confirma inclusão.
+function selecionarBlocoInternoSei(alvo, numero, tentativa) {
+  if (window !== window.top) return null;
+  const chave = "sismatbel:envioBlocoInterno";
+  let recibo = window.__envioBlocoInterno;
+  try { recibo = JSON.parse(window.sessionStorage.getItem(chave) || "null") || recibo; } catch {}
+  if (recibo?.tentativa === tentativa && recibo.alvo === alvo && recibo.numero === numero) return { ok: true, ...recibo };
+  const visivel = (el, quadro = false) => {
+    try {
+      const estilo = el.ownerDocument?.defaultView?.getComputedStyle(el);
+      return !el.hidden && estilo?.display !== "none" && estilo?.visibility !== "hidden" && estilo?.visibility !== "collapse"
+        && (quadro && String(el.tagName).toLowerCase() === "frame" || el.getClientRects().length > 0);
+    } catch { return false; }
+  };
+  const procurar = (doc, prof = 0) => {
+    if (!doc || prof > 8) return null;
+    const linha = [...doc.querySelectorAll("tr")].find((tr) => visivel(tr) && tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === alvo));
+    if (linha) {
+      const ok = [...doc.querySelectorAll("button, input[type=submit], input[type=button]")].find((b) => visivel(b) && /^\s*ok\s*$/i.test(b.textContent || b.value || ""));
+      if (ok) return { linha, ok, pagina: doc.defaultView || window };
+    }
+    for (const frame of doc.querySelectorAll("iframe, frame")) {
+      if (!visivel(frame, true)) continue;
+      try { const resultado = procurar(frame.contentDocument, prof + 1); if (resultado) return resultado; } catch {}
+    }
+    return null;
+  };
+  const selecao = procurar(document);
+  if (!selecao) return null;
+  const radio = selecao.linha.querySelector("input[type=radio]");
+  if (!radio.checked) radio.click();
+  if (!radio.checked) return null;
+  // Captura tudo antes do OK: depois dele não acessa mais a linha destruída.
+  recibo = { tentativa, alvo, numero, descricao: selecao.linha.textContent.replace(/\s+/g, " ").trim(), enviado: true };
+  const pagina = selecao.pagina;
+  window.__alertaSei = "";
+  pagina.__alertaSei = "";
+  const original = pagina.alert;
+  pagina.alert = (m) => { pagina.__alertaSei = String(m || ""); window.__alertaSei = pagina.__alertaSei; };
+  setTimeout(() => { pagina.alert = original; }, 8000);
+  window.__envioBlocoInterno = recibo;
+  try { window.sessionStorage.setItem(chave, JSON.stringify(recibo)); } catch {}
+  try { selecao.ok.click(); } catch (e) {
+    window.__envioBlocoInterno = null;
+    try { window.sessionStorage.removeItem(chave); } catch {}
+    pagina.alert = original;
+    throw e;
+  }
+  return { ok: true, ...recibo };
+}
 // Depois do OK, abre o link real da linha recém-incluída. Nunca inventa URL
 // nem pesquisa o próximo número na listagem do bloco.
 function clicarProcessoIncluidoSei(numero) {
@@ -960,22 +1011,8 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
     // 4-5. Marca o bloco de destino e clica em OK.
     let r;
     try {
-      r = await aguardarQuadros(tp, (a) => {
-        const linha = [...document.querySelectorAll("tr")].find((tr) => tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === a));
-        if (!linha) return null;
-        const radio = linha.querySelector("input[type=radio]");
-        if (!radio.checked) radio.click();
-        if (!radio.checked) return null;
-        const ok = [...document.querySelectorAll("button, input[type=submit], input[type=button]")].find((b) => /^\s*ok\s*$/i.test(b.textContent || b.value || ""));
-        if (!ok) return null;
-        window.__alertaSei = "";
-        try { window.top.__alertaSei = ""; } catch {}
-        const original = window.alert;
-        window.alert = (m) => { window.__alertaSei = String(m || ""); try { window.top.__alertaSei = window.__alertaSei; } catch {} };
-        setTimeout(() => { window.alert = original; }, 8000);
-        ok.click();
-        return { ok: true, descricao: linha.textContent.replace(/\s+/g, " ").trim() };
-      }, [alvo], 25000, anotar, `Não encontrei o bloco ${alvo} na janela Selecionar Bloco.`, 200);
+      const tentativa = `${Date.now()}-${Math.random()}`;
+      r = await aguardarBarraSei(tp, selecionarBlocoInternoSei, [alvo, numero, tentativa], 25000, anotar, `Não consegui confirmar o envio do OK para o bloco ${alvo}.`, 100);
     } catch (e) { falhar(e.message); }
     anotar(`bloco escolhido: ${r.descricao}`);
     // O SEI mantém linhas/frames ocultos e camadas de fundo (.infraFundoTransparente)
@@ -1013,12 +1050,12 @@ async function incluirBlocoInternoSei(processo, blocoDestino) {
       anotar(`SEI: ${msg}`);
       if (!/j[aá]\s+(consta|est[aá]|inclu)|sucesso|inclu[ií]do/i.test(msg)) falhar(`SEI: ${msg}`);
     }
-    anotar(`processo incluído no bloco ${alvo}`);
     // 7. Clica na linha do SEI incluído e confirma a tela desse processo.
     // Não usa histórico, recarga nem Pesquisa Rápida para esse retorno.
     let antesDoLink = new Set();
     try { if (chrome.tabs?.query) antesDoLink = new Set((await chrome.tabs.query({})).map((t) => t.id)); } catch {}
     await aguardarBarraSei(tp, clicarProcessoIncluidoSei, [numero], 8000, anotar, `Não encontrei o link do SEI ${numero} na listagem após a inclusão.`, 100);
+    anotar(`processo incluído no bloco ${alvo}: linha do SEI confirmada após o OK`);
     anotar(`link do SEI ${numero} acionado na listagem`);
     const retorno = await aguardarAbaDoProcesso(tp, antesDoLink, abriu, [numero], 12000);
     guardarPesquisaRapida(retorno.pesquisa);
