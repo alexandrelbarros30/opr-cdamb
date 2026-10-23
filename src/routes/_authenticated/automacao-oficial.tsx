@@ -353,8 +353,8 @@ function AutomacaoOficial() {
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
   const [fila, setFila] = useState<Linha[]>([]);
-  const [faixaDe, setFaixaDe] = useState("");
-  const [faixaAte, setFaixaAte] = useState("");
+  const [faixaFilaDe, setFaixaFilaDe] = useState("");
+  const [faixaFilaAte, setFaixaFilaAte] = useState("");
   const [lotePadrao, setLotePadrao] = useState("");
   const [quantidadePadrao, setQuantidadePadrao] = useState("50");
   const [coletePadrao, setColetePadrao] = useState("");
@@ -961,9 +961,9 @@ function AutomacaoOficial() {
   }
 
   /** Marca os policiais da ordem X até Y (numeração da planilha, começando em 1). */
-  function selecionarFaixa() {
-    const de = Math.max(1, Number(faixaDe) || 1);
-    const ate = Math.min(fila.length, Number(faixaAte) || fila.length);
+  function selecionarFaixaFila() {
+    const de = Math.max(1, Number(faixaFilaDe) || 1);
+    const ate = Math.min(fila.length, Number(faixaFilaAte) || fila.length);
     if (de > ate) {
       toast.error("Faixa inválida: a ordem inicial é maior que a final.");
       return;
@@ -1323,12 +1323,12 @@ function AutomacaoOficial() {
               </Button>
               <span className="mx-2 h-8 w-px bg-border" />
               <Campo label="Da ordem">
-                <Input inputMode="numeric" className="w-24" value={faixaDe} onChange={(e) => setFaixaDe(e.target.value)} placeholder="1" />
+                <Input inputMode="numeric" className="w-24" value={faixaFilaDe} onChange={(e) => setFaixaFilaDe(e.target.value)} placeholder="1" />
               </Campo>
               <Campo label="Até a ordem">
-                <Input inputMode="numeric" className="w-24" value={faixaAte} onChange={(e) => setFaixaAte(e.target.value)} placeholder={String(fila.length)} />
+                <Input inputMode="numeric" className="w-24" value={faixaFilaAte} onChange={(e) => setFaixaFilaAte(e.target.value)} placeholder={String(fila.length)} />
               </Campo>
-              <Button type="button" variant="secondary" onClick={selecionarFaixa}>
+              <Button type="button" variant="secondary" onClick={selecionarFaixaFila}>
                 Selecionar faixa
               </Button>
               <p className="text-sm text-muted-foreground">
