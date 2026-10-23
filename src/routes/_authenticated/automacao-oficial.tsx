@@ -373,7 +373,7 @@ function AutomacaoOficial() {
         ...lidos.map((p) => ({ processo: p.numero, autorizacao: autorizacaoDaAnotacao(p.anotacao ?? ""), origem: "bloco" as const })),
         ...resultadosSei.filter((r) => !r.erro).map((r) => ({ processo: r.processo, autorizacao: r.numero || autorizacaoDaAnotacao(r.anotacao ?? ""), origem: "automacao" as const })),
       ];
-      const res = conferir(fila.map((l, i) => ({ ordem: i + 1, sei: l.sei, nome: l.nome, rg: l.rg, autorizacao: l.autorizacao })), fontes);
+      const res = conferir(fila.map((l, i) => ({ ordem: i + 1, sei: l.sei ?? "", nome: l.nome ?? "", rg: l.rg, autorizacao: l.autorizacao })), fontes);
       setConferencia(res);
       setFila((atual) => atual.map((l, i) => {
         const r = res[i]!;
