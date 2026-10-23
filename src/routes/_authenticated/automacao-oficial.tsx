@@ -294,7 +294,7 @@ function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, 
   return {
     rg,
     arma: itens.arma ? { autorizacao, numero: linha.arma.trim(), carregadores: linha.carregadores } : null,
-    municao: itens.municao && linha.lote ? { lote: linha.lote, quantidade: linha.quantidade } : null,
+    municao: itens.municao && linha.lote ? { lote: linha.lote, quantidade: Math.min(50, linha.quantidade) } : null,
     colete: itens.colete && linha.colete ? { autorizacao, numero: linha.colete } : null,
   };
 }
@@ -353,6 +353,8 @@ function AutomacaoOficial() {
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
   const [fila, setFila] = useState<Linha[]>([]);
+  const [faixaFilaDe, setFaixaFilaDe] = useState("");
+  const [faixaFilaAte, setFaixaFilaAte] = useState("");
   const [lotePadrao, setLotePadrao] = useState("");
   const [quantidadePadrao, setQuantidadePadrao] = useState("50");
   const [coletePadrao, setColetePadrao] = useState("");
@@ -958,6 +960,18 @@ function AutomacaoOficial() {
     };
   }
 
+  /** Marca os policiais da ordem X até Y (numeração da planilha, começando em 1). */
+  function selecionarFaixaFila() {
+    const de = Math.max(1, Number(faixaFilaDe) || 1);
+    const ate = Math.min(fila.length, Number(faixaFilaAte) || fila.length);
+    if (de > ate) {
+      toast.error("Faixa inválida: a ordem inicial é maior que a final.");
+      return;
+    }
+    setFila((atual) => atual.map((linha, i) => ({ ...linha, selecionada: i + 1 >= de && i + 1 <= ate })));
+    toast.success(`Faixa ${de} a ${ate}: ${ate - de + 1} militar(es) selecionado(s).`);
+  }
+
   /** Marca apenas os policiais do bloco informado (ex.: 20 em 20). */
   function selecionarBloco(numeroBloco: number) {
     const tamanho = Math.max(1, Number(tamanhoLote) || 20);
@@ -1230,7 +1244,7 @@ function AutomacaoOficial() {
           <section className="space-y-5 border-t border-border p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
-              Modelo CFAP (colunas A–K): Pel, RG, Nome, Nº do SEI, GH, Arma, Policial Fem, Colete, Tamanho, Lote, Autorização. O título na 1ª linha é ignorado.
+              Cadastro direto no SisMatBel pela planilha, sem depender do bloco do SEI: cada militar usa a arma, os carregadores, o lote, a quantidade (máx. 50), o colete e a autorização da própria linha. Os campos padrão só preenchem células vazias. Selecione por faixa (da ordem X até Y) ou por blocos.
             </p>
             <div className="flex flex-wrap gap-3">
               <label className="inline-flex">
@@ -1307,8 +1321,18 @@ function AutomacaoOficial() {
               <Button type="button" variant="ghost" onClick={() => selecionarBloco(blocoAtual + 1)}>
                 Próximo bloco
               </Button>
+              <span className="mx-2 h-8 w-px bg-border" />
+              <Campo label="Da ordem">
+                <Input inputMode="numeric" className="w-24" value={faixaFilaDe} onChange={(e) => setFaixaFilaDe(e.target.value)} placeholder="1" />
+              </Campo>
+              <Campo label="Até a ordem">
+                <Input inputMode="numeric" className="w-24" value={faixaFilaAte} onChange={(e) => setFaixaFilaAte(e.target.value)} placeholder={String(fila.length)} />
+              </Campo>
+              <Button type="button" variant="secondary" onClick={selecionarFaixaFila}>
+                Selecionar faixa
+              </Button>
               <p className="text-sm text-muted-foreground">
-                {selecionadasFila} selecionado(s) — total de munição: {selecionadasFila * (Number(quantidadePadrao) || 0)}
+                {selecionadasFila} selecionado(s) — total de munição: {fila.filter((l) => l.selecionada).reduce((s, l) => s + Math.min(50, comPadroes(l).quantidade || 0), 0)}
               </p>
             </div>
           )}
