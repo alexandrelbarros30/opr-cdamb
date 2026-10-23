@@ -105,6 +105,7 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
 
   // Descobre a posição da coluna "Anotações" pelo cabeçalho da tabela.
   function indiceColunaAnotacao(tr, cache) {
+    if (!tr) return -1;
     const tabela = tr.closest("table");
     if (!tabela) return -1;
     if (cache.has(tabela)) return cache.get(tabela);
