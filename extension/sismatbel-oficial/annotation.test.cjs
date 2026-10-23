@@ -25,21 +25,34 @@ test('an annotation dialog closing without persistence is not success', async ()
   const context = harness('Outra observação');
   assert.equal(await vm.runInContext('confirmarAnotacaoBloco(12, "350007/024399/2026", "142462951", "112996")', context), false);
 });
-test('complete supplied pair skips process opening and still saves and reads back', async () => {
-  const context = harness('Autorização 142462951 - RG 112996');
+test('annotation verifies CDAMB in the process, closes it before saving, and does not require RG', async () => {
+  const context = harness('Autorização 144779726');
   vm.runInContext(`
     garantirListagemBloco = async () => ({ id: 12 });
-    abrirProcessoEmAbaNova = async () => { throw new Error("Não deve abrir processo"); };
+    abrirProcessoEmAbaNova = async () => ({tabOrigemId:12, tabProcessoId:13});
+    let closed = false;
+    perguntarAoSei = async (_msg) => {
+      if (_msg.type !== 'SEI_DESPACHO_CDAMB') throw new Error('Só deve buscar Despacho CDAMB');
+      return [{numero:'144779726',unidade:'SEPM/CDAMB'}];
+    };
     voltarParaListagem = async () => 12;
     abasSei = async () => [{ id: 12 }];
-    chrome.tabs = { update: async () => {}, remove: async () => {} };
+    chrome.tabs = { update: async () => {}, remove: async () => { closed = true; } };
     perguntarNaAbaSei = async (_tab, msg) => msg.type === "SEI_PROCESSOS"
       ? [{ processos: [{ numero: "350007/024399/2026", anotacao: annotation }] }] : [{ ok: true }];
-    salvarAnotacaoDireto = async () => [{ enviado: true }];
+    salvarAnotacaoDireto = async () => { if (!closed) throw new Error('Fechar processo antes de salvar'); return [{ enviado: true }]; };
     espera = async () => {};
   `, context);
   const result = await vm.runInContext('anotarBlocoSei("SEI-350007/024399/2026", "1444034", {numero:"142462951", rg:"112996"})', context);
-  assert.equal(result.texto, 'Autorização 142462951 - RG 112996');
+  assert.equal(result.texto, 'Autorização 144779726');
+  assert.equal(result.rg, '');
+});
+
+test('authorization-only confirmation is exact and never accepts another authorization or row', async () => {
+  const context = harness('Autorização 144779726');
+  assert.equal(await vm.runInContext('confirmarAnotacaoBloco(12,"350007/024399/2026","144779726","")', context), true);
+  assert.equal(await vm.runInContext('confirmarAnotacaoBloco(12,"350007/024399/2026","14477972","")', context), false);
+  assert.equal(await vm.runInContext('confirmarAnotacaoBloco(12,"350007/024400/2026","144779726","")', context), false);
 });
 
 test('clearing writes empty text, saves once, and confirms the exact row', async () => {

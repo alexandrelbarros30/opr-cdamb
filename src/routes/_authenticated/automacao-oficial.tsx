@@ -9,7 +9,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { annotationData } from "@/lib/sei-annotation";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
   head: () => ({
@@ -494,7 +493,7 @@ function AutomacaoOficial() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "sismatbel-extensao-3.6.1.zip";
+      link.download = "sismatbel-extensao-3.6.2.zip";
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -651,7 +650,7 @@ function AutomacaoOficial() {
     }
   }
 
-  /** 3º fluxo: grava a anotação "Autorização X - RG Y" em cada processo do bloco interno. */
+  /** Grava somente a autorização do Despacho SEPM/CDAMB. */
   async function anotarBlocoSei(lista?: string[]) {
     const alvos = lista ?? selecionadosSei;
     const continuar = !!lista;
@@ -661,19 +660,13 @@ function AutomacaoOficial() {
     }
     liberarParada();
     setAnotandoBloco(true);
-    const dadosAnteriores = [...resultadosSei];
     const resultados: { processo: string; numero: string; rg: string; erro: string; anotacao?: string }[] = continuar ? resultadosSei.filter((x) => !alvos.includes(x.processo)) : [];
     setResultadosSei([...resultados]);
     iniciarSessao("anotar", alvos, continuar);
     for (const numeroProcesso of alvos) {
       if (parar.current) break;
       try {
-        const notas = processosSei.flatMap((p) => {
-          const dados = lerAnotacao(p.anotacao || "");
-          return dados ? [{ processo: p.numero, numero: dados.autorizacao, rg: dados.rg }] : [];
-        });
-        const dados = annotationData(numeroProcesso, [...dadosAnteriores, ...notas]);
-        const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso, bloco, ...dados });
+        const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso, bloco });
         setLogSei(resposta.log ?? []);
 
         resultados.push({
@@ -1933,7 +1926,7 @@ function AutomacaoOficial() {
           <section className="surface-panel space-y-4 p-5">
             <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
             <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
-            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.6.1)</Button>
+            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.6.2)</Button>
             <p className="mt-1 text-xs text-muted-foreground">Após baixar, extraia a pasta e clique em Recarregar no chrome://extensions. A versão instalada aparece no cartão da extensão.</p>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
               <li>Descompacte o arquivo baixado.</li>
