@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
   head: () => ({
@@ -353,6 +354,51 @@ function AutomacaoOficial() {
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
   const [fila, setFila] = useState<Linha[]>([]);
+  const [conferencia, setConferencia] = useState<ResultadoConferencia[]>([]);
+  const [varrendo, setVarrendo] = useState(false);
+  const [filtroConf, setFiltroConf] = useState<"todas" | "problemas">("problemas");
+
+  /** Varre o bloco interno (ou usa os registros da automação) e casa as autorizações com a ordem da planilha. */
+  async function varrerAutorizacoes(usarBloco: boolean) {
+    if (!fila.length) { toast.error("Carregue a planilha da lista primeiro."); return; }
+    setVarrendo(true);
+    try {
+      let lidos = processosSei;
+      if (usarBloco) {
+        const resposta = await enviar({ type: "SEI_PROCESSOS", bloco });
+        lidos = resposta.processos ?? [];
+        setProcessosSei(lidos);
+      }
+      const fontes: FonteBloco[] = [
+        ...lidos.map((p) => ({ processo: p.numero, autorizacao: autorizacaoDaAnotacao(p.anotacao ?? ""), origem: "bloco" as const })),
+        ...resultadosSei.filter((r) => !r.erro).map((r) => ({ processo: r.processo, autorizacao: r.numero || autorizacaoDaAnotacao(r.anotacao ?? ""), origem: "automacao" as const })),
+      ];
+      const res = conferir(fila.map((l, i) => ({ ordem: i + 1, sei: l.sei ?? "", nome: l.nome ?? "", rg: l.rg, autorizacao: l.autorizacao })), fontes);
+      setConferencia(res);
+      setFila((atual) => atual.map((l, i) => {
+        const r = res[i]!;
+        if (r.situacao === "valida") return { ...l, autorizacao: r.autorizacaoBloco || l.autorizacao };
+        return { ...l, selecionada: false, situacao: "erro", detalhe: `Bloqueado: ${r.motivo}` };
+      }));
+      const ruins = res.filter((r) => r.situacao !== "valida").length;
+      if (ruins) toast.warning(`${ruins} linha(s) bloqueada(s) para cadastro. Veja a conferência.`);
+      else toast.success("Todas as autorizações são únicas e casam com a ordem da planilha.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não consegui varrer o bloco interno.");
+    } finally {
+      setVarrendo(false);
+    }
+  }
+
+  function exportarConferencia() {
+    const cab = ["Ordem", "SEI", "Nome", "RG", "Autorização planilha", "Autorização bloco", "Situação", "Motivo"];
+    const linhas = conferencia.map((r) => [r.ordem, r.sei ?? "", r.nome ?? "", r.rg, r.autorizacao, r.autorizacaoBloco, r.situacao, r.motivo]);
+    const csv = [cab, ...linhas].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
+    a.download = "conferencia-autorizacoes.csv";
+    a.click();
+  }
   const [faixaFilaDe, setFaixaFilaDe] = useState("");
   const [faixaFilaAte, setFaixaFilaAte] = useState("");
   const [lotePadrao, setLotePadrao] = useState("");
@@ -1242,6 +1288,47 @@ function AutomacaoOficial() {
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
           </summary>
           <section className="space-y-5 border-t border-border p-6">
+          <div className="rounded-md border border-border p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">Conferir autorizações (bloco interno × ordem da planilha)</p>
+                <p className="text-sm text-muted-foreground">Autorização repetida, ausente ou diferente da planilha bloqueia o cadastro daquela ordem no SisMatBel.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={() => varrerAutorizacoes(true)} disabled={varrendo || !fila.length}>
+                  {varrendo ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} Varrer bloco interno
+                </Button>
+                <Button type="button" variant="outline" onClick={() => varrerAutorizacoes(false)} disabled={varrendo || !fila.length}>Usar registros da automação</Button>
+                {conferencia.length > 0 && <Button type="button" variant="ghost" onClick={exportarConferencia}><Download className="size-4" /> Exportar</Button>}
+              </div>
+            </div>
+            {conferencia.length > 0 && (
+              <>
+                <div className="flex flex-wrap items-center gap-4 text-sm">
+                  <span>Válidas: <b>{conferencia.filter((r) => r.situacao === "valida").length}</b></span>
+                  <span className="text-destructive">Repetidas: <b>{conferencia.filter((r) => r.situacao === "repetida").length}</b></span>
+                  <span>Divergentes: <b>{conferencia.filter((r) => r.situacao === "divergente").length}</b></span>
+                  <span>Sem autorização / fora do bloco: <b>{conferencia.filter((r) => r.situacao === "sem_autorizacao" || r.situacao === "fora_do_bloco").length}</b></span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setFiltroConf(filtroConf === "todas" ? "problemas" : "todas")}>
+                    {filtroConf === "todas" ? "Só problemas" : "Mostrar todas"}
+                  </Button>
+                </div>
+                <div className="max-h-72 overflow-auto rounded border border-border">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-card"><tr className="text-left"><th className="p-2">Ordem</th><th className="p-2">SEI</th><th className="p-2">Nome</th><th className="p-2">Planilha</th><th className="p-2">Bloco</th><th className="p-2">Motivo</th></tr></thead>
+                    <tbody>
+                      {conferencia.filter((r) => filtroConf === "todas" || r.situacao !== "valida").map((r) => (
+                        <tr key={r.ordem} className={r.situacao === "valida" ? "" : "text-destructive"}>
+                          <td className="p-2">{r.ordem}</td><td className="p-2">{r.sei}</td><td className="p-2">{r.nome}</td>
+                          <td className="p-2">{r.autorizacao}</td><td className="p-2">{r.autorizacaoBloco}</td><td className="p-2">{r.motivo}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
               Cadastro direto no SisMatBel pela planilha, sem depender do bloco do SEI: cada militar usa a arma, os carregadores, o lote, a quantidade (máx. 50), o colete e a autorização da própria linha. Os campos padrão só preenchem células vazias. Selecione por faixa (da ordem X até Y) ou por blocos.
