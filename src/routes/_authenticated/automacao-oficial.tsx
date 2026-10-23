@@ -2197,6 +2197,68 @@ function AutomacaoOficial() {
           </section>
         </details>
 
+        <details className="surface-panel group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
+            <div>
+              <h2 className="font-display text-2xl uppercase">Histórico de conferências e execuções</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Cada automação e conferência fica registrada com data e hora; pesquise e exporte o que foi feito.</p>
+            </div>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-4 border-t border-border p-6">
+            <div className="flex flex-wrap items-end gap-3">
+              <Campo label="Tipo">
+                <select value={histTipo} onChange={(e) => setHistTipo(e.target.value)} className="h-9 rounded-md border border-border bg-background px-3 text-sm">
+                  <option value="">Todos</option>
+                  <option value="execucao">Execução</option>
+                  <option value="conferencia">Conferência</option>
+                </select>
+              </Campo>
+              <Campo label="Automação"><Input value={histAuto} onChange={(e) => setHistAuto(e.target.value)} placeholder="Ex.: bloco interno" className="w-56" /></Campo>
+              <Campo label="De"><Input type="date" value={histDe} onChange={(e) => setHistDe(e.target.value)} className="w-40" /></Campo>
+              <Campo label="Até"><Input type="date" value={histAte} onChange={(e) => setHistAte(e.target.value)} className="w-40" /></Campo>
+              <Button type="button" onClick={() => void buscarHistorico()} disabled={buscandoHistorico} className="gap-2">
+                {buscandoHistorico ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />} Buscar
+              </Button>
+            </div>
+            {historico.length > 0 && (
+              <div className="rounded-md border border-border">
+                <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+                  <History className="size-4 text-muted-foreground" />
+                  <span className="text-sm">{historico.length} registro(s)</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => exportarHistorico("csv")}><Download className="size-4" /> Excel (CSV)</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => exportarHistorico("txt")}>TXT</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => exportarHistorico("pdf")}>PDF / Imprimir</Button>
+                </div>
+                <div className="max-h-72 overflow-auto">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-muted/60 text-left text-xs uppercase text-muted-foreground">
+                      <tr>
+                        <th className="p-2">Data/Hora</th><th className="p-2">Tipo</th><th className="p-2">Automação</th><th className="p-2">Usuário</th>
+                        <th className="p-2">Total</th><th className="p-2">Acertos</th><th className="p-2">Erros</th><th className="p-2">Resumo</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {historico.map((r) => (
+                        <tr key={r.id}>
+                          <td className="whitespace-nowrap p-2">{new Date(r.criado_em).toLocaleString("pt-BR")}</td>
+                          <td className="p-2">{r.tipo === "conferencia" ? "Conferência" : "Execução"}</td>
+                          <td className="p-2">{r.automacao}</td>
+                          <td className="p-2">{r.usuario}</td>
+                          <td className="p-2">{r.total}</td>
+                          <td className="p-2 text-success">{r.acertos}</td>
+                          <td className={r.erros ? "p-2 text-destructive" : "p-2"}>{r.erros}</td>
+                          <td className="p-2">{r.resumo}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+        </details>
+
         <aside className="space-y-4">
           <section className="surface-panel space-y-4 p-5">
             <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
