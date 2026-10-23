@@ -409,6 +409,100 @@ function AutomacaoOficial() {
     a.download = "conferencia-autorizacoes.csv";
     a.click();
   }
+
+  /** Grava uma entrada no histórico (falha silenciosa para não travar a automação). */
+  async function gravarHistorico(tipo: "execucao" | "conferencia", automacao: string, resumo: string, itens: { id: string; ok: boolean; detalhe: string }[]) {
+    try {
+      await registrarHistoricoFn({
+        data: {
+          tipo,
+          automacao,
+          resumo,
+          total: itens.length,
+          acertos: itens.filter((i) => i.ok).length,
+          erros: itens.filter((i) => !i.ok).length,
+          detalhes: itens.slice(0, 500),
+        },
+      });
+    } catch (error) {
+      console.warn("Histórico não registrado:", error);
+    }
+  }
+
+  /** Conferência da lista de SEIs colada no relatório, registrada no histórico. */
+  function conferirListaSei() {
+    const lista = seisColados(textoConferencia);
+    if (!lista.length) {
+      toast.error("Nenhum SEI válido na lista.");
+      return;
+    }
+    setConferenciaSei(lista);
+    const linhas = linhasRelatorioSei(resultadosSei, processosSei, lista);
+    const acertos = linhas.filter((l) => l.situacao === "Acerto").length;
+    const erros = linhas.filter((l) => l.situacao === "Erro").length;
+    const pendentes = linhas.filter((l) => l.situacao === "Pendente").length;
+    void gravarHistorico(
+      "conferencia",
+      "Conferência de lista de SEIs (relatório)",
+      `${acertos} acerto(s), ${erros} erro(s), ${pendentes} pendente(s).`,
+      linhas.map((l) => ({ id: l.processo, ok: l.situacao === "Acerto", detalhe: l.erro || l.anotacao || l.situacao })),
+    );
+    toast.success(`Lista conferida: ${acertos} acerto(s), ${erros} erro(s), ${pendentes} pendente(s).`);
+  }
+
+  /** Busca os registros do histórico gravados no banco. */
+  async function buscarHistorico() {
+    setBuscandoHistorico(true);
+    try {
+      const linhas = await listarHistoricoFn({ data: { tipo: histTipo, automacao: histAuto, de: histDe, ate: histAte, limite: 500 } });
+      setHistorico(linhas);
+      toast.success(`${linhas.length} registro(s) no histórico.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível buscar o histórico.");
+    } finally {
+      setBuscandoHistorico(false);
+    }
+  }
+
+  function exportarHistorico(formato: "csv" | "txt" | "pdf") {
+    if (!historico.length) {
+      toast.error("Busque o histórico antes de exportar.");
+      return;
+    }
+    const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR");
+    if (formato === "csv") {
+      const cab = ["Data/Hora", "Tipo", "Automação", "Usuário", "Total", "Acertos", "Erros", "Resumo"];
+      const linhas = historico.map((r) => [dataHora(r.criado_em), r.tipo, r.automacao, r.usuario, r.total, r.acertos, r.erros, r.resumo]);
+      const csv = [cab, ...linhas].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+      a.download = "historico-automacoes.csv";
+      a.click();
+      return;
+    }
+    if (formato === "txt") {
+      const texto = historico
+        .map((r) => `${dataHora(r.criado_em)} | ${r.tipo} | ${r.automacao} | ${r.usuario} | total ${r.total} · acertos ${r.acertos} · erros ${r.erros} | ${r.resumo}`)
+        .join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + texto], { type: "text/plain;charset=utf-8" }));
+      a.download = "historico-automacoes.txt";
+      a.click();
+      return;
+    }
+    const esc = (v: string) => v.replace(/[&<>]/g, (c) => ({ "&": "&", "<": "<", ">": ">" })[c]!);
+    const corpo = historico
+      .map((r) => `<tr><td>${esc(dataHora(r.criado_em))}</td><td>${esc(r.tipo)}</td><td>${esc(r.automacao)}</td><td>${esc(r.usuario)}</td><td>${r.total}</td><td>${r.acertos}</td><td>${r.erros}</td><td>${esc(r.resumo)}</td></tr>`)
+      .join("");
+    const janela = window.open("", "_blank", "width=1000,height=750");
+    if (!janela) return;
+    janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Histórico de conferências e execuções</title>
+<style>body{font-family:Georgia,serif;padding:32px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;font-size:12px;text-align:left}td,th{vertical-align:top}</style></head>
+<body><h2>SisMatBel — Histórico de conferências e execuções</h2><p>Emitido em ${new Date().toLocaleString("pt-BR")} · ${historico.length} registro(s)</p>
+<table><thead><tr><th>Data/Hora</th><th>Tipo</th><th>Automação</th><th>Usuário</th><th>Total</th><th>Acertos</th><th>Erros</th><th>Resumo</th></tr></thead><tbody>${corpo}</tbody></table>
+<script>window.onload=()=>window.print()</script></body></html>`);
+    janela.document.close();
+  }
   const [faixaFilaDe, setFaixaFilaDe] = useState("");
   const [faixaFilaAte, setFaixaFilaAte] = useState("");
   const [lotePadrao, setLotePadrao] = useState("");
