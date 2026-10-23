@@ -734,56 +734,68 @@ function pesquisaDiretaSei(n, p) {
 // Procura a tela do processo na aba do bloco e em abas abertas depois da
 // pesquisa. Sondas curtas no quadro principal; retorna a aba que abriu.
 let abaBlocoInternoId = null;
-// O OK pode destruir o iframe antes de executeScript devolver o resultado.
-// Registra o envio no quadro principal ANTES do clique; isso não confirma inclusão.
-function selecionarBlocoInternoSei(alvo, numero, tentativa) {
+// Escolha do bloco e OK rodam DENTRO do quadro da janela Selecionar Bloco
+// (como na 3.5.4, que incluía corretamente). Antes do clique grava um recibo no
+// quadro principal: se o diálogo fechar e a resposta se perder, a próxima sonda
+// lê o recibo e não repete o OK. Recibo registra envio, não substitui o fechamento.
+const CHAVE_RECIBO_BLOCO = "sismatbel:envioBlocoInterno";
+function lerReciboBlocoInternoSei(alvo, numero, tentativa) {
   if (window !== window.top) return null;
-  const chave = "sismatbel:envioBlocoInterno";
   let recibo = window.__envioBlocoInterno;
-  try { recibo = JSON.parse(window.sessionStorage.getItem(chave) || "null") || recibo; } catch {}
+  try { recibo = JSON.parse(window.sessionStorage.getItem("sismatbel:envioBlocoInterno") || "null") || recibo; } catch {}
+  return recibo?.tentativa === tentativa && recibo.alvo === alvo && recibo.numero === numero ? { ok: true, ...recibo } : null;
+}
+function selecionarBlocoInternoSei(alvo, numero, tentativa) {
+  const chave = "sismatbel:envioBlocoInterno";
+  let topo = window;
+  try { if (window.top && window.top.sessionStorage) topo = window.top; } catch {}
+  let recibo = topo.__envioBlocoInterno;
+  try { recibo = JSON.parse(topo.sessionStorage.getItem(chave) || "null") || recibo; } catch {}
   if (recibo?.tentativa === tentativa && recibo.alvo === alvo && recibo.numero === numero) return { ok: true, ...recibo };
-  const visivel = (el, quadro = false) => {
-    try {
-      const estilo = el.ownerDocument?.defaultView?.getComputedStyle(el);
-      return !el.hidden && estilo?.display !== "none" && estilo?.visibility !== "hidden" && estilo?.visibility !== "collapse"
-        && (quadro && String(el.tagName).toLowerCase() === "frame" || el.getClientRects().length > 0);
-    } catch { return false; }
-  };
-  const procurar = (doc, prof = 0) => {
-    if (!doc || prof > 8) return null;
-    const linha = [...doc.querySelectorAll("tr")].find((tr) => visivel(tr) && tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === alvo));
-    if (linha) {
-      const ok = [...doc.querySelectorAll("button, input[type=submit], input[type=button]")].find((b) => visivel(b) && /^\s*ok\s*$/i.test(b.textContent || b.value || ""));
-      if (ok) return { linha, ok, pagina: doc.defaultView || window };
-    }
-    for (const frame of doc.querySelectorAll("iframe, frame")) {
-      if (!visivel(frame, true)) continue;
-      try { const resultado = procurar(frame.contentDocument, prof + 1); if (resultado) return resultado; } catch {}
-    }
-    return null;
-  };
-  const selecao = procurar(document);
-  if (!selecao) return null;
-  const radio = selecao.linha.querySelector("input[type=radio]");
+  const linha = [...document.querySelectorAll("tr")].find((tr) => tr.querySelector("input[type=radio]") && [...tr.querySelectorAll("td")].some((td) => td.textContent.trim() === alvo));
+  if (!linha) return null;
+  const radio = linha.querySelector("input[type=radio]");
   if (!radio.checked) radio.click();
   if (!radio.checked) return null;
-  // Captura tudo antes do OK: depois dele não acessa mais a linha destruída.
-  recibo = { tentativa, alvo, numero, descricao: selecao.linha.textContent.replace(/\s+/g, " ").trim(), enviado: true };
-  const pagina = selecao.pagina;
+  const ok = [...document.querySelectorAll("button, input[type=submit], input[type=button]")].find((b) => /^\s*ok\s*$/i.test(b.textContent || b.value || ""));
+  if (!ok) return null;
+  recibo = { tentativa, alvo, numero, descricao: linha.textContent.replace(/\s+/g, " ").trim(), enviado: true };
   window.__alertaSei = "";
-  pagina.__alertaSei = "";
-  const original = pagina.alert;
-  pagina.alert = (m) => { pagina.__alertaSei = String(m || ""); window.__alertaSei = pagina.__alertaSei; };
-  setTimeout(() => { pagina.alert = original; }, 8000);
-  window.__envioBlocoInterno = recibo;
-  try { window.sessionStorage.setItem(chave, JSON.stringify(recibo)); } catch {}
-  try { selecao.ok.click(); } catch (e) {
-    window.__envioBlocoInterno = null;
-    try { window.sessionStorage.removeItem(chave); } catch {}
-    pagina.alert = original;
+  try { topo.__alertaSei = ""; } catch {}
+  const original = window.alert;
+  window.alert = (m) => { window.__alertaSei = String(m || ""); try { topo.__alertaSei = window.__alertaSei; } catch {} };
+  setTimeout(() => { window.alert = original; }, 8000);
+  topo.__envioBlocoInterno = recibo;
+  try { topo.sessionStorage.setItem(chave, JSON.stringify(recibo)); } catch {}
+  try { ok.click(); } catch (e) {
+    topo.__envioBlocoInterno = null;
+    try { topo.sessionStorage.removeItem(chave); } catch {}
+    window.alert = original;
     throw e;
   }
   return { ok: true, ...recibo };
+}
+async function enviarOkBlocoInterno(tabId, alvo, numero, ms) {
+  const tentativa = `${Date.now()}-${Math.random()}`;
+  const limite = Date.now() + ms;
+  while (Date.now() < limite) {
+    // 1º lê o recibo (resposta perdida do quadro destruído): nunca clica OK duas vezes.
+    let timer;
+    const lido = await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: "MAIN", func: lerReciboBlocoInternoSei, args: [alvo, numero, tentativa] }).catch(() => []),
+      new Promise((resolve) => { timer = setTimeout(() => resolve([]), 1000); }),
+    ]);
+    clearTimeout(timer);
+    const recibo = (lido || []).map((x) => x.result).find((x) => x?.ok);
+    if (recibo) return recibo;
+    const r = await emTodosQuadros(tabId, selecionarBlocoInternoSei, [alvo, numero, tentativa], 2500);
+    const ok = r.find((x) => x.ok);
+    if (ok) return ok;
+    await espera(200);
+  }
+  const e = new Error(`Não encontrei o bloco ${alvo} na janela Selecionar Bloco.`);
+  e.log = [];
+  throw e;
 }
 // Depois do OK, abre o link real da linha recém-incluída. Nunca inventa URL
 // nem pesquisa o próximo número na listagem do bloco.
