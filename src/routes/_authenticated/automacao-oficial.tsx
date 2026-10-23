@@ -225,7 +225,7 @@ function imprimirPendencias(lista: { rg: string; motivos: string[] }[]) {
 type ResultadoSei = { processo: string; numero: string; rg: string; erro: string; anotacao?: string };
 
 /** Posição do SEI na lista original (1º da lista = 1, 254º = 254). */
-export function posicaoSei(processo: string, lista: { numero: string }[], resultados: ResultadoSei[]) {
+function posicaoSei(processo: string, lista: { numero: string }[], resultados: ResultadoSei[]) {
   const i = lista.findIndex((p) => p.numero === processo);
   return i >= 0 ? i + 1 : resultados.findIndex((r) => r.processo === processo) + 1;
 }
