@@ -451,25 +451,22 @@ function blockSubmissionHarness() {
   const storage = new Map();
   const radio = { checked: false, click() { this.checked = true; } };
   const row = {
-    getClientRects: () => [{}],
     querySelector: () => radio,
     querySelectorAll: () => [{ textContent: '1444034' }],
     get textContent() { if (detached) throw new Error('dialog destroyed'); return '1444034 CAUTELA ALUNOS DO CFAP OUTUBRO 2026'; },
   };
-  const ok = { getClientRects: () => [{}], textContent: 'OK', click() { clicks++; detached = true; shown = false; } };
-  const inner = { querySelectorAll: (s) => s === 'tr' ? [row] : s.startsWith('button') ? [ok] : [], defaultView: { alert() {} } };
-  const frame = { tagName: 'FRAME', getClientRects: () => [], contentDocument: inner };
-  const window = { sessionStorage: { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) } };
+  const ok = { textContent: 'OK', click() { clicks++; detached = true; shown = false; } };
+  const window = { alert() {}, sessionStorage: { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) } };
   window.top = window;
-  const document = { querySelectorAll: (s) => s === 'iframe, frame' && shown ? [frame] : [] };
+  const document = { querySelectorAll: (s) => !shown ? [] : s === 'tr' ? [row] : s.startsWith('button') ? [ok] : [] };
   const context = vm.createContext({ window, document, URL, setTimeout: () => {}, clearTimeout,
     chrome: { runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } } },
   });
   vm.runInContext(source('background.js'), context);
-  return { context, clicks: () => clicks, hide: () => { shown = false; }, run: (attempt = 'one') => vm.runInContext(`selecionarBlocoInternoSei('1444034', '350007/024399/2026', '${attempt}')`, context) };
+  return { context, ok, clicks: () => clicks, hide: () => { shown = false; }, run: (attempt = 'one') => vm.runInContext(`selecionarBlocoInternoSei('1444034', '350007/024399/2026', '${attempt}')`, context) };
 }
 
-test('OK is confirmed as submitted even when the child dialog destroys its row synchronously', () => {
+test('block row is selected and OK clicked inside the dialog frame itself', () => {
   const h = blockSubmissionHarness();
   const r = h.run();
   assert.equal(r.ok, true);
@@ -479,13 +476,15 @@ test('OK is confirmed as submitted even when the child dialog destroys its row s
   assert.equal(h.clicks(), 1);
 });
 
-test('lost OK response is recovered after navigation without clicking twice or confirming a new attempt', () => {
+test('lost OK response is recovered from the receipt without clicking twice or confirming a new attempt', () => {
   const h = blockSubmissionHarness();
   h.run();
   vm.runInContext('delete window.__envioBlocoInterno', h.context);
+  assert.equal(vm.runInContext(`lerReciboBlocoInternoSei('1444034', '350007/024399/2026', 'one')`, h.context).enviado, true);
   assert.equal(h.run().enviado, true);
   assert.equal(h.clicks(), 1);
   assert.equal(h.run('two'), null);
+  assert.equal(vm.runInContext(`lerReciboBlocoInternoSei('1444034', '350007/024399/2026', 'two')`, h.context), null);
 });
 
 test('missing dialog never creates a submission receipt', () => {
@@ -498,7 +497,27 @@ test('missing dialog never creates a submission receipt', () => {
 
 test('failed OK click clears the receipt instead of reporting submitted', () => {
   const h = blockSubmissionHarness();
-  vm.runInContext(`document.querySelectorAll('iframe, frame')[0].contentDocument.querySelectorAll('button')[0].click = () => { throw new Error('clique falhou'); };`, h.context);
+  h.ok.click = () => { throw new Error('clique falhou'); };
   assert.throws(() => h.run(), /clique falhou/);
   assert.equal(vm.runInContext('window.__envioBlocoInterno', h.context), null);
+});
+
+test('block selection probes all frames (dialog lives in a child frame) and stops at the first OK', async () => {
+  const calls = [];
+  let clicked = 0;
+  const chrome = {
+    runtime: { onMessage: { addListener() {} }, onMessageExternal: { addListener() {} } },
+    scripting: { executeScript: async ({ target, func }) => {
+      calls.push(target.allFrames ? 'all' : 'top');
+      if (func.name === 'lerReciboBlocoInternoSei') return [{ frameId: 0, result: null }];
+      clicked++;
+      return [{ frameId: 0, result: null }, { frameId: 5, result: { ok: true, enviado: true, descricao: '1444034 CAUTELA' } }];
+    } },
+  };
+  const context = vm.createContext({ chrome, URL, setTimeout, clearTimeout });
+  vm.runInContext(source('background.js'), context);
+  const r = await vm.runInContext(`enviarOkBlocoInterno(1, '1444034', '350007/024399/2026', 5000)`, context);
+  assert.equal(r.ok, true);
+  assert.equal(clicked, 1);
+  assert.deepEqual(calls, ['top', 'all']);
 });
