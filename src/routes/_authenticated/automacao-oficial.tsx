@@ -1339,13 +1339,15 @@ function AutomacaoOficial() {
                         disabled={executando}
                       />
                     </th>
+                    <th className="px-3 py-2">SEI</th>
+                    <th className="px-3 py-2">Nome</th>
                     <th className="px-3 py-2">RG</th>
-                    <th className="px-3 py-2">Autorização</th>
-                    <th className="px-3 py-2">Arma</th>
-                    <th className="px-3 py-2">Carreg.</th>
+                    <th className="px-3 py-2">Armas</th>
+                    <th className="px-3 py-2">Carregadores</th>
                     <th className="px-3 py-2">Lote</th>
                     <th className="px-3 py-2">Qtd</th>
                     <th className="px-3 py-2">Colete</th>
+                    <th className="px-3 py-2">Autorização</th>
                     <th className="px-3 py-2">Situação</th>
                   </tr>
                 </thead>
@@ -1362,17 +1364,19 @@ function AutomacaoOficial() {
                           disabled={executando}
                         />
                       </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{linha.sei}</td>
+                      <td className="px-3 py-2">{linha.nome}</td>
                       <td className="px-3 py-2">{linha.rg}</td>
-                      <td className="px-3 py-2">
-                        {linha.autorizacao || autorizacoesPorRg[linha.rg.replace(/\D/g, "")] || (
-                          <span className="text-xs text-warning">sem autorização</span>
-                        )}
-                      </td>
                       <td className="px-3 py-2">{linha.arma}</td>
                       <td className="px-3 py-2">{linha.carregadores}</td>
                       <td className="px-3 py-2">{linha.lote}</td>
                       <td className="px-3 py-2">{linha.quantidade}</td>
                       <td className="px-3 py-2">{linha.colete}</td>
+                      <td className="px-3 py-2">
+                        {linha.autorizacao || autorizacoesPorRg[linha.rg.replace(/\D/g, "")] || (
+                          <span className="text-xs text-warning">sem autorização</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2">
                         <span className={
                           linha.situacao === "concluido" ? "text-success"
