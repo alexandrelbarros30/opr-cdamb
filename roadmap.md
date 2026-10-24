@@ -1,5 +1,8 @@
 # Otimização da extensão SEI
 
+- [ ] Registrar resultados estruturados do cadastro militar durante a execução, com recuperação de gravações pendentes.
+- [ ] Consultar e exportar histórico por militar/material; testar gravação e consulta autenticadas.
+
 - [x] Anotar somente autorização do Despacho SEPM/CDAMB, sem RG nem reutilização de números sem unidade verificada; 43 testes aprovados, seleção simulada no navegador e ZIP 3.6.2 conferidos. SEI real não validado.
 
 - [x] Corrigir RG de seis dígitos nos títulos/alt de PDFs/Anexos entre quadros, incluindo geração; impedir reutilização do prefixo 350007 como RG.
