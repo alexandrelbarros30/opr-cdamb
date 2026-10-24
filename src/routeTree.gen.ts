@@ -15,6 +15,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedAutomacaoOficialRouteImport } from './routes/_authenticated/automacao-oficial'
 import { Route as AuthenticatedCautelaGuiadaRouteImport } from './routes/_authenticated/cautela-guiada'
 import { Route as AuthenticatedCautelasRouteImport } from './routes/_authenticated/cautelas'
+import { Route as AuthenticatedHistoricoRouteImport } from './routes/_authenticated/historico'
 import { Route as AuthenticatedIntegracaoRouteImport } from './routes/_authenticated/integracao'
 import { Route as AuthenticatedPainelRouteImport } from './routes/_authenticated/painel'
 import { Route as ApiPublicV1CautelasRouteImport } from './routes/api/public/v1/cautelas'
@@ -51,6 +52,11 @@ const AuthenticatedCautelaGuiadaRoute =
 const AuthenticatedCautelasRoute = AuthenticatedCautelasRouteImport.update({
   id: '/cautelas',
   path: '/cautelas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedHistoricoRoute = AuthenticatedHistoricoRouteImport.update({
+  id: '/historico',
+  path: '/historico',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedIntegracaoRoute = AuthenticatedIntegracaoRouteImport.update({
@@ -90,6 +96,7 @@ export interface FileRoutesByFullPath {
   '/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
+  '/historico': typeof AuthenticatedHistoricoRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
@@ -103,6 +110,7 @@ export interface FileRoutesByTo {
   '/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
+  '/historico': typeof AuthenticatedHistoricoRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
@@ -118,6 +126,7 @@ export interface FileRoutesById {
   '/_authenticated/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
   '/_authenticated/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/_authenticated/cautelas': typeof AuthenticatedCautelasRoute
+  '/_authenticated/historico': typeof AuthenticatedHistoricoRoute
   '/_authenticated/integracao': typeof AuthenticatedIntegracaoRoute
   '/_authenticated/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
@@ -133,6 +142,7 @@ export interface FileRouteTypes {
     | '/automacao-oficial'
     | '/cautela-guiada'
     | '/cautelas'
+    | '/historico'
     | '/integracao'
     | '/painel'
     | '/api/public/v1/cautelas'
@@ -146,6 +156,7 @@ export interface FileRouteTypes {
     | '/automacao-oficial'
     | '/cautela-guiada'
     | '/cautelas'
+    | '/historico'
     | '/integracao'
     | '/painel'
     | '/api/public/v1/cautelas'
@@ -160,6 +171,7 @@ export interface FileRouteTypes {
     | '/_authenticated/automacao-oficial'
     | '/_authenticated/cautela-guiada'
     | '/_authenticated/cautelas'
+    | '/_authenticated/historico'
     | '/_authenticated/integracao'
     | '/_authenticated/painel'
     | '/api/public/v1/cautelas'
@@ -222,6 +234,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCautelasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/historico': {
+      id: '/_authenticated/historico'
+      path: '/historico'
+      fullPath: '/historico'
+      preLoaderRoute: typeof AuthenticatedHistoricoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/integracao': {
       id: '/_authenticated/integracao'
       path: '/integracao'
@@ -271,6 +290,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAutomacaoOficialRoute: typeof AuthenticatedAutomacaoOficialRoute
   AuthenticatedCautelaGuiadaRoute: typeof AuthenticatedCautelaGuiadaRoute
   AuthenticatedCautelasRoute: typeof AuthenticatedCautelasRoute
+  AuthenticatedHistoricoRoute: typeof AuthenticatedHistoricoRoute
   AuthenticatedIntegracaoRoute: typeof AuthenticatedIntegracaoRoute
   AuthenticatedPainelRoute: typeof AuthenticatedPainelRoute
 }
@@ -279,6 +299,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAutomacaoOficialRoute: AuthenticatedAutomacaoOficialRoute,
   AuthenticatedCautelaGuiadaRoute: AuthenticatedCautelaGuiadaRoute,
   AuthenticatedCautelasRoute: AuthenticatedCautelasRoute,
+  AuthenticatedHistoricoRoute: AuthenticatedHistoricoRoute,
   AuthenticatedIntegracaoRoute: AuthenticatedIntegracaoRoute,
   AuthenticatedPainelRoute: AuthenticatedPainelRoute,
 }
