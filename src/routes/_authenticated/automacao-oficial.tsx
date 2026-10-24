@@ -1052,7 +1052,7 @@ function AutomacaoOficial() {
           if (parar.current) {
             if (polling.current !== null) window.clearInterval(polling.current);
             polling.current = null;
-            reject(new Error("Automação interrompida."));
+            reject(Object.assign(new Error("Automação interrompida."), { resultado: ultimo }));
             return;
           }
           const result = await enviar({ type: "SISMATBEL_STATUS", operationId: inicio.operationId });
@@ -1303,8 +1303,8 @@ function AutomacaoOficial() {
       dados.autorizacao = payload.arma?.autorizacao || payload.colete?.autorizacao || dados.autorizacao;
       const pendenciasLinha: string[] = [];
       const passosOmitidos: Record<string, string> = {};
-      if (itens.municao && !payload.municao) passosOmitidos.municao = "nao_cadastrada: lote não informado";
-      if (itens.colete && !payload.colete) passosOmitidos.colete = "nao_cadastrada: colete não informado";
+      if (itens.municao && !payload.municao) passosOmitidos["municao"] = "nao_cadastrada: lote não informado";
+      if (itens.colete && !payload.colete) passosOmitidos["colete"] = "nao_cadastrada: colete não informado";
       if (payload.colete && !payload.colete.autorizacao) {
         pendenciasLinha.push("colete: sem nº de autorização");
         payload.colete = null;
@@ -1317,7 +1317,7 @@ function AutomacaoOficial() {
         payload.arma = null;
       }
       for (const p of pendenciasLinha) {
-        const material = p.split(":")[0];
+        const material = p.split(":")[0] ?? "material";
         passosOmitidos[material] = `nao_cadastrada: ${p.split(":").slice(1).join(":").trim()}`;
       }
       if (!payload.arma && !payload.municao && !payload.colete) {

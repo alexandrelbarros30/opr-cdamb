@@ -39,7 +39,7 @@ export function tabelaHistorico(detalhes: DetalheHistorico[]) {
     ? ["Ordem", "SEI", "RG", "Nome", "Autorização informada", "Arma prevista", "Carregadores", "Lote previsto", "Qtd solicitada", "Colete previsto", "Status", "Resultado arma/autorização", "Resultado munição", "Resultado colete/autorização", "Data/hora registro", "Resultado / motivo"]
     : ["Ordem", "Processo/RG", "Status", "Resultado / motivo"];
   const linhas = detalhes.map((d, i) => militar
-    ? [d.ordem ?? i + 1, d.sei ?? "", d.rg ?? d.id, d.nome ?? "", d.autorizacao ?? "", d.arma ?? "", d.carregadores ?? "", d.lote ?? "", d.quantidade ?? "", d.colete ?? "", d.status ?? (d.ok ? "Concluído" : "Erro"), textoPasso(d.passos?.arma), textoPasso(d.passos?.municao), textoPasso(d.passos?.colete), d.registradoEm ? new Date(d.registradoEm).toLocaleString("pt-BR") : "", d.detalhe]
+    ? [d.ordem ?? i + 1, d.sei ?? "", d.rg ?? d.id, d.nome ?? "", d.autorizacao ?? "", d.arma ?? "", d.carregadores ?? "", d.lote ?? "", d.quantidade ?? "", d.colete ?? "", d.status ?? (d.ok ? "Concluído" : "Erro"), textoPasso(d.passos?.["arma"]), textoPasso(d.passos?.["municao"]), textoPasso(d.passos?.["colete"]), d.registradoEm ? new Date(d.registradoEm).toLocaleString("pt-BR") : "", d.detalhe]
     : [d.ordem ?? i + 1, d.id, d.ok ? "Concluído" : "Erro", d.detalhe]);
   return { cabecalho, linhas };
 }
