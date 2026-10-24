@@ -3,6 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { listarHistorico, registrarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
+import { resultadoMilitar, type DetalheHistorico } from "@/lib/historico-detalhes";
+import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -175,6 +177,7 @@ type Linha = {
   selecionada: boolean;
   situacao: "aguardando" | "executando" | "concluido" | "erro";
   detalhe: string;
+  historicoDetalhe?: DetalheHistorico;
 };
 
 type Itens = { arma: boolean; municao: boolean; colete: boolean };
@@ -416,24 +419,56 @@ function AutomacaoOficial() {
     a.click();
   }
 
-  /** Grava uma entrada no histórico (falha silenciosa para não travar a automação). */
-  async function gravarHistorico(tipo: "execucao" | "conferencia", automacao: string, resumo: string, itens: { id: string; ok: boolean; detalhe: string }[]) {
+  /** Salva primeiro uma cópia local por usuário; repete gravações sem duplicar execuções. */
+  async function gravarHistorico(tipo: "execucao" | "conferencia", automacao: string, resumo: string, itens: DetalheHistorico[], registroId = crypto.randomUUID()) {
+    let chave = "";
     try {
-      await registrarHistoricoFn({
-        data: {
+      const { data: usuario } = await supabase.auth.getUser();
+      if (!usuario.user) throw new Error("Entre novamente para salvar o histórico.");
+      chave = `sismatbel-historico-pendente-${usuario.user.id}-${registroId}`;
+      const data = {
+          registroId,
           tipo,
           automacao,
           resumo,
           total: itens.length,
           acertos: itens.filter((i) => i.ok).length,
           erros: itens.filter((i) => !i.ok).length,
-          detalhes: itens.slice(0, 500),
-        },
-      });
+          detalhes: itens,
+      };
+      window.localStorage.setItem(chave, JSON.stringify(data));
+      await registrarHistoricoFn({ data });
+      window.localStorage.removeItem(chave);
     } catch (error) {
       console.warn("Histórico não registrado:", error);
+      toast.warning("Histórico ainda não salvo. Mantenha esta página; a gravação será tentada novamente.", { id: "historico-pendente" });
     }
   }
+
+  useEffect(() => {
+    let ativo = true;
+    let salvando = false;
+    async function recuperar() {
+      if (salvando) return;
+      salvando = true;
+      try {
+        const { data } = await supabase.auth.getUser();
+        if (!data.user || !ativo) return;
+        const prefixo = `sismatbel-historico-pendente-${data.user.id}-`;
+        for (const chave of Object.keys(window.localStorage).filter((k) => k.startsWith(prefixo))) {
+          const bruto = window.localStorage.getItem(chave);
+          if (!bruto) continue;
+          await registrarHistoricoFn({ data: JSON.parse(bruto) });
+          if (window.localStorage.getItem(chave) === bruto) window.localStorage.removeItem(chave);
+        }
+      } catch { /* mantém as cópias para a próxima tentativa */ }
+      finally { salvando = false; }
+    }
+    void recuperar();
+    const timer = window.setInterval(() => void recuperar(), 30000);
+    window.addEventListener("online", recuperar);
+    return () => { ativo = false; window.clearInterval(timer); window.removeEventListener("online", recuperar); };
+  }, [registrarHistoricoFn]);
 
   /** Conferência da lista de SEIs colada no relatório, registrada no histórico. */
   function conferirListaSei() {
@@ -1010,6 +1045,7 @@ function AutomacaoOficial() {
     if (parar.current) throw new Error("Automação interrompida.");
     const inicio = await enviar({ type: "SISMATBEL_START", payload });
     if (!inicio.operationId) throw new Error("A operação não foi iniciada.");
+    let ultimo: OperationStatus | undefined;
     return await new Promise<OperationStatus>((resolve, reject) => {
       polling.current = window.setInterval(async () => {
         try {
@@ -1022,17 +1058,18 @@ function AutomacaoOficial() {
           const result = await enviar({ type: "SISMATBEL_STATUS", operationId: inicio.operationId });
           if (!result.status) return;
 
-          setStatus(result.status);
+          ultimo = { ...result.status, steps: result.status.steps ?? ultimo?.steps ?? { arma: "aguardando", municao: "aguardando", colete: "aguardando" } };
+          setStatus(ultimo);
           if (result.status.state === "concluido" || result.status.state === "erro") {
             if (polling.current !== null) window.clearInterval(polling.current);
             polling.current = null;
-            if (result.status.state === "concluido") resolve(result.status);
-            else reject(new Error(result.status.error || result.status.message));
+            if (result.status.state === "concluido") resolve(ultimo);
+            else reject(Object.assign(new Error(result.status.error || result.status.message), { resultado: ultimo }));
           }
         } catch (error) {
           if (polling.current !== null) window.clearInterval(polling.current);
           polling.current = null;
-          reject(error instanceof Error ? error : new Error("A extensão perdeu a conexão."));
+          reject(Object.assign(error instanceof Error ? error : new Error("A extensão perdeu a conexão."), { resultado: ultimo }));
         }
       }, 400);
     });
@@ -1061,6 +1098,7 @@ function AutomacaoOficial() {
     liberarParada();
     setExecutando(true);
     setStatus({ state: "preparando", message: "Conectando ao SisMatBel oficial...", steps: { arma: "aguardando", municao: "aguardando", colete: "aguardando" } });
+    const dadosHistorico = { rg: rgLimpo, autorizacao: autorizacaoFinal, arma: incluirArma ? arma.trim() : "", carregadores: Number(carregadores), lote: incluirMunicao ? lote.trim() : "", quantidade: Number(quantidade), colete: incluirColete ? colete.trim() : "" };
     try {
       const final = await rodar({
         rg: rgLimpo,
@@ -1068,11 +1106,12 @@ function AutomacaoOficial() {
         municao: incluirMunicao ? { lote: lote.trim(), quantidade: Number(quantidade) } : null,
         colete: incluirColete ? { autorizacao: autorizacaoFinal, numero: colete.trim() } : null,
       });
-      void gravarHistorico("execucao", NOMES_SESSAO.fila, `Cadastro único do RG ${rgLimpo}: ${final.message}.`, [{ id: rgLimpo, ok: true, detalhe: final.message }]);
+      await gravarHistorico("execucao", NOMES_SESSAO.fila, `Cadastro único do RG ${rgLimpo}.`, [resultadoMilitar(dadosHistorico, 1, final.steps, final.message)]);
       toast.success(final.message);
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Não foi possível iniciar.";
-      void gravarHistorico("execucao", NOMES_SESSAO.fila, `Cadastro único do RG ${rgLimpo} falhou: ${msg}.`, [{ id: rgLimpo, ok: false, detalhe: msg }]);
+      const final = (error as { resultado?: OperationStatus })?.resultado;
+      await gravarHistorico("execucao", NOMES_SESSAO.fila, `Cadastro único do RG ${rgLimpo}.`, [resultadoMilitar(dadosHistorico, 1, final?.steps ?? {}, msg, true)]);
       toast.error(msg);
     } finally {
       setExecutando(false);
@@ -1238,14 +1277,34 @@ function AutomacaoOficial() {
     setExecutando(true);
     const naoCadastrados: { rg: string; motivos: string[] }[] = continuar ? [...pendencias] : [];
     if (!continuar) setPendencias([]);
+    const registroId = crypto.randomUUID();
+    const relatorio: DetalheHistorico[] = fila.flatMap((l, i) => !l.selecionada ? [] : [{
+      ...l.historicoDetalhe, id: l.rg, ordem: i + 1, rg: l.rg, nome: l.nome, sei: l.sei,
+      autorizacao: l.autorizacao, arma: l.arma, carregadores: l.carregadores, lote: l.lote,
+      quantidade: l.quantidade, colete: l.colete,
+      ok: l.historicoDetalhe?.ok ?? false, status: l.historicoDetalhe?.status ?? "Pendente", detalhe: l.historicoDetalhe?.detalhe ?? "Ainda não executado nesta execução",
+    }]);
+    async function salvarResultado(i: number, resultado: DetalheHistorico) {
+      const posicao = relatorio.findIndex((r) => r.ordem === i + 1);
+      if (posicao >= 0) relatorio[posicao] = resultado;
+      atualizarLinha(i, { historicoDetalhe: resultado });
+      await gravarHistorico("execucao", NOMES_SESSAO.fila, `${relatorio.filter((r) => r.status !== "Pendente").length}/${relatorio.length} militar(es) processado(s).`, [...relatorio], registroId);
+    }
+    await gravarHistorico("execucao", NOMES_SESSAO.fila, "Execução iniciada", relatorio, registroId);
     iniciarSessao("fila", selecionadas.map((l) => l.rg), continuar);
     for (const l of selecionadas) if (l.situacao === "concluido") marcarFeito(l.rg);
     for (let i = 0; i < fila.length; i += 1) {
       if (parar.current) break;
-      const linha = fila[i]!;
+      const linha = fila[i];
+      if (!linha) continue;
       if (!linha.selecionada || linha.situacao === "concluido") continue;
-      const payload = montarPayload(comPadroes(linha), itens, autorizacoesPorRg);
+      const dados = comPadroes(linha);
+      const payload = montarPayload(dados, itens, autorizacoesPorRg);
+      dados.autorizacao = payload.arma?.autorizacao || payload.colete?.autorizacao || dados.autorizacao;
       const pendenciasLinha: string[] = [];
+      const passosOmitidos: Record<string, string> = {};
+      if (itens.municao && !payload.municao) passosOmitidos.municao = "nao_cadastrada: lote não informado";
+      if (itens.colete && !payload.colete) passosOmitidos.colete = "nao_cadastrada: colete não informado";
       if (payload.colete && !payload.colete.autorizacao) {
         pendenciasLinha.push("colete: sem nº de autorização");
         payload.colete = null;
@@ -1257,10 +1316,15 @@ function AutomacaoOficial() {
         pendenciasLinha.push("arma: sem nº de autorização");
         payload.arma = null;
       }
+      for (const p of pendenciasLinha) {
+        const material = p.split(":")[0];
+        passosOmitidos[material] = `nao_cadastrada: ${p.split(":").slice(1).join(":").trim()}`;
+      }
       if (!payload.arma && !payload.municao && !payload.colete) {
         atualizarLinha(i, { situacao: "erro", detalhe: `Nada cadastrado: ${pendenciasLinha.join(" | ") || "sem materiais"}` });
         marcarFeito(linha.rg);
         naoCadastrados.push({ rg: payload.rg, motivos: pendenciasLinha.length ? pendenciasLinha : ["sem materiais"] });
+        await salvarResultado(i, resultadoMilitar(dados, i + 1, passosOmitidos, `Nada cadastrado: ${pendenciasLinha.join(" | ") || "sem materiais"}`, true));
         continue;
       }
       atualizarLinha(i, { situacao: "executando", detalhe: "Cadastrando no SisMatBel..." });
@@ -1279,11 +1343,15 @@ function AutomacaoOficial() {
           situacao: "concluido",
           detalhe: extras.length ? `${final.message} (${extras.join(" | ")})` : final.message,
         });
+        const resultado = resultadoMilitar(dados, i + 1, { ...final.steps, ...passosOmitidos }, extras.length ? `${final.message} (${extras.join(" | ")})` : final.message);
+        await salvarResultado(i, resultado);
         marcarFeito(linha.rg);
       } catch (error) {
         const msg = error instanceof Error ? error.message : "Falha no cadastro.";
         atualizarLinha(i, { situacao: "erro", detalhe: msg });
         pendenciasLinha.push(msg);
+        const final = (error as { resultado?: OperationStatus })?.resultado;
+        await salvarResultado(i, resultadoMilitar(dados, i + 1, { ...final?.steps, ...passosOmitidos }, msg, true));
       }
       if (pendenciasLinha.length) naoCadastrados.push({ rg: payload.rg, motivos: pendenciasLinha });
     }
@@ -1291,11 +1359,11 @@ function AutomacaoOficial() {
     if (naoCadastrados.length) toast.warning(`${naoCadastrados.length} policial(is) com material não cadastrado. Veja a lista e imprima o relatório.`);
     setExecutando(false);
     finalizarSessao();
-    void gravarHistorico(
+    await gravarHistorico(
       "execucao",
       NOMES_SESSAO.fila,
-      `${selecionadas.length} processado(s); ${naoCadastrados.length} com pendência(s).`,
-      selecionadas.map((l) => ({ id: l.rg, ok: l.situacao === "concluido", detalhe: l.detalhe })),
+      `${relatorio.filter((r) => r.status !== "Pendente").length}/${selecionadas.length} processado(s); ${naoCadastrados.length} com pendência(s).`,
+      relatorio, registroId,
     );
     if (parar.current) { toast.warning("Processamento parado pelo operador."); liberarParada(); return; }
     toast.success("Processamento da planilha finalizado.");
