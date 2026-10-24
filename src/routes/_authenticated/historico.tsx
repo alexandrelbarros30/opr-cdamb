@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { listarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
+import { tabelaHistorico } from "@/lib/historico-detalhes";
 
 export const Route = createFileRoute("/_authenticated/historico")({
   head: () => ({
@@ -60,29 +61,33 @@ function HistoricoPage() {
     const q = busca.trim().toLowerCase();
     return lote.detalhes
       .map((d, i) => ({ ordem: i + 1, ...d }))
-      .filter((d) => (status === "" ? true : status === "ok" ? d.ok : !d.ok))
-      .filter((d) => !q || `${d.id} ${d.detalhe}`.toLowerCase().includes(q));
+       .filter((d) => (status === "" ? true : status === "ok" ? d.ok : status === "erro" ? !d.ok : d.status === status))
+       .filter((d) => !q || JSON.stringify(d).toLowerCase().includes(q));
   }, [lote, status, busca]);
+  const tabela = tabelaHistorico(linhas);
 
   function baixar(nome: string, conteudo: string, tipo: string) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
     a.download = nome;
     a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  function exportar(formato: "csv" | "txt" | "pdf") {
+  async function exportar(formato: "csv" | "txt" | "pdf") {
     if (!lote) return;
     const cab = `${lote.automacao} — ${dataHora(lote.criado_em)} — ${lote.usuario}\n${lote.resumo}`;
     if (formato === "csv") {
-      const rows = [["Ordem", "Processo/RG", "Status", "O que foi realizado/entregue"], ...linhas.map((l) => [l.ordem, l.id, l.ok ? "Concluído" : "Erro", l.detalhe])];
-      baixar("historico-automacao.csv", "\ufeff" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n"), "text/csv");
+      const XLSX = await import("xlsx");
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[lote.automacao], [dataHora(lote.criado_em), lote.usuario, lote.resumo], [], tabela.cabecalho, ...tabela.linhas]), "Relatório");
+      XLSX.writeFile(wb, "historico-automacao.xlsx");
     } else if (formato === "txt") {
-      baixar("historico-automacao.txt", cab + "\n\n" + linhas.map((l) => `${l.ordem}\t${l.id}\t${l.ok ? "Concluído" : "Erro"}\t${l.detalhe}`).join("\n"), "text/plain");
+      baixar("historico-automacao.txt", cab + "\n\n" + [tabela.cabecalho, ...tabela.linhas].map((r) => r.join("\t")).join("\n"), "text/plain");
     } else {
-      const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+      const esc = (s: string | number) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
       const j = window.open("", "_blank");
       if (!j) return;
-      j.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Histórico</title><style>body{font-family:Georgia,serif;padding:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:5px;font-size:12px;text-align:left}</style></head><body><h2>${esc(lote.automacao)}</h2><p>${esc(dataHora(lote.criado_em))} · ${esc(lote.usuario)}<br>${esc(lote.resumo)}</p><table><thead><tr><th>Ordem</th><th>Processo/RG</th><th>Status</th><th>O que foi realizado/entregue</th></tr></thead><tbody>${linhas.map((l) => `<tr><td>${l.ordem}</td><td>${esc(l.id)}</td><td>${l.ok ? "Concluído" : "Erro"}</td><td>${esc(l.detalhe)}</td></tr>`).join("")}</tbody></table><script>onload=()=>print()</script></body></html>`);
+      j.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Histórico</title><style>@page{size:A3 landscape}body{font-family:Georgia,serif;padding:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px;font-size:9px;text-align:left;overflow-wrap:anywhere}thead{display:table-header-group}</style></head><body><h2>${esc(lote.automacao)}</h2><p>${esc(dataHora(lote.criado_em))} · ${esc(lote.usuario)}<br>${esc(lote.resumo)}</p><table><thead><tr>${tabela.cabecalho.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${tabela.linhas.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table><script>onload=()=>print()</script></body></html>`);
       j.document.close();
     }
   }
@@ -93,7 +98,7 @@ function HistoricoPage() {
         <section className="surface-panel grid gap-4 p-5 md:grid-cols-5">
           <div className="space-y-2 md:col-span-2">
             <Label>Automação</Label>
-            <select className={sel} value={automacao} onChange={(e) => { setAutomacao(e.target.value); setLoteId(""); }}>
+            <select aria-label="Automação" className={sel} value={automacao} onChange={(e) => { setAutomacao(e.target.value); setLoteId(""); }}>
               <option value="">Todas</option>
               {automacoes.map((a) => <option key={a} value={a}>{a}</option>)}
             </select>
@@ -107,10 +112,10 @@ function HistoricoPage() {
           </div>
           <div className="space-y-2 md:col-span-5">
             <Label>Execução (data e hora)</Label>
-            <select className={sel} value={loteId} onChange={(e) => setLoteId(e.target.value)}>
+            <select aria-label="Execução (data e hora)" className={sel} value={loteId} onChange={(e) => { setLoteId(e.target.value); setStatus(""); }}>
               <option value="">{lotes.length ? `Escolha uma das ${lotes.length} execução(ões)` : "Nenhum registro no período"}</option>
               {lotes.map((r) => (
-                <option key={r.id} value={r.id}>{dataHora(r.criado_em)} — {r.automacao} — {r.acertos}/{r.total} concluído(s), {r.erros} erro(s)</option>
+                <option key={r.id} value={r.id}>{dataHora(r.criado_em)} — {r.automacao} — {r.acertos}/{r.total} sem pendências</option>
               ))}
             </select>
           </div>
@@ -128,10 +133,13 @@ function HistoricoPage() {
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select className="h-9 rounded-md border border-border bg-background px-3 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <select aria-label="Status" className="h-9 rounded-md border border-border bg-background px-3 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="">Todos os status</option>
                 <option value="ok">Concluídos</option>
-                <option value="erro">Erros</option>
+                <option value="erro">Erros e pendências</option>
+                <option value="Com pendências">Com pendências</option>
+                <option value="Erro">Erro</option>
+                <option value="Pendente">Ainda não processados</option>
               </select>
               <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Pesquisar processo, RG ou texto" className="h-9 max-w-xs" />
               <Button size="sm" variant="outline" onClick={() => exportar("csv")}><Download className="size-4" /> Excel</Button>
@@ -141,18 +149,11 @@ function HistoricoPage() {
             <div className="max-h-[60vh] overflow-auto rounded-md border border-border">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-muted text-left text-xs uppercase text-muted-foreground">
-                  <tr><th className="p-2">Ordem</th><th className="p-2">Processo / RG</th><th className="p-2">Status</th><th className="p-2">O que foi realizado / entregue</th></tr>
+                  <tr>{tabela.cabecalho.map((c) => <th key={c} className="whitespace-nowrap p-2">{c}</th>)}</tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {linhas.map((l) => (
-                    <tr key={l.ordem}>
-                      <td className="p-2 text-muted-foreground">{l.ordem}</td>
-                      <td className="whitespace-nowrap p-2">{l.id}</td>
-                      <td className={`p-2 font-semibold ${l.ok ? "text-success" : "text-destructive"}`}>{l.ok ? "Concluído" : "Erro"}</td>
-                      <td className="p-2">{l.detalhe}</td>
-                    </tr>
-                  ))}
-                  {!linhas.length && <tr><td colSpan={4} className="p-4 text-center text-muted-foreground">Nenhum item.</td></tr>}
+                  {tabela.linhas.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="min-w-24 p-2 align-top">{c}</td>)}</tr>)}
+                  {!linhas.length && <tr><td colSpan={tabela.cabecalho.length} className="p-4 text-center text-muted-foreground">Nenhum item.</td></tr>}
                 </tbody>
               </table>
             </div>
