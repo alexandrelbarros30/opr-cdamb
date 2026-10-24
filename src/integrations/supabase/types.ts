@@ -191,6 +191,7 @@ export type Database = {
         Row: {
           acertos: number
           automacao: string
+          created_by: string | null
           criado_em: string
           detalhes: Json
           erros: number
@@ -203,6 +204,7 @@ export type Database = {
         Insert: {
           acertos?: number
           automacao: string
+          created_by?: string | null
           criado_em?: string
           detalhes?: Json
           erros?: number
@@ -215,6 +217,7 @@ export type Database = {
         Update: {
           acertos?: number
           automacao?: string
+          created_by?: string | null
           criado_em?: string
           detalhes?: Json
           erros?: number

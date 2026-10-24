@@ -1,5 +1,8 @@
 # Otimização da extensão SEI
 
+- [x] Registrar resultados estruturados do cadastro militar durante a execução, com recuperação de gravações pendentes.
+- [x] Consultar e exportar histórico por militar/material; 10 testes aprovados, recuperação/gravação/consulta autenticadas e Excel/PDF/TXT verificados com registros de teste. Cadastro no SisMatBel real não executado; registros antigos mantêm apenas dados disponíveis.
+
 - [x] Anotar somente autorização do Despacho SEPM/CDAMB, sem RG nem reutilização de números sem unidade verificada; 43 testes aprovados, seleção simulada no navegador e ZIP 3.6.2 conferidos. SEI real não validado.
 
 - [x] Corrigir RG de seis dígitos nos títulos/alt de PDFs/Anexos entre quadros, incluindo geração; impedir reutilização do prefixo 350007 como RG.

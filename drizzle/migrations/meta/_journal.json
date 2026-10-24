@@ -15,6 +15,13 @@
       "when": 1792789925089,
       "tag": "0001_criar_historico_automacoes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792836008008,
+      "tag": "0002_historico_execucao_incremental",
+      "breakpoints": true
     }
   ]
 }
