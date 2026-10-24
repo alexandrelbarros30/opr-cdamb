@@ -7,21 +7,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-
-const detalheSchema = z.object({
-  id: z.string().max(200).default(""),
-  ok: z.boolean().default(true),
-  detalhe: z.string().max(1000).default(""),
-});
+import { detalheHistoricoSchema, type DetalheHistorico } from "@/lib/historico-detalhes";
 
 const entrada = z.object({
+  registroId: z.string().uuid().optional(),
   tipo: z.enum(["execucao", "conferencia"]),
   automacao: z.string().trim().min(1).max(120),
   resumo: z.string().max(500).default(""),
   total: z.number().int().min(0).default(0),
   acertos: z.number().int().min(0).default(0),
   erros: z.number().int().min(0).default(0),
-  detalhes: z.array(detalheSchema).max(500).default([]),
+  detalhes: z.array(detalheHistoricoSchema).default([]),
 });
 
 export type EntradaHistorico = z.infer<typeof entrada>;
@@ -35,7 +31,7 @@ export type LinhaHistorico = {
   acertos: number;
   erros: number;
   resumo: string;
-  detalhes: { id: string; ok: boolean; detalhe: string }[];
+  detalhes: DetalheHistorico[];
 };
 
 /** Grava um registro do histórico com o usuário logado. */
@@ -45,7 +41,9 @@ export const registrarHistorico = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: usuario } = await context.supabase.auth.getUser();
     const nome = usuario?.user?.email ?? context.userId ?? "";
-    const { error } = await context.supabase.from("historico_automacoes").insert({
+    const { error } = await context.supabase.from("historico_automacoes").upsert({
+      ...(data.registroId ? { id: data.registroId } : {}),
+      created_by: context.userId,
       tipo: data.tipo,
       automacao: data.automacao,
       usuario: nome,
