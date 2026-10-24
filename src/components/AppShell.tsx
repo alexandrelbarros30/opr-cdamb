@@ -62,7 +62,7 @@ export function AppShell({
         </div>
       </aside>
 
-      <main className="flex-1">
+      <main className="min-w-0 flex-1">
         <header className="flex flex-wrap items-center gap-3 border-b border-border px-6 py-4">
           <h1 className="font-display text-2xl uppercase md:text-3xl">{titulo}</h1>
           {subtitulo && (

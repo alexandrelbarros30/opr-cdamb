@@ -128,7 +128,7 @@ function HistoricoPage() {
               <p className="text-sm text-muted-foreground">{dataHora(lote.criado_em)} · {lote.usuario} · {lote.resumo}</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-4">
-              {[["Total", lote.total], ["Concluídos", lote.acertos], ["Erros", lote.erros], ["Aproveitamento", lote.total ? `${Math.round((lote.acertos / lote.total) * 100)}%` : "—"]].map(([t, v]) => (
+              {[["Total", lote.total], ["Sem pendências", lote.acertos], ["Erros / pendentes", lote.erros], ["Aproveitamento", lote.total ? `${Math.round((lote.acertos / lote.total) * 100)}%` : "—"]].map(([t, v]) => (
                 <div key={t} className="rounded-md border border-border bg-muted/30 p-3"><p className="text-xs uppercase text-muted-foreground">{t}</p><p className="font-display text-2xl">{v}</p></div>
               ))}
             </div>
