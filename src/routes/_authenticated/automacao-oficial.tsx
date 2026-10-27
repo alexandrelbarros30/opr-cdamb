@@ -612,6 +612,21 @@ function AutomacaoOficial() {
     } catch { /* armazenamento cheio: ignora */ }
   }, [restaurado, fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, bloco, blocoAssinatura, itens, sessao]);
 
+
+  function continuarSessao() {
+    if (!sessao) return;
+    if (sessao.tipo === "gerar") void gerarBlocoSei(pendentesSessao);
+    else if (sessao.tipo === "anotar") void anotarBlocoSei(pendentesSessao);
+    else if (sessao.tipo === "apagar") void apagarAnotacoesBloco(pendentesSessao);
+    else if (sessao.tipo === "assinatura") void incluirBlocoAssinatura(pendentesSessao);
+    else if (sessao.tipo === "interno") void incluirBlocoInterno(pendentesSessao);
+    else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
+    else void processarFila(true);
+  }
+
+  const automacaoAtiva =
+    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
+
   // Transmite o quadro desta máquina para a tela "Monitoramento ao vivo" (outras máquinas).
   const ultimoEnvio = useRef(0);
   const envioPendente = useRef<number | null>(null);
@@ -650,20 +665,6 @@ function AutomacaoOficial() {
     envioPendente.current = window.setTimeout(() => { envioPendente.current = null; void enviar(); }, espera);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restaurado, sessao, fila, fichas, resultadosSei, progressoConsulta, automacaoAtiva]);
-
-  function continuarSessao() {
-    if (!sessao) return;
-    if (sessao.tipo === "gerar") void gerarBlocoSei(pendentesSessao);
-    else if (sessao.tipo === "anotar") void anotarBlocoSei(pendentesSessao);
-    else if (sessao.tipo === "apagar") void apagarAnotacoesBloco(pendentesSessao);
-    else if (sessao.tipo === "assinatura") void incluirBlocoAssinatura(pendentesSessao);
-    else if (sessao.tipo === "interno") void incluirBlocoInterno(pendentesSessao);
-    else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
-    else void processarFila(true);
-  }
-
-  const automacaoAtiva =
-    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
