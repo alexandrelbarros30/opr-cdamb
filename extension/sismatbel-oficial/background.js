@@ -1211,10 +1211,27 @@ async function clicarImprimirCarteirinha(tabId, rg) {
         const textoDe = (el) => norm(el.value || el.innerText || el.textContent || el.title || el.getAttribute("aria-label"));
         const visivel = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
         const clicaveis = [...document.querySelectorAll("button, input[type=button], input[type=submit], a, [onclick], [role=button], .btn")];
+        // O SisMatBel grafa "Imprimir Carterinha" (sem o "i"); aceita as variantes.
+        const ehCarteirinha = (s) => !!s && /cart[a-z]{0,4}inha/.test(s);
+        const acao = (el) => textoDe(el) + " " + norm((el.getAttribute("onclick") || "") + " " + (el.getAttribute("href") || "") + " " + (el.getAttribute("data-url") || ""));
         const alvo =
-          clicaveis.find((el) => /imprimir\s*carteirinha/.test(textoDe(el))) ||
-          clicaveis.find((el) => /carteirinha/.test(textoDe(el))) ||
-          clicaveis.find((el) => /carteirinha/i.test((el.getAttribute("onclick") || "") + (el.getAttribute("href") || "")));
+          clicaveis.find((el) => visivel(el) && /imprimir/.test(textoDe(el)) && ehCarteirinha(textoDe(el))) ||
+          clicaveis.find((el) => visivel(el) && ehCarteirinha(acao(el))) ||
+          clicaveis.find((el) => /imprimir/.test(textoDe(el)) && ehCarteirinha(textoDe(el))) ||
+          clicaveis.find((el) => ehCarteirinha(acao(el))) ||
+          (() => {
+            // Fallback: botão ao lado de "Imprimir Certificado" no mesmo bloco de ações.
+            const cert = clicaveis.find((el) => /imprimir\s*certificado|imprimir\s*certidao/.test(textoDe(el)));
+            if (!cert) return null;
+            let bloco = cert.parentElement;
+            for (let i = 0; i < 3 && bloco; i++) {
+              const vizinho = [...bloco.querySelectorAll("button, input[type=button], input[type=submit], a, [onclick], [role=button], .btn")]
+                .find((el) => el !== cert && visivel(el) && /cart/.test(acao(el)) && !/certificado|certidao/.test(textoDe(el)));
+              if (vizinho) return vizinho;
+              bloco = bloco.parentElement;
+            }
+            return null;
+          })();
         if (alvo) {
           alvo.scrollIntoView({ block: "center" });
           alvo.click();
@@ -1253,10 +1270,10 @@ async function aguardarAbaImpressao(antes, tabFichaId, limiteMs = 20000) {
       if (!t.id || antes.has(t.id)) return false;
       try { return new URL(t.url || "").hostname === OFFICIAL; } catch { return false; }
     });
-    const impressao = novas.find((t) => /carteirinha|imprim/i.test(t.url || "")) || novas[0];
+    const impressao = novas.find((t) => /cart[a-z]{0,4}inha|imprim/i.test(t.url || "")) || novas[0];
     if (impressao?.id) return impressao.id;
     const ficha = tabs.find((t) => t.id === tabFichaId);
-    if (ficha && /carteirinha|imprim/i.test(ficha.url || "")) return tabFichaId;
+    if (ficha && /cart[a-z]{0,4}inha|imprim/i.test(ficha.url || "")) return tabFichaId;
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error("A tela de impressão da carteirinha não abriu.");
