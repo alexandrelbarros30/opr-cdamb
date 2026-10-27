@@ -2628,14 +2628,14 @@ function AutomacaoOficial() {
               <Button size="sm" variant="ghost" className="mt-2 h-7 px-2" onClick={() => testarConexao(true)}>Verificar novamente</Button>
             </div>
             <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão {EXTENSAO_VERSAO})</Button>
-            <p className="mt-1 text-xs text-muted-foreground">Após baixar, extraia a pasta e clique em Recarregar no chrome://extensions. A versão instalada aparece no cartão da extensão.</p>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
-              <li>Descompacte o arquivo baixado.</li>
-              <li>Abra <strong className="text-foreground">chrome://extensions</strong>.</li>
-              <li>Ative o Modo do desenvolvedor.</li>
-              <li>Clique em Carregar sem compactação e escolha a pasta.</li>
-              <li>Recarregue esta página.</li>
+              <li>Clique com o botão direito no arquivo baixado e escolha <strong className="text-foreground">Extrair tudo</strong>. Não use o arquivo .zip direto.</li>
+              <li>Abra <strong className="text-foreground">chrome://extensions</strong> e remova a extensão SisMatBel antiga, se houver.</li>
+              <li>Ligue o <strong className="text-foreground">Modo do desenvolvedor</strong> (canto superior direito).</li>
+              <li>Clique em <strong className="text-foreground">Carregar sem compactação</strong> e escolha a pasta extraída: a que tem o arquivo <strong className="text-foreground">manifest.json</strong> logo dentro.</li>
+              <li>Recarregue esta página e as abas do SisMatBel.</li>
             </ol>
+            <p className="text-xs text-muted-foreground">Se o botão "Carregar sem compactação" não aparecer ou estiver bloqueado, o computador tem bloqueio do administrador da rede. Nesse caso, use outro computador ou peça liberação à informática.</p>
             <Button variant="secondary" className="w-full" onClick={() => testarConexao()}>Testar conexão</Button>
           </section>
           <Alert><CircleAlert className="size-4" /><AlertTitle>Antes de executar</AlertTitle><AlertDescription>Entre no SisMatBel oficial em outra aba e mantenha o computador conectado à rede da PMERJ.</AlertDescription></Alert>
