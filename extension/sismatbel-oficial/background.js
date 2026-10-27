@@ -1180,24 +1180,51 @@ async function imprimirCarteirinha(rg) {
   if (!tab.id) throw new Error("Não foi possível abrir a carteirinha.");
   try {
     await waitForTab(tab.id);
+    await new Promise((r) => setTimeout(r, 600));
     const [{ result } = {}] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       world: "MAIN",
       func: () => {
         const texto = (document.body?.innerText || "").toUpperCase();
-        if (!texto.includes("MATERIAL") || texto.includes("LOGIN") && !texto.includes("CAUTELA")) return { ok: false, error: "Tela de impressão não carregou (verifique o login no SisMatBel)." };
-        if (!document.getElementById("__duas_vias__")) {
-          const html = document.body.innerHTML;
-          document.body.innerHTML = `<div id="__duas_vias__">${html}</div><div style="page-break-before:always;break-before:page">${html}</div>`;
+        if (!texto.includes("MATERIAL") && !texto.includes("CAUTELA")) return { ok: false, error: "Tela de impressão não carregou (verifique o login no SisMatBel)." };
+        if (!document.getElementById("__segunda_via__")) {
+          // Preserva o documento original e acrescenta a 2ª via como clone (sem trocar o innerHTML).
+          const via = document.createElement("div");
+          via.id = "__segunda_via__";
+          via.style.cssText = "break-before:page;page-break-before:always";
+          for (const n of Array.from(document.body.childNodes)) {
+            if (n.nodeType === 1 && n.tagName === "SCRIPT") continue;
+            via.appendChild(n.cloneNode(true));
+          }
+          via.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+          document.body.appendChild(via);
           const st = document.createElement("style");
-          st.textContent = "@media print{button,input[type=button],input[type=submit],a.btn{display:none!important}}";
+          st.textContent = "@media screen{#__segunda_via__{display:none}}@media print{button,input[type=button],input[type=submit],a.btn,.no-print{display:none!important}}";
           document.head.appendChild(st);
         }
-        window.print();
+        window.__printDone = false;
+        window.addEventListener("afterprint", () => { window.__printDone = true; }, { once: true });
+        // Dispara de forma assíncrona para não travar o script da extensão.
+        setTimeout(() => {
+          const btn = Array.from(document.querySelectorAll("button,input[type=button],input[type=submit],a"))
+            .find((b) => /IMPRIMIR/i.test(b.innerText || b.value || ""));
+          if (btn) btn.click(); else window.print();
+        }, 50);
         return { ok: true };
       },
     });
     if (!result?.ok) throw new Error(result?.error || "Falha ao imprimir.");
+    // Aguarda o operador concluir/cancelar o diálogo (até 3 min).
+    const fim = Date.now() + 180000;
+    while (Date.now() < fim) {
+      await new Promise((r) => setTimeout(r, 1000));
+      try {
+        const [{ result: done } = {}] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id }, world: "MAIN", func: () => window.__printDone === true,
+        });
+        if (done) break;
+      } catch { break; }
+    }
     return { rg: limpo };
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
