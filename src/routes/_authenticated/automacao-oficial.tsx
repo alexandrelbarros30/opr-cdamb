@@ -700,7 +700,7 @@ function AutomacaoOficial() {
       });
     }, Math.max(0, 1500 - (Date.now() - ultimoEnvio.current)));
     return () => window.clearTimeout(timer);
-  }, [restaurado, sessaoMonitor, sessao, fila, fichas, falhasConsulta, resultadosSei, automacaoAtiva]);
+  }, [restaurado, sessaoMonitor, sessao, fila, fichas, falhasConsulta, resultadosSei, resultadosCarteirinha, automacaoAtiva]);
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
@@ -1519,6 +1519,85 @@ function AutomacaoOficial() {
     if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return; }
     setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
     setConsultandoMateriais(false);
+  }
+
+  /** Envia um RG para a extensão imprimir a carteirinha em 2 vias e acompanha até terminar. */
+  async function rodarCarteirinha(rg: string): Promise<string> {
+    if (parar.current) throw new Error("Automação interrompida.");
+    const inicio = await enviar({ type: "SISMATBEL_CARTEIRINHA", payload: { rg } });
+    if (!inicio.operationId) throw new Error("A impressão não foi iniciada.");
+    return await new Promise<string>((resolve, reject) => {
+      const timer = window.setInterval(async () => {
+        try {
+          if (parar.current) {
+            window.clearInterval(timer);
+            reject(new Error("Automação interrompida."));
+            return;
+          }
+          const result = await enviar({ type: "SISMATBEL_STATUS", operationId: inicio.operationId });
+          if (!result.status) return;
+          if (result.status.state === "concluido" || result.status.state === "erro") {
+            window.clearInterval(timer);
+            if (result.status.state === "concluido") resolve(result.status.message);
+            else reject(new Error(result.status.error || result.status.message));
+          }
+        } catch (error) {
+          window.clearInterval(timer);
+          reject(error instanceof Error ? error : new Error("A extensão perdeu a conexão."));
+        }
+      }, 500);
+    });
+  }
+
+  /** Imprime as carteirinhas dos RGs (digitados ou selecionados na planilha), sempre em 2 vias. */
+  async function imprimirCarteirinhas(lista?: string[]) {
+    const digitados = rgsConsulta
+      .split(/[\n,;]/)
+      .map((valor) => valor.replace(/\D/g, ""))
+      .filter(Boolean);
+    const alvos = lista ?? (digitados.length
+      ? digitados
+      : fila.filter((linha) => linha.selecionada).map((linha) => linha.rg.replace(/\D/g, "")));
+    if (!alvos.length) {
+      toast.error("Informe ao menos um RG ou selecione policiais na planilha.");
+      return;
+    }
+    liberarParada();
+    setImprimindoCarteirinhas(true);
+    const resultados: { rg: string; ok: boolean; detalhe: string }[] = lista ? [...resultadosCarteirinha] : [];
+    setResultadosCarteirinha([...resultados]);
+    iniciarSessao("carteirinha", alvos, !!lista);
+    for (let i = 0; i < alvos.length; i += 1) {
+      if (parar.current) break;
+      const alvo = alvos[i];
+      if (!alvo) continue;
+      atualizarMonitor(alvo, "Executando");
+      setProgressoConsulta(`Imprimindo carteirinha do RG ${alvo} (${i + 1} de ${alvos.length})...`);
+      try {
+        const mensagem = await rodarCarteirinha(alvo);
+        resultados.push({ rg: alvo, ok: true, detalhe: mensagem });
+        marcarFeito(alvo);
+        atualizarMonitor(alvo, "Concluído");
+      } catch (error) {
+        const motivo = error instanceof Error ? error.message : "Falha na impressão.";
+        resultados.push({ rg: alvo, ok: false, detalhe: motivo });
+        atualizarMonitor(alvo, "Erro");
+        toast.error(`RG ${alvo}: ${motivo}`);
+      }
+      setResultadosCarteirinha([...resultados]);
+    }
+    finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.carteirinha,
+      `${resultados.filter((r) => r.ok).length} de ${alvos.length} carteirinha(s) impressa(s) em 2 vias.`,
+      resultados.map((r) => ({ id: r.rg, rg: r.rg, ok: r.ok, status: r.ok ? "Impressa (2 vias)" : "Erro", detalhe: r.detalhe })),
+    );
+    if (parar.current) { liberarParada(); setProgressoConsulta("Impressão parada pelo operador."); setImprimindoCarteirinhas(false); return; }
+    const ok = resultados.filter((r) => r.ok).length;
+    setProgressoConsulta(`Impressão finalizada — ${ok} de ${alvos.length} carteirinha(s) enviada(s) em 2 vias.`);
+    setImprimindoCarteirinhas(false);
+    if (ok) toast.success(`${ok} carteirinha(s) impressa(s) em 2 vias.`);
   }
 
   function baixarConsulta() {
