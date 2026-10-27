@@ -776,8 +776,10 @@ function AutomacaoOficial() {
       const link = document.createElement("a");
       link.href = url;
       link.download = `sismatbel-extensao-${EXTENSAO_VERSAO}.zip`;
+      document.body.appendChild(link);
       link.click();
-      URL.revokeObjectURL(url);
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível baixar a extensão.");
     }
