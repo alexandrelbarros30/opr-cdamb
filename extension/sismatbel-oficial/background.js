@@ -1170,6 +1170,128 @@ async function gerarDespachoPorPassos(modelo, tabProcessoId, anotar, falhar, log
   falhar("O Despacho foi salvo, mas não consegui ler o novo número na árvore do processo.");
 }
 
+// ============= Impressão de carteirinhas (2 vias automáticas) =============
+
+// Abre (ou reutiliza) a aba do SisMatBel na ficha de cautelas do RG.
+async function abrirFichaOficial(rg) {
+  const target = `http://${OFFICIAL}/sismatbel/rg_cautelas.php?rg=${encodeURIComponent(rg)}`;
+  let tab = await findOfficialTab();
+  if (tab?.id) {
+    if (tab.url !== target) {
+      tab = await chrome.tabs.update(tab.id, { url: target, active: true });
+      await waitForTab(tab.id);
+    } else {
+      await chrome.tabs.update(tab.id, { active: true });
+      await reloadAndWait(tab.id);
+      tab = await chrome.tabs.get(tab.id);
+    }
+  } else {
+    tab = await chrome.tabs.create({ url: target, active: true });
+    if (!tab.id) throw new Error("Não foi possível abrir o SisMatBel.");
+    await waitForTab(tab.id);
+  }
+  if (!tab?.id) throw new Error("A aba do SisMatBel não foi encontrada.");
+  return tab;
+}
+
+// Clica no botão "Imprimir Carteirinha" no rodapé da ficha do militar.
+async function clicarImprimirCarteirinha(tabId) {
+  const r = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: () => {
+      const textoDe = (el) => (el.value || el.textContent || el.title || "").replace(/\s+/g, " ").trim();
+      const candidatos = [...document.querySelectorAll("button, input[type=button], input[type=submit], a, td[onclick], span[onclick]")];
+      const alvo =
+        candidatos.find((el) => /imprimir/i.test(textoDe(el)) && /carteirinha/i.test(textoDe(el))) ||
+        candidatos.find((el) => /carteirinha/i.test(el.getAttribute("onclick") || ""));
+      if (!alvo) return { ok: false };
+      alvo.click();
+      return { ok: true };
+    },
+  });
+  return r?.[0]?.result?.ok === true;
+}
+
+// A carteirinha pode abrir em nova aba/janela ou na própria aba da ficha.
+async function aguardarAbaImpressao(antes, tabFichaId, limiteMs = 20000) {
+  const fim = Date.now() + limiteMs;
+  while (Date.now() < fim) {
+    const tabs = await chrome.tabs.query({});
+    const novas = tabs.filter((t) => {
+      if (!t.id || antes.has(t.id)) return false;
+      try { return new URL(t.url || "").hostname === OFFICIAL; } catch { return false; }
+    });
+    const impressao = novas.find((t) => /carteirinha|imprim/i.test(t.url || "")) || novas[0];
+    if (impressao?.id) return impressao.id;
+    const ficha = tabs.find((t) => t.id === tabFichaId);
+    if (ficha && /carteirinha|imprim/i.test(ficha.url || "")) return tabFichaId;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error("A tela de impressão da carteirinha não abriu.");
+}
+
+// Duplica o conteúdo da carteirinha em 2 vias (com quebra de página) e imprime.
+// window.print() bloqueia até o operador confirmar ou cancelar a impressão.
+async function duplicarEImprimir(tabId) {
+  const r = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: () => {
+      try {
+        if (!document.body.dataset.duasVias) {
+          document.body.dataset.duasVias = "1";
+          const via1 = document.createElement("div");
+          via1.className = "via-carteirinha";
+          while (document.body.firstChild) via1.appendChild(document.body.firstChild);
+          document.body.appendChild(via1);
+          const via2 = via1.cloneNode(true);
+          via2.className = "via-carteirinha via-carteirinha-2";
+          document.body.appendChild(via2);
+          const estilo = document.createElement("style");
+          estilo.textContent =
+            ".via-carteirinha-2 { page-break-before: always; break-before: page; }" +
+            "button, input, select, textarea, .noprint, .no-print { display: none !important; }";
+          document.head.appendChild(estilo);
+        }
+        window.print();
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: String((e && e.message) || e) };
+      }
+    },
+  });
+  const res = r?.[0]?.result;
+  if (!res?.ok) throw new Error(res?.error || "Não consegui preparar as 2 vias para impressão.");
+}
+
+async function imprimirCarteirinha(payload) {
+  const rg = String(payload?.rg || "").replace(/\D/g, "");
+  if (!rg) throw new Error("Informe o RG para imprimir a carteirinha.");
+  const operationId = crypto.randomUUID();
+  await saveStatus(operationId, { operationId, state: "preparando", message: `Abrindo a ficha do RG ${rg}...` });
+  (async () => {
+    try {
+      const ficha = await abrirFichaOficial(rg);
+      await saveStatus(operationId, { state: "executando", message: "Procurando o botão Imprimir Carteirinha..." });
+      const antes = new Set((await chrome.tabs.query({})).map((t) => t.id).filter(Boolean));
+      const clicou = await clicarImprimirCarteirinha(ficha.id);
+      if (!clicou) throw new Error("Não encontrei o botão Imprimir Carteirinha na ficha. Confira se o RG existe no SisMatBel.");
+      const abaImpressao = await aguardarAbaImpressao(antes, ficha.id);
+      const info = await chrome.tabs.get(abaImpressao).catch(() => null);
+      if (info && info.status !== "complete") await waitForTab(abaImpressao).catch(() => {});
+      await saveStatus(operationId, { state: "executando", message: "Preparando as 2 vias e abrindo a tela de impressão..." });
+      await duplicarEImprimir(abaImpressao);
+      if (abaImpressao !== ficha.id) await chrome.tabs.remove(abaImpressao).catch(() => {});
+      else await chrome.tabs.goBack(abaImpressao).catch(() => {});
+      await saveStatus(operationId, { state: "concluido", message: `Carteirinha do RG ${rg} enviada para impressão em 2 vias.` });
+    } catch (error) {
+      await saveStatus(operationId, { state: "erro", message: "Não foi possível imprimir a carteirinha.", error: error.message });
+    }
+  })();
+  return operationId;
+}
+
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
   (async () => {
     if (message?.type === "SISMATBEL_PING") {
@@ -1184,6 +1306,11 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     }
     if (message?.type === "SISMATBEL_START") {
       const operationId = await startOperation(message.payload);
+      sendResponse({ ok: true, operationId });
+      return;
+    }
+    if (message?.type === "SISMATBEL_CARTEIRINHA") {
+      const operationId = await imprimirCarteirinha(message.payload || {});
       sendResponse({ ok: true, operationId });
       return;
     }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Printer, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { listarHistorico, registrarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
 import { resultadoMilitar, type DetalheHistorico } from "@/lib/historico-detalhes";
 import { supabase } from "@/integrations/supabase/client";
@@ -184,7 +184,7 @@ type Linha = {
 
 type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
-type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno";
+type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno" | "carteirinha";
 type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
 type SessaoMonitor = Sessao & { estados: Record<string, EstadoMonitor>; atual?: string | undefined };
 const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
@@ -196,6 +196,7 @@ const NOMES_SESSAO: Record<TipoSessao, string> = {
   fila: "Cadastro completo no SisMatBel",
   materiais: "Consulta de materiais por RG",
   interno: "Incluir processos no bloco interno",
+  carteirinha: "Impressão de carteirinhas (2 vias)",
 };
 
 const semAcento = (valor: unknown) =>
@@ -328,6 +329,8 @@ function AutomacaoOficial() {
   const [fichas, setFichas] = useState<Ficha[]>([]);
   const [rgsConsulta, setRgsConsulta] = useState("");
   const [consultandoMateriais, setConsultandoMateriais] = useState(false);
+  const [imprimindoCarteirinhas, setImprimindoCarteirinhas] = useState(false);
+  const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
   const [progressoConsulta, setProgressoConsulta] = useState("");
   const [filtroRg, setFiltroRg] = useState("");
   const [filtroGh, setFiltroGh] = useState("");
@@ -648,11 +651,12 @@ function AutomacaoOficial() {
     else if (sessao.tipo === "assinatura") void incluirBlocoAssinatura(pendentesSessao);
     else if (sessao.tipo === "interno") void incluirBlocoInterno(pendentesSessao);
     else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
+    else if (sessao.tipo === "carteirinha") void imprimirCarteirinhas(pendentesSessao);
     else void processarFila(true);
   }
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || imprimindoCarteirinhas || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
   // O quadro final permanece disponível mesmo após encerrar a sessão de recuperação.
   const ultimoEnvio = useRef(0);
@@ -666,6 +670,10 @@ function AutomacaoOficial() {
       const ficha = [...fichas].reverse().find((f) => f.rg.replace(/\D/g, "") === id.replace(/\D/g, ""));
       const l = ficha ? linhaDaFicha(ficha) : null;
       return { id, dados: { RG: id, Nome: l?.nome ?? "", GH: l?.gh ?? "", Arma: l?.arma ?? "", "Autorização arma": l?.autorizacaoArma ?? "", Munição: l?.loteMunicao ?? "", Qtd: l?.quantidadeMunicao ?? "", Colete: l?.colete ?? "", "Autorização colete": l?.autorizacaoColete ?? "", "Situação da cautela": l ? classificarCautela(l).texto : "", Detalhe: falhasConsulta[id] ?? "" } };
+    });
+    else if (m.tipo === "carteirinha") fontes = m.alvos.map((id) => {
+      const r = resultadosCarteirinha.find((x) => x.rg === id);
+      return { id, dados: { RG: id, Situação: r ? (r.ok ? "Impressa (2 vias)" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
     });
     else fontes = m.alvos.map((id) => {
       const r = resultadosSei.find((x) => chaveSei(x.processo) === chaveSei(id));
@@ -692,7 +700,7 @@ function AutomacaoOficial() {
       });
     }, Math.max(0, 1500 - (Date.now() - ultimoEnvio.current)));
     return () => window.clearTimeout(timer);
-  }, [restaurado, sessaoMonitor, sessao, fila, fichas, falhasConsulta, resultadosSei, automacaoAtiva]);
+  }, [restaurado, sessaoMonitor, sessao, fila, fichas, falhasConsulta, resultadosSei, resultadosCarteirinha, automacaoAtiva]);
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
@@ -754,7 +762,7 @@ function AutomacaoOficial() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "sismatbel-extensao-3.6.2.zip";
+      link.download = "sismatbel-extensao-3.7.0.zip";
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -1513,6 +1521,85 @@ function AutomacaoOficial() {
     setConsultandoMateriais(false);
   }
 
+  /** Envia um RG para a extensão imprimir a carteirinha em 2 vias e acompanha até terminar. */
+  async function rodarCarteirinha(rg: string): Promise<string> {
+    if (parar.current) throw new Error("Automação interrompida.");
+    const inicio = await enviar({ type: "SISMATBEL_CARTEIRINHA", payload: { rg } });
+    if (!inicio.operationId) throw new Error("A impressão não foi iniciada.");
+    return await new Promise<string>((resolve, reject) => {
+      const timer = window.setInterval(async () => {
+        try {
+          if (parar.current) {
+            window.clearInterval(timer);
+            reject(new Error("Automação interrompida."));
+            return;
+          }
+          const result = await enviar({ type: "SISMATBEL_STATUS", operationId: inicio.operationId });
+          if (!result.status) return;
+          if (result.status.state === "concluido" || result.status.state === "erro") {
+            window.clearInterval(timer);
+            if (result.status.state === "concluido") resolve(result.status.message);
+            else reject(new Error(result.status.error || result.status.message));
+          }
+        } catch (error) {
+          window.clearInterval(timer);
+          reject(error instanceof Error ? error : new Error("A extensão perdeu a conexão."));
+        }
+      }, 500);
+    });
+  }
+
+  /** Imprime as carteirinhas dos RGs (digitados ou selecionados na planilha), sempre em 2 vias. */
+  async function imprimirCarteirinhas(lista?: string[]) {
+    const digitados = rgsConsulta
+      .split(/[\n,;]/)
+      .map((valor) => valor.replace(/\D/g, ""))
+      .filter(Boolean);
+    const alvos = lista ?? (digitados.length
+      ? digitados
+      : fila.filter((linha) => linha.selecionada).map((linha) => linha.rg.replace(/\D/g, "")));
+    if (!alvos.length) {
+      toast.error("Informe ao menos um RG ou selecione policiais na planilha.");
+      return;
+    }
+    liberarParada();
+    setImprimindoCarteirinhas(true);
+    const resultados: { rg: string; ok: boolean; detalhe: string }[] = lista ? [...resultadosCarteirinha] : [];
+    setResultadosCarteirinha([...resultados]);
+    iniciarSessao("carteirinha", alvos, !!lista);
+    for (let i = 0; i < alvos.length; i += 1) {
+      if (parar.current) break;
+      const alvo = alvos[i];
+      if (!alvo) continue;
+      atualizarMonitor(alvo, "Executando");
+      setProgressoConsulta(`Imprimindo carteirinha do RG ${alvo} (${i + 1} de ${alvos.length})...`);
+      try {
+        const mensagem = await rodarCarteirinha(alvo);
+        resultados.push({ rg: alvo, ok: true, detalhe: mensagem });
+        marcarFeito(alvo);
+        atualizarMonitor(alvo, "Concluído");
+      } catch (error) {
+        const motivo = error instanceof Error ? error.message : "Falha na impressão.";
+        resultados.push({ rg: alvo, ok: false, detalhe: motivo });
+        atualizarMonitor(alvo, "Erro");
+        toast.error(`RG ${alvo}: ${motivo}`);
+      }
+      setResultadosCarteirinha([...resultados]);
+    }
+    finalizarSessao();
+    void gravarHistorico(
+      "execucao",
+      NOMES_SESSAO.carteirinha,
+      `${resultados.filter((r) => r.ok).length} de ${alvos.length} carteirinha(s) impressa(s) em 2 vias.`,
+      resultados.map((r) => ({ id: r.rg, rg: r.rg, ok: r.ok, status: r.ok ? "Completo" as const : "Erro" as const, detalhe: r.ok ? `Impressa em 2 vias — ${r.detalhe}` : r.detalhe })),
+    );
+    if (parar.current) { liberarParada(); setProgressoConsulta("Impressão parada pelo operador."); setImprimindoCarteirinhas(false); return; }
+    const ok = resultados.filter((r) => r.ok).length;
+    setProgressoConsulta(`Impressão finalizada — ${ok} de ${alvos.length} carteirinha(s) enviada(s) em 2 vias.`);
+    setImprimindoCarteirinhas(false);
+    if (ok) toast.success(`${ok} carteirinha(s) impressa(s) em 2 vias.`);
+  }
+
   function baixarConsulta() {
     const cabecalho = [
       "Ordem", "Situacao da cautela", "RG", "Nome", "Graduacao",
@@ -1912,6 +1999,10 @@ function AutomacaoOficial() {
                 {consultandoMateriais ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                 Consultar materiais
               </Button>
+              <Button variant="secondary" onClick={() => imprimirCarteirinhas()} disabled={imprimindoCarteirinhas || consultandoMateriais || conectada !== true} className="gap-2">
+                {imprimindoCarteirinhas ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />}
+                Imprimir carteirinhas (2 vias)
+              </Button>
               <Button variant="outline" onClick={baixarConsulta} disabled={linhasConsulta.length === 0} className="gap-2">
                 <Download className="size-4" /> Baixar planilha
               </Button>
@@ -1973,6 +2064,31 @@ function AutomacaoOficial() {
           </div>
 
           {progressoConsulta && <p className="text-sm text-muted-foreground">{progressoConsulta}</p>}
+
+          {resultadosCarteirinha.length > 0 && (
+            <div className="max-h-56 overflow-auto rounded-md border border-border">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
+                  <tr>
+                    <th className="px-3 py-2">#</th>
+                    <th className="px-3 py-2">RG</th>
+                    <th className="px-3 py-2">Situação</th>
+                    <th className="px-3 py-2">Detalhe</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resultadosCarteirinha.map((r, i) => (
+                    <tr key={`${r.rg}-${i}`} className="border-t border-border">
+                      <td className="px-3 py-1.5">{i + 1}</td>
+                      <td className="px-3 py-1.5">{r.rg}</td>
+                      <td className="px-3 py-1.5">{r.ok ? "Impressa (2 vias)" : "Erro"}</td>
+                      <td className="px-3 py-1.5 text-muted-foreground">{r.detalhe}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {todasConsulta.length > 0 && (
             <div className="flex flex-wrap gap-2 text-xs">
@@ -2482,7 +2598,7 @@ function AutomacaoOficial() {
           <section className="surface-panel space-y-4 p-5">
             <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
             <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
-            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.6.2)</Button>
+            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.7.0)</Button>
             <p className="mt-1 text-xs text-muted-foreground">Após baixar, extraia a pasta e clique em Recarregar no chrome://extensions. A versão instalada aparece no cartão da extensão.</p>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
               <li>Descompacte o arquivo baixado.</li>

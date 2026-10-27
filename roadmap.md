@@ -1,5 +1,7 @@
 # Otimização da extensão SEI
 
+- [x] Impressão de carteirinhas em 2 vias automáticas: extensão 3.7.0 abre a ficha do RG, clica em Imprimir Carteirinha, duplica o conteúdo com quebra de página, aciona a impressão e fecha a aba; tela com botão no painel de consulta, resultados por RG, histórico, monitoramento e retomada. Testes da extensão e typecheck aprovados; impressão real no SisMatBel não validada.
+
 - [x] Corrigir monitoramento: somente alvos da execução, processados = concluídos + erros, quadro final preservado e estados por linha; 11 testes aprovados e compilação OK. Verificação autenticada entre máquinas indisponível: acesso de teste não pôde ser autorizado para a conta solicitante.
 
 - [x] Registrar resultados estruturados do cadastro militar durante a execução, com recuperação de gravações pendentes.
