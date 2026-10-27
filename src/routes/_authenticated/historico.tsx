@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { listarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
-import { tabelaHistorico } from "@/lib/historico-detalhes";
+import { tabelaHistorico, consolidarHistorico } from "@/lib/historico-detalhes";
 
 export const Route = createFileRoute("/_authenticated/historico")({
   head: () => ({
@@ -54,13 +54,20 @@ function HistoricoPage() {
 
   const automacoes = useMemo(() => [...new Set(registros.map((r) => r.automacao))].sort(), [registros]);
   const lotes = useMemo(() => registros.filter((r) => !automacao || r.automacao === automacao), [registros, automacao]);
-  const lote = lotes.find((r) => r.id === loteId) ?? null;
+  const consolidado = useMemo<LinhaHistorico | null>(() => {
+    const fontes = lotes.filter((r) => r.detalhes.some((d) => d.rg));
+    if (!fontes.length) return null;
+    const detalhes = consolidarHistorico(fontes);
+    const acertos = detalhes.filter((d) => d.ok).length;
+    return { id: "__consolidado__", criado_em: fontes[0]!.criado_em, tipo: "execucao", automacao: "Consolidado da turma — cadastro militar", usuario: `${fontes.length} execução(ões)`, total: detalhes.length, acertos, erros: detalhes.length - acertos, resumo: "Uma linha por militar; resultado mais recente de cada RG, mantendo materiais já cadastrados.", detalhes };
+  }, [lotes]);
+  const lote = loteId === "__consolidado__" ? consolidado : lotes.find((r) => r.id === loteId) ?? null;
 
   const linhas = useMemo(() => {
     if (!lote) return [];
     const q = busca.trim().toLowerCase();
     return lote.detalhes
-      .map((d, i) => ({ ordem: i + 1, ...d }))
+      .map((d, i) => ({ ...d, ordem: d.ordem ?? i + 1 }))
        .filter((d) => (status === "" ? true : status === "ok" ? d.ok : status === "erro" ? !d.ok : d.status === status))
        .filter((d) => !q || JSON.stringify(d).toLowerCase().includes(q));
   }, [lote, status, busca]);
@@ -114,6 +121,7 @@ function HistoricoPage() {
             <Label>Execução (data e hora)</Label>
             <select aria-label="Execução (data e hora)" className={sel} value={loteId} onChange={(e) => { setLoteId(e.target.value); setStatus(""); }}>
               <option value="">{lotes.length ? `Escolha uma das ${lotes.length} execução(ões)` : "Nenhum registro no período"}</option>
+              {consolidado && <option value="__consolidado__">★ Consolidado da turma — {consolidado.total} militares ({consolidado.usuario})</option>}
               {lotes.map((r) => (
                 <option key={r.id} value={r.id}>{dataHora(r.criado_em)} — {r.automacao} — {r.acertos}/{r.total} sem pendências</option>
               ))}
