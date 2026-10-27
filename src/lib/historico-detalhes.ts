@@ -43,3 +43,23 @@ export function tabelaHistorico(detalhes: DetalheHistorico[]) {
     : [d.ordem ?? i + 1, d.id, d.ok ? "Concluído" : "Erro", d.detalhe]);
   return { cabecalho, linhas };
 }
+const okPasso = (p?: string) => !!p && (p === "concluido" || p.startsWith("ignorado"));
+
+/** Une todas as execuções de cadastro militar em uma linha por RG; resultado mais recente prevalece, sem perder material já cadastrado. */
+export function consolidarHistorico(registros: { criado_em: string; detalhes: DetalheHistorico[] }[]): DetalheHistorico[] {
+  const mapa = new Map<string, DetalheHistorico>();
+  for (const r of [...registros].sort((a, b) => a.criado_em.localeCompare(b.criado_em))) {
+    for (const d of r.detalhes) {
+      if (!d.rg) continue;
+      const ant = mapa.get(d.rg);
+      const passos: Record<string, string> = { ...(ant?.passos ?? {}) };
+      for (const [k, v] of Object.entries(d.passos ?? {})) if (!(okPasso(passos[k]) && !okPasso(v))) passos[k] = v;
+      const vals = Object.values(passos);
+      const pend = vals.some((p) => !okPasso(p) && p !== "ignorado");
+      const entregou = vals.some(okPasso);
+      const status = d.status === "Pendente" && !entregou ? "Pendente" : pend ? (entregou ? "Com pendências" : "Erro") : "Completo";
+      mapa.set(d.rg, { ...ant, ...d, ordem: d.ordem ?? ant?.ordem, passos, status, ok: status === "Completo", registradoEm: d.registradoEm ?? r.criado_em });
+    }
+  }
+  return [...mapa.values()].sort((a, b) => (a.ordem ?? 1e9) - (b.ordem ?? 1e9));
+}
