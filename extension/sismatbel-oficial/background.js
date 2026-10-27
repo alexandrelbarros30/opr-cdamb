@@ -1175,100 +1175,32 @@ async function gerarDespachoPorPassos(modelo, tabProcessoId, anotar, falhar, log
 async function imprimirCarteirinha(rg) {
   const limpo = String(rg || "").replace(/\D/g, "");
   if (!limpo) throw new Error("RG inválido.");
-  // Caminho oficial: abre a ficha "Cautelas por RG" (mesma tela do cadastro) e clica em "Imprimir Carteirinha".
-  const ficha = await chrome.tabs.create({ url: `http://${OFFICIAL}/sismatbel/rg_cautelas.php?rg=${limpo}`, active: true });
-  if (!ficha.id) throw new Error("Não foi possível abrir a ficha do RG.");
-  let tab;
+  const url = `http://${OFFICIAL}/sismatbel/imprimi_acautelamento.php?rg=${limpo}`;
+  const tab = await chrome.tabs.create({ url, active: true });
+  if (!tab.id) throw new Error("Não foi possível abrir a carteirinha.");
   try {
-    await waitForTab(ficha.id);
-    const novaAba = new Promise((resolve) => {
-      const t = setTimeout(() => { chrome.tabs.onCreated.removeListener(l); resolve(null); }, 15000);
-      function l(nt) { if (nt.openerTabId === ficha.id) { clearTimeout(t); chrome.tabs.onCreated.removeListener(l); resolve(nt); } }
-      chrome.tabs.onCreated.addListener(l);
-    });
-    let clicou = null;
-    for (let i = 0; i < 20 && !clicou?.ok; i += 1) {
-      const [{ result } = {}] = await chrome.scripting.executeScript({
-        target: { tabId: ficha.id }, world: "MAIN",
-        func: (rgAlvo) => {
-          const texto = (document.body?.innerText || "").replace(/\D/g, " ");
-          const btn = Array.from(document.querySelectorAll("button,a,input[type=button],input[type=submit]"))
-            .find((b) => /IMPRIMIR\s*CARTEIRINHA/i.test(b.innerText || b.value || b.title || ""));
-          if (!btn) return { ok: false, error: "Botão Imprimir Carteirinha não encontrado na ficha do RG." };
-          if (!texto.includes(rgAlvo)) return { ok: false, error: `A ficha aberta não corresponde ao RG ${rgAlvo}.` };
-          btn.click();
-          return { ok: true };
-        },
-        args: [limpo],
-      }).catch(() => [{}]);
-      clicou = result;
-      if (!clicou?.ok) await new Promise((r) => setTimeout(r, 500));
-    }
-    if (!clicou?.ok) throw new Error(clicou?.error || "Ficha do RG não carregou.");
-    const criada = await novaAba;
-    if (criada?.id) { tab = criada; }
-    else { tab = await chrome.tabs.get(ficha.id); } // abriu na mesma aba
-    if (!tab?.id) throw new Error("A tela da carteirinha não abriu.");
-  } catch (e) {
-    chrome.tabs.remove(ficha.id).catch(() => {});
-    throw e;
-  }
-  if (tab.id !== ficha.id) setTimeout(() => chrome.tabs.remove(ficha.id).catch(() => {}), 200000);
-  try {
-    for (let i = 0; i < 60; i += 1) {
-      const t = await chrome.tabs.get(tab.id).catch(() => null);
-      if (t?.status === "complete" && /imprimi/i.test(t.url || "")) break;
-      await new Promise((r) => setTimeout(r, 500));
-    }
-    await new Promise((r) => setTimeout(r, 600));
+    await waitForTab(tab.id);
     const [{ result } = {}] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       world: "MAIN",
       func: () => {
         const texto = (document.body?.innerText || "").toUpperCase();
-        if (!texto.includes("MATERIAL") && !texto.includes("CAUTELA")) return { ok: false, error: "Tela de impressão não carregou (verifique o login no SisMatBel)." };
-        if (!document.getElementById("__segunda_via__")) {
-          // Preserva o documento original e acrescenta a 2ª via como clone (sem trocar o innerHTML).
-          const via = document.createElement("div");
-          via.id = "__segunda_via__";
-          via.style.cssText = "break-before:page;page-break-before:always";
-          for (const n of Array.from(document.body.childNodes)) {
-            if (n.nodeType === 1 && n.tagName === "SCRIPT") continue;
-            via.appendChild(n.cloneNode(true));
-          }
-          via.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-          document.body.appendChild(via);
+        if (!texto.includes("MATERIAL") || texto.includes("LOGIN") && !texto.includes("CAUTELA")) return { ok: false, error: "Tela de impressão não carregou (verifique o login no SisMatBel)." };
+        if (!document.getElementById("__duas_vias__")) {
+          const html = document.body.innerHTML;
+          document.body.innerHTML = `<div id="__duas_vias__">${html}</div><div style="page-break-before:always;break-before:page">${html}</div>`;
           const st = document.createElement("style");
-          st.textContent = "@media screen{#__segunda_via__{display:none}}@media print{button,input[type=button],input[type=submit],a.btn,.no-print{display:none!important}}";
+          st.textContent = "@media print{button,input[type=button],input[type=submit],a.btn{display:none!important}}";
           document.head.appendChild(st);
         }
-        window.__printDone = false;
-        window.addEventListener("afterprint", () => { window.__printDone = true; }, { once: true });
-        // Dispara de forma assíncrona para não travar o script da extensão.
-        setTimeout(() => {
-          const btn = Array.from(document.querySelectorAll("button,input[type=button],input[type=submit],a"))
-            .find((b) => /IMPRIMIR/i.test(b.innerText || b.value || ""));
-          if (btn) btn.click(); else window.print();
-        }, 50);
+        window.print();
         return { ok: true };
       },
     });
     if (!result?.ok) throw new Error(result?.error || "Falha ao imprimir.");
-    // Aguarda o operador concluir/cancelar o diálogo (até 3 min).
-    const fim = Date.now() + 180000;
-    while (Date.now() < fim) {
-      await new Promise((r) => setTimeout(r, 1000));
-      try {
-        const [{ result: done } = {}] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id }, world: "MAIN", func: () => window.__printDone === true,
-        });
-        if (done) break;
-      } catch { break; }
-    }
     return { rg: limpo };
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
-    if (tab.id !== ficha.id) chrome.tabs.remove(ficha.id).catch(() => {});
   }
 }
 
