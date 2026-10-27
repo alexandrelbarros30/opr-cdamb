@@ -32,6 +32,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
+const EXTENSAO_VERSAO = "3.7.3";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -312,6 +313,8 @@ function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, 
 
 function AutomacaoOficial() {
   const [conectada, setConectada] = useState<boolean | null>(null);
+  const [versaoInstalada, setVersaoInstalada] = useState<string | null>(null);
+  const versaoDesatualizada = conectada === true && versaoInstalada !== null && versaoInstalada !== EXTENSAO_VERSAO;
   const [executando, setExecutando] = useState(false);
   const [status, setStatus] = useState<OperationStatus | null>(null);
   const polling = useRef<number | null>(null);
@@ -740,18 +743,28 @@ function AutomacaoOficial() {
 
   async function testarConexao(mostrarAviso = true) {
     try {
-      await enviar({ type: "SISMATBEL_PING" });
+      const resposta = await enviar({ type: "SISMATBEL_PING" });
       setConectada(true);
-      if (mostrarAviso) toast.success("Extensão conectada.");
+      const instalada = resposta?.version ?? "desconhecida";
+      setVersaoInstalada(instalada);
+      if (instalada !== EXTENSAO_VERSAO) {
+        if (mostrarAviso) toast.error(`O Chrome está usando a extensão ${instalada}. A correta é a ${EXTENSAO_VERSAO}.`);
+      } else if (mostrarAviso) toast.success(`Extensão conectada (versão ${instalada}).`);
     } catch {
       setConectada(false);
+      setVersaoInstalada(null);
       if (mostrarAviso) toast.error("Instale ou recarregue a extensão.");
     }
   }
 
   useEffect(() => {
     void testarConexao(false);
-    return () => { if (polling.current !== null) window.clearInterval(polling.current); };
+    const aoVoltar = () => { if (document.visibilityState === "visible") void testarConexao(false); };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      document.removeEventListener("visibilitychange", aoVoltar);
+      if (polling.current !== null) window.clearInterval(polling.current);
+    };
   }, []);
 
   async function baixarExtensao() {
