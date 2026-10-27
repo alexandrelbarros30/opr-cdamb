@@ -186,7 +186,7 @@ type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
 type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno";
 type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
-type SessaoMonitor = Sessao & { estados: Record<string, EstadoMonitor>; atual?: string };
+type SessaoMonitor = Sessao & { estados: Record<string, EstadoMonitor>; atual?: string | undefined };
 const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
 const NOMES_SESSAO: Record<TipoSessao, string> = {
   gerar: "Gerar Despacho no SEI",

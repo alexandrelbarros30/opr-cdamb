@@ -68,7 +68,7 @@ function Monitoramento() {
   const feitos = quadroNovo ? contagem.feitos : Math.min(atual?.feitos ?? 0, total);
   const linhas = useMemo(() => {
     const t = busca.trim().toLowerCase();
-    return (atual?.linhas ?? []).map((l, i) => ({ dados: l, ordem: l.Ordem ?? i + 1 })).filter(({ dados: l }) => !t || Object.values(l).some((v) => String(v ?? "").toLowerCase().includes(t)));
+    return (atual?.linhas ?? []).map((l, i) => ({ dados: l, ordem: l['Ordem'] ?? i + 1 })).filter(({ dados: l }) => !t || Object.values(l).some((v) => String(v ?? "").toLowerCase().includes(t)));
   }, [atual, busca]);
 
   const aoVivo = (s: Sessao) => s.ativa && agora - new Date(s.atualizado_em).getTime() < 120000;
@@ -132,7 +132,7 @@ function Monitoramento() {
                   </thead>
                   <tbody>
                     {linhas.map(({ dados: l, ordem }, i) => (
-                      <tr key={i} className={`border-t border-border ${l.Status === "Erro" ? "bg-destructive/10" : ""}`}>
+                      <tr key={i} className={`border-t border-border ${l['Status'] === "Erro" ? "bg-destructive/10" : ""}`}>
                         <td className="p-2 text-muted-foreground">{String(ordem)}</td>
                         {colunas.map((c) => <td key={c} className="p-2">{c === "Status" ? <Badge variant="outline" className={`whitespace-nowrap ${l[c] === "Erro" ? "border-destructive text-destructive" : l[c] === "Concluído" ? "border-success text-success" : l[c] === "Executando" ? "border-primary text-primary" : "text-muted-foreground"}`}>{String(l[c] ?? "")}</Badge> : String(l[c] ?? "")}</td>)}
                       </tr>

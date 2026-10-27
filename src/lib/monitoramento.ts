@@ -7,7 +7,7 @@ export function montarQuadroMonitor(
   atual?: string,
 ) {
   const porId = new Map(fontes.map((f) => [f.id, f.dados]));
-  const linhas = [...new Set(alvos)].map((id, i) => ({
+  const linhas: Record<string, unknown>[] = [...new Set(alvos)].map((id, i) => ({
     ...porId.get(id),
     Ordem: i + 1,
     Status: id === atual ? "Executando" : estados[id] ?? "Aguardando",
@@ -16,7 +16,7 @@ export function montarQuadroMonitor(
 }
 
 export function contarQuadroMonitor(linhas: Record<string, unknown>[]) {
-  const contar = (estado: EstadoMonitor) => linhas.filter((l) => l.Status === estado).length;
+  const contar = (estado: EstadoMonitor) => linhas.filter((l) => l['Status'] === estado).length;
   const concluidos = contar("Concluído");
   const erros = contar("Erro");
   const total = linhas.length;
