@@ -1175,11 +1175,51 @@ async function gerarDespachoPorPassos(modelo, tabProcessoId, anotar, falhar, log
 async function imprimirCarteirinha(rg) {
   const limpo = String(rg || "").replace(/\D/g, "");
   if (!limpo) throw new Error("RG inválido.");
-  const url = `http://${OFFICIAL}/sismatbel/imprimi_acautelamento.php?rg=${limpo}`;
-  const tab = await chrome.tabs.create({ url, active: true });
-  if (!tab.id) throw new Error("Não foi possível abrir a carteirinha.");
+  // Caminho oficial: abre a ficha "Cautelas por RG" (mesma tela do cadastro) e clica em "Imprimir Carteirinha".
+  const ficha = await chrome.tabs.create({ url: `http://${OFFICIAL}/sismatbel/rg_cautelas.php?rg=${limpo}`, active: true });
+  if (!ficha.id) throw new Error("Não foi possível abrir a ficha do RG.");
+  let tab;
   try {
-    await waitForTab(tab.id);
+    await waitForTab(ficha.id);
+    const novaAba = new Promise((resolve) => {
+      const t = setTimeout(() => { chrome.tabs.onCreated.removeListener(l); resolve(null); }, 15000);
+      function l(nt) { if (nt.openerTabId === ficha.id) { clearTimeout(t); chrome.tabs.onCreated.removeListener(l); resolve(nt); } }
+      chrome.tabs.onCreated.addListener(l);
+    });
+    let clicou = null;
+    for (let i = 0; i < 20 && !clicou?.ok; i += 1) {
+      const [{ result } = {}] = await chrome.scripting.executeScript({
+        target: { tabId: ficha.id }, world: "MAIN",
+        func: (rgAlvo) => {
+          const texto = (document.body?.innerText || "").replace(/\D/g, " ");
+          const btn = Array.from(document.querySelectorAll("button,a,input[type=button],input[type=submit]"))
+            .find((b) => /IMPRIMIR\s*CARTEIRINHA/i.test(b.innerText || b.value || b.title || ""));
+          if (!btn) return { ok: false, error: "Botão Imprimir Carteirinha não encontrado na ficha do RG." };
+          if (!texto.includes(rgAlvo)) return { ok: false, error: `A ficha aberta não corresponde ao RG ${rgAlvo}.` };
+          btn.click();
+          return { ok: true };
+        },
+        args: [limpo],
+      }).catch(() => [{}]);
+      clicou = result;
+      if (!clicou?.ok) await new Promise((r) => setTimeout(r, 500));
+    }
+    if (!clicou?.ok) throw new Error(clicou?.error || "Ficha do RG não carregou.");
+    const criada = await novaAba;
+    if (criada?.id) { tab = criada; }
+    else { tab = await chrome.tabs.get(ficha.id); } // abriu na mesma aba
+    if (!tab?.id) throw new Error("A tela da carteirinha não abriu.");
+  } catch (e) {
+    chrome.tabs.remove(ficha.id).catch(() => {});
+    throw e;
+  }
+  if (tab.id !== ficha.id) setTimeout(() => chrome.tabs.remove(ficha.id).catch(() => {}), 200000);
+  try {
+    for (let i = 0; i < 60; i += 1) {
+      const t = await chrome.tabs.get(tab.id).catch(() => null);
+      if (t?.status === "complete" && /imprimi/i.test(t.url || "")) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
     await new Promise((r) => setTimeout(r, 600));
     const [{ result } = {}] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -1228,6 +1268,7 @@ async function imprimirCarteirinha(rg) {
     return { rg: limpo };
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
+    if (tab.id !== ficha.id) chrome.tabs.remove(ficha.id).catch(() => {});
   }
 }
 
