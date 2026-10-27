@@ -1591,7 +1591,7 @@ function AutomacaoOficial() {
       "execucao",
       NOMES_SESSAO.carteirinha,
       `${resultados.filter((r) => r.ok).length} de ${alvos.length} carteirinha(s) impressa(s) em 2 vias.`,
-      resultados.map((r) => ({ id: r.rg, rg: r.rg, ok: r.ok, status: r.ok ? "Impressa (2 vias)" : "Erro", detalhe: r.detalhe })),
+      resultados.map((r) => ({ id: r.rg, rg: r.rg, ok: r.ok, status: r.ok ? "Completo" as const : "Erro" as const, detalhe: r.ok ? `Impressa em 2 vias — ${r.detalhe}` : r.detalhe })),
     );
     if (parar.current) { liberarParada(); setProgressoConsulta("Impressão parada pelo operador."); setImprimindoCarteirinhas(false); return; }
     const ok = resultados.filter((r) => r.ok).length;
