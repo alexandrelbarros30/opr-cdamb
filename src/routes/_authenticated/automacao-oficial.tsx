@@ -671,6 +671,10 @@ function AutomacaoOficial() {
       const l = ficha ? linhaDaFicha(ficha) : null;
       return { id, dados: { RG: id, Nome: l?.nome ?? "", GH: l?.gh ?? "", Arma: l?.arma ?? "", "Autorização arma": l?.autorizacaoArma ?? "", Munição: l?.loteMunicao ?? "", Qtd: l?.quantidadeMunicao ?? "", Colete: l?.colete ?? "", "Autorização colete": l?.autorizacaoColete ?? "", "Situação da cautela": l ? classificarCautela(l).texto : "", Detalhe: falhasConsulta[id] ?? "" } };
     });
+    else if (m.tipo === "carteirinha") fontes = m.alvos.map((id) => {
+      const r = resultadosCarteirinha.find((x) => x.rg === id);
+      return { id, dados: { RG: id, Situação: r ? (r.ok ? "Impressa (2 vias)" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
+    });
     else fontes = m.alvos.map((id) => {
       const r = resultadosSei.find((x) => chaveSei(x.processo) === chaveSei(id));
       return { id, dados: { Processo: id, Autorização: r?.numero ?? "", RG: r?.rg ?? "", Detalhe: r?.erro || r?.anotacao || "" } };
