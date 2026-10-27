@@ -17,6 +17,7 @@ import { Route as AuthenticatedCautelaGuiadaRouteImport } from './routes/_authen
 import { Route as AuthenticatedCautelasRouteImport } from './routes/_authenticated/cautelas'
 import { Route as AuthenticatedHistoricoRouteImport } from './routes/_authenticated/historico'
 import { Route as AuthenticatedIntegracaoRouteImport } from './routes/_authenticated/integracao'
+import { Route as AuthenticatedMonitoramentoRouteImport } from './routes/_authenticated/monitoramento'
 import { Route as AuthenticatedPainelRouteImport } from './routes/_authenticated/painel'
 import { Route as ApiPublicV1CautelasRouteImport } from './routes/api/public/v1/cautelas'
 import { Route as ApiPublicV1DevolucoesRouteImport } from './routes/api/public/v1/devolucoes'
@@ -64,6 +65,12 @@ const AuthenticatedIntegracaoRoute = AuthenticatedIntegracaoRouteImport.update({
   path: '/integracao',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMonitoramentoRoute =
+  AuthenticatedMonitoramentoRouteImport.update({
+    id: '/monitoramento',
+    path: '/monitoramento',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPainelRoute = AuthenticatedPainelRouteImport.update({
   id: '/painel',
   path: '/painel',
@@ -98,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/historico': typeof AuthenticatedHistoricoRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
+  '/monitoramento': typeof AuthenticatedMonitoramentoRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
@@ -112,6 +120,7 @@ export interface FileRoutesByTo {
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/historico': typeof AuthenticatedHistoricoRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
+  '/monitoramento': typeof AuthenticatedMonitoramentoRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
@@ -128,6 +137,7 @@ export interface FileRoutesById {
   '/_authenticated/cautelas': typeof AuthenticatedCautelasRoute
   '/_authenticated/historico': typeof AuthenticatedHistoricoRoute
   '/_authenticated/integracao': typeof AuthenticatedIntegracaoRoute
+  '/_authenticated/monitoramento': typeof AuthenticatedMonitoramentoRoute
   '/_authenticated/painel': typeof AuthenticatedPainelRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
@@ -144,6 +154,7 @@ export interface FileRouteTypes {
     | '/cautelas'
     | '/historico'
     | '/integracao'
+    | '/monitoramento'
     | '/painel'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
@@ -158,6 +169,7 @@ export interface FileRouteTypes {
     | '/cautelas'
     | '/historico'
     | '/integracao'
+    | '/monitoramento'
     | '/painel'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
@@ -173,6 +185,7 @@ export interface FileRouteTypes {
     | '/_authenticated/cautelas'
     | '/_authenticated/historico'
     | '/_authenticated/integracao'
+    | '/_authenticated/monitoramento'
     | '/_authenticated/painel'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
@@ -248,6 +261,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIntegracaoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/monitoramento': {
+      id: '/_authenticated/monitoramento'
+      path: '/monitoramento'
+      fullPath: '/monitoramento'
+      preLoaderRoute: typeof AuthenticatedMonitoramentoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/painel': {
       id: '/_authenticated/painel'
       path: '/painel'
@@ -292,6 +312,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCautelasRoute: typeof AuthenticatedCautelasRoute
   AuthenticatedHistoricoRoute: typeof AuthenticatedHistoricoRoute
   AuthenticatedIntegracaoRoute: typeof AuthenticatedIntegracaoRoute
+  AuthenticatedMonitoramentoRoute: typeof AuthenticatedMonitoramentoRoute
   AuthenticatedPainelRoute: typeof AuthenticatedPainelRoute
 }
 
@@ -301,6 +322,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCautelasRoute: AuthenticatedCautelasRoute,
   AuthenticatedHistoricoRoute: AuthenticatedHistoricoRoute,
   AuthenticatedIntegracaoRoute: AuthenticatedIntegracaoRoute,
+  AuthenticatedMonitoramentoRoute: AuthenticatedMonitoramentoRoute,
   AuthenticatedPainelRoute: AuthenticatedPainelRoute,
 }
 

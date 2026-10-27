@@ -256,6 +256,48 @@ export type Database = {
         }
         Relationships: []
       }
+      monitor_sessoes: {
+        Row: {
+          ativa: boolean
+          atualizado_em: string
+          automacao: string
+          created_by: string
+          feitos: number
+          id: string
+          linhas: Json
+          maquina: string
+          progresso: string
+          total: number
+          usuario: string
+        }
+        Insert: {
+          ativa?: boolean
+          atualizado_em?: string
+          automacao?: string
+          created_by?: string
+          feitos?: number
+          id: string
+          linhas?: Json
+          maquina?: string
+          progresso?: string
+          total?: number
+          usuario?: string
+        }
+        Update: {
+          ativa?: boolean
+          atualizado_em?: string
+          automacao?: string
+          created_by?: string
+          feitos?: number
+          id?: string
+          linhas?: Json
+          maquina?: string
+          progresso?: string
+          total?: number
+          usuario?: string
+        }
+        Relationships: []
+      }
       policiais: {
         Row: {
           comportamento: string

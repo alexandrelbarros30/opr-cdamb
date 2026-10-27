@@ -612,6 +612,7 @@ function AutomacaoOficial() {
     } catch { /* armazenamento cheio: ignora */ }
   }, [restaurado, fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, bloco, blocoAssinatura, itens, sessao]);
 
+
   function continuarSessao() {
     if (!sessao) return;
     if (sessao.tipo === "gerar") void gerarBlocoSei(pendentesSessao);
@@ -625,6 +626,45 @@ function AutomacaoOficial() {
 
   const automacaoAtiva =
     executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
+
+  // Transmite o quadro desta máquina para a tela "Monitoramento ao vivo" (outras máquinas).
+  const ultimoEnvio = useRef(0);
+  const envioPendente = useRef<number | null>(null);
+  useEffect(() => {
+    if (!restaurado || !sessao) return;
+    const enviar = async () => {
+      ultimoEnvio.current = Date.now();
+      const { data } = await supabase.auth.getUser();
+      if (!data.user) return;
+      let maquina = window.localStorage.getItem("sismatbel-maquina-id");
+      if (!maquina) { maquina = crypto.randomUUID(); window.localStorage.setItem("sismatbel-maquina-id", maquina); }
+      const tipo = sessao.tipo;
+      let linhas: Record<string, unknown>[] = [];
+      if (tipo === "fila") linhas = fila.filter((l) => sessao.alvos.includes(l.rg) || l.situacao !== "aguardando").map((l) => ({ RG: l.rg, Nome: l.nome ?? "", SEI: l.sei ?? "", Autorização: l.autorizacao, Arma: l.arma, Lote: l.lote, Qtd: l.quantidade, Colete: l.colete, Situação: l.situacao, Detalhe: l.detalhe }));
+      else if (tipo === "materiais") linhas = fichas.map(linhaDaFicha).map((l) => ({ RG: l.rg, Nome: l.nome, GH: l.gh, Arma: l.arma, "Autorização arma": l.autorizacaoArma, Munição: l.loteMunicao, Qtd: l.quantidadeMunicao, Colete: l.colete, "Autorização colete": l.autorizacaoColete }));
+      else linhas = sessao.alvos.map((p) => {
+        const r = resultadosSei.find((x) => x.processo === p);
+        return { Processo: p, Autorização: r?.numero ?? "", RG: r?.rg ?? "", Situação: r ? (r.erro ? "Erro" : "Concluído") : sessao.feitos.includes(p) ? "Concluído" : "Pendente", Detalhe: r?.erro || r?.anotacao || "" };
+      });
+      await supabase.from("monitor_sessoes").upsert({
+        id: `${data.user.id}-${maquina}`,
+        created_by: data.user.id,
+        usuario: data.user.email ?? "",
+        maquina: maquina.slice(0, 8),
+        automacao: NOMES_SESSAO[tipo],
+        ativa: automacaoAtiva,
+        progresso: tipo === "materiais" ? progressoConsulta : `${sessao.feitos.length} de ${sessao.alvos.length} concluído(s)`,
+        total: sessao.alvos.length,
+        feitos: sessao.feitos.length,
+        linhas: linhas.slice(0, 1000) as never,
+        atualizado_em: new Date().toISOString(),
+      });
+    };
+    const espera = Math.max(0, 1500 - (Date.now() - ultimoEnvio.current));
+    if (envioPendente.current !== null) window.clearTimeout(envioPendente.current);
+    envioPendente.current = window.setTimeout(() => { envioPendente.current = null; void enviar(); }, espera);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurado, sessao, fila, fichas, resultadosSei, progressoConsulta, automacaoAtiva]);
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
