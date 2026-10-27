@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
+import { carregarObices, classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
 import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
@@ -363,6 +363,15 @@ function AutomacaoOficial() {
   const [incluirColete, setIncluirColete] = useState(true);
   const [colete, setColete] = useState("");
   const [fila, setFila] = useState<Linha[]>([]);
+  const [eAdmin, setEAdmin] = useState(false);
+  useEffect(() => {
+    void (async () => {
+      const { data: u } = await supabase.auth.getUser();
+      if (!u.user) return;
+      const { data } = await supabase.rpc("has_role", { _user_id: u.user.id, _role: "admin" });
+      setEAdmin(Boolean(data));
+    })();
+  }, []);
   const [conferencia, setConferencia] = useState<ResultadoConferencia[]>([]);
   const [varrendo, setVarrendo] = useState(false);
   const [filtroConf, setFiltroConf] = useState<"todas" | "problemas">("problemas");
@@ -1513,6 +1522,20 @@ function AutomacaoOficial() {
     });
   })();
   const contagemConsulta = todasConsulta.reduce((acc, l) => ({ ...acc, [l.situacao]: (acc[l.situacao] ?? 0) + 1 }), {} as Record<string, number>);
+
+  async function enviarObicesParaCadastro() {
+    const { data: u } = await supabase.auth.getUser();
+    const { data: ok } = u.user ? await supabase.rpc("has_role", { _user_id: u.user.id, _role: "admin" }) : { data: false };
+    if (!ok) { toast.error("Somente o administrador pode liberar os óbices para cadastro."); return; }
+    if (!fila.length) { toast.error("Carregue antes a planilha em Lista em Excel para ter os dados (arma, lote, colete, autorização)."); return; }
+    const total = (contagemConsulta["Parcial"] ?? 0) + (contagemConsulta["Sem cautela"] ?? 0);
+    if (!window.confirm(`Autorizar o cadastro dos ${total} RG(s) com cautela Parcial ou Sem cautela? O material já cadastrado será pulado.`)) return;
+    const r = carregarObices(fila, todasConsulta);
+    setFila(r.fila.map((l) => (l.selecionada ? { ...l, situacao: "aguardando", detalhe: "Óbice liberado pelo admin" } : l)));
+    setItens({ arma: true, municao: true, colete: true });
+    toast.success(`${r.marcados.length} militar(es) marcados no cadastro. Clique em Cadastrar na Lista em Excel.`);
+    if (r.foraDaPlanilha.length) toast.warning(`Fora da planilha (não marcados): ${r.foraDaPlanilha.join(", ")}`);
+  }
   const linhasConsulta = todasConsulta.filter((item) => {
     if (filtroSituacao2 !== "Todos" && item.situacao !== filtroSituacao2) return false;
     if (filtroRg && !item.rg.includes(filtroRg.replace(/\D/g, ""))) return false;
@@ -1930,6 +1953,16 @@ function AutomacaoOficial() {
                 </button>
               ))}
               <span className="px-2 py-1 text-muted-foreground">Total: {todasConsulta.length}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!eAdmin || executando || ((contagemConsulta["Parcial"] ?? 0) + (contagemConsulta["Sem cautela"] ?? 0)) === 0}
+                title={eAdmin ? "" : "Somente o administrador pode liberar"}
+                onClick={enviarObicesParaCadastro}
+              >
+                Enviar óbices ao cadastro militar (admin)
+              </Button>
+              {!eAdmin && <span className="px-2 py-1 text-muted-foreground">Requer autorização do administrador.</span>}
             </div>
           )}
 
