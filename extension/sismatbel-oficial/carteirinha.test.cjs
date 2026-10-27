@@ -63,8 +63,14 @@ test('usa o botão ao lado de Imprimir Certificado quando não há rótulo legí
   assert.equal(alvoEscolhido([cert, vizinho, bloco]), 'cart');
 });
 
-test('não confunde com Imprimir Certificado nem clica em botão invisível', () => {
+test('prefere o botão visível e nunca escolhe Imprimir Certificado', () => {
+  const escondido = no({ id: 'cart-off', texto: 'Imprimir Carterinha', visivel: false });
+  const visivel = no({ id: 'cart-on', texto: 'Imprimir Carterinha' });
   const cert = no({ id: 'cert', texto: 'Imprimir Certificado' });
-  const escondido = no({ id: 'cart', texto: 'Imprimir Carterinha', visivel: false });
-  assert.equal(alvoEscolhido([cert, escondido]), null);
+  assert.equal(alvoEscolhido([cert, escondido, visivel]), 'cart-on');
+});
+
+test('desiste quando só existe Imprimir Certificado', () => {
+  const cert = no({ id: 'cert', texto: 'Imprimir Certificado' });
+  assert.equal(alvoEscolhido([cert]), null);
 });

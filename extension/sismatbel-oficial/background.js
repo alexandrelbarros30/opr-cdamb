@@ -1215,6 +1215,8 @@ async function clicarImprimirCarteirinha(tabId, rg) {
         const ehCarteirinha = (s) => !!s && /cart[a-z]{0,4}inha/.test(s);
         const acao = (el) => textoDe(el) + " " + norm((el.getAttribute("onclick") || "") + " " + (el.getAttribute("href") || "") + " " + (el.getAttribute("data-url") || ""));
         const alvo =
+          clicaveis.find((el) => visivel(el) && /imprimir/.test(textoDe(el)) && ehCarteirinha(textoDe(el))) ||
+          clicaveis.find((el) => visivel(el) && ehCarteirinha(acao(el))) ||
           clicaveis.find((el) => /imprimir/.test(textoDe(el)) && ehCarteirinha(textoDe(el))) ||
           clicaveis.find((el) => ehCarteirinha(acao(el))) ||
           (() => {
