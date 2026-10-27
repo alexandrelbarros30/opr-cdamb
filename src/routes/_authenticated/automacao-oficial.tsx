@@ -32,6 +32,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
+const EXTENSAO_VERSAO = "3.7.3";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -312,6 +313,8 @@ function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, 
 
 function AutomacaoOficial() {
   const [conectada, setConectada] = useState<boolean | null>(null);
+  const [versaoInstalada, setVersaoInstalada] = useState<string | null>(null);
+  const versaoDesatualizada = conectada === true && versaoInstalada !== null && versaoInstalada !== EXTENSAO_VERSAO;
   const [executando, setExecutando] = useState(false);
   const [status, setStatus] = useState<OperationStatus | null>(null);
   const polling = useRef<number | null>(null);
@@ -740,18 +743,28 @@ function AutomacaoOficial() {
 
   async function testarConexao(mostrarAviso = true) {
     try {
-      await enviar({ type: "SISMATBEL_PING" });
+      const resposta = await enviar({ type: "SISMATBEL_PING" });
       setConectada(true);
-      if (mostrarAviso) toast.success("Extensão conectada.");
+      const instalada = resposta?.version ?? "desconhecida";
+      setVersaoInstalada(instalada);
+      if (instalada !== EXTENSAO_VERSAO) {
+        if (mostrarAviso) toast.error(`O Chrome está usando a extensão ${instalada}. A correta é a ${EXTENSAO_VERSAO}.`);
+      } else if (mostrarAviso) toast.success(`Extensão conectada (versão ${instalada}).`);
     } catch {
       setConectada(false);
+      setVersaoInstalada(null);
       if (mostrarAviso) toast.error("Instale ou recarregue a extensão.");
     }
   }
 
   useEffect(() => {
     void testarConexao(false);
-    return () => { if (polling.current !== null) window.clearInterval(polling.current); };
+    const aoVoltar = () => { if (document.visibilityState === "visible") void testarConexao(false); };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      document.removeEventListener("visibilitychange", aoVoltar);
+      if (polling.current !== null) window.clearInterval(polling.current);
+    };
   }, []);
 
   async function baixarExtensao() {
@@ -762,7 +775,7 @@ function AutomacaoOficial() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "sismatbel-extensao-3.7.3.zip";
+      link.download = `sismatbel-extensao-${EXTENSAO_VERSAO}.zip`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -2487,7 +2500,7 @@ function AutomacaoOficial() {
             </div>
             <span className={`flex items-center gap-2 text-sm ${conectada ? "text-success" : "text-warning"}`}>
               {conectada ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
-              {conectada === null ? "Verificando..." : conectada ? "Extensão conectada" : "Extensão não conectada"}
+              {conectada === null ? "Verificando..." : conectada ? (versaoDesatualizada ? `Extensão antiga (${versaoInstalada}) — atualize para ${EXTENSAO_VERSAO}` : `Extensão conectada (${versaoInstalada})`) : "Extensão não conectada"}
             </span>
           </div>
 
@@ -2598,7 +2611,23 @@ function AutomacaoOficial() {
           <section className="surface-panel space-y-4 p-5">
             <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
             <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
-            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão 3.7.3)</Button>
+            <div className={`rounded-md border p-3 text-sm ${versaoDesatualizada ? "border-destructive bg-destructive/10" : "border-border"}`}>
+              <p>Versão correta: <strong>{EXTENSAO_VERSAO}</strong></p>
+              <p>Instalada no Chrome: <strong className={versaoDesatualizada ? "text-destructive" : conectada ? "text-success" : "text-warning"}>{conectada === null ? "verificando..." : conectada ? versaoInstalada : "não conectada"}</strong></p>
+              {versaoDesatualizada && (
+                <div className="mt-2 space-y-1 text-xs">
+                  <p className="font-semibold text-destructive">O Chrome ainda está usando a versão antiga. As correções não serão aplicadas até trocar.</p>
+                  <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
+                    <li>Em chrome://extensions, clique em <strong className="text-foreground">Remover</strong> na extensão SisMatBel antiga.</li>
+                    <li>Baixe abaixo e extraia o arquivo numa pasta <strong className="text-foreground">nova</strong> (não sobre a antiga).</li>
+                    <li>Clique em <strong className="text-foreground">Carregar sem compactação</strong> e escolha a pasta extraída.</li>
+                    <li>Feche e abra de novo as abas do SisMatBel e desta página.</li>
+                  </ol>
+                </div>
+              )}
+              <Button size="sm" variant="ghost" className="mt-2 h-7 px-2" onClick={() => testarConexao(true)}>Verificar novamente</Button>
+            </div>
+            <Button variant="outline" className="w-full gap-2" onClick={baixarExtensao}><Download className="size-4" /> Baixar extensão (versão {EXTENSAO_VERSAO})</Button>
             <p className="mt-1 text-xs text-muted-foreground">Após baixar, extraia a pasta e clique em Recarregar no chrome://extensions. A versão instalada aparece no cartão da extensão.</p>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
               <li>Descompacte o arquivo baixado.</li>
