@@ -1198,6 +1198,7 @@ async function abrirFichaOficial(rg) {
 // A ficha carrega depois da busca (modal RG + Buscar), então tenta por até 20s,
 // em todos os frames, preenchendo o RG no modal se ele estiver visível.
 async function clicarImprimirCarteirinha(tabId, rg) {
+  rg = String(rg || "").trim();
   const fim = Date.now() + 20000;
   let buscou = false;
   while (Date.now() < fim) {
@@ -1305,7 +1306,7 @@ async function imprimirCarteirinha(payload) {
       const ficha = await abrirFichaOficial(rg);
       await saveStatus(operationId, { state: "executando", message: "Procurando o botão Imprimir Carteirinha..." });
       const antes = new Set((await chrome.tabs.query({})).map((t) => t.id).filter(Boolean));
-      const clicou = await clicarImprimirCarteirinha(ficha.id);
+      const clicou = await clicarImprimirCarteirinha(ficha.id, rg);
       if (!clicou) throw new Error("Não encontrei o botão Imprimir Carteirinha na ficha. Confira se o RG existe no SisMatBel.");
       const abaImpressao = await aguardarAbaImpressao(antes, ficha.id);
       const info = await chrome.tabs.get(abaImpressao).catch(() => null);
