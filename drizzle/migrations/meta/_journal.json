@@ -29,6 +29,13 @@
       "when": 1793101022451,
       "tag": "0003_monitor_ao_vivo",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1793102286871,
+      "tag": "0004_user_roles_admin",
+      "breakpoints": true
     }
   ]
 }
