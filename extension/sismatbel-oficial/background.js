@@ -1309,6 +1309,11 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       sendResponse({ ok: true, operationId });
       return;
     }
+    if (message?.type === "SISMATBEL_CARTEIRINHA") {
+      const operationId = await imprimirCarteirinha(message.payload || {});
+      sendResponse({ ok: true, operationId });
+      return;
+    }
     if (message?.type === "SEI_NUMERO") {
       const respostas = await perguntarAoSei({ type: "SEI_NUMERO" });
       const melhor = respostas.find((r) => r.numero) || {};
