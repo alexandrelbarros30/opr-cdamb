@@ -1195,22 +1195,52 @@ async function abrirFichaOficial(rg) {
 }
 
 // Clica no botão "Imprimir Carteirinha" no rodapé da ficha do militar.
-async function clicarImprimirCarteirinha(tabId) {
-  const r = await chrome.scripting.executeScript({
-    target: { tabId },
-    world: "MAIN",
-    func: () => {
-      const textoDe = (el) => (el.value || el.textContent || el.title || "").replace(/\s+/g, " ").trim();
-      const candidatos = [...document.querySelectorAll("button, input[type=button], input[type=submit], a, td[onclick], span[onclick]")];
-      const alvo =
-        candidatos.find((el) => /imprimir/i.test(textoDe(el)) && /carteirinha/i.test(textoDe(el))) ||
-        candidatos.find((el) => /carteirinha/i.test(el.getAttribute("onclick") || ""));
-      if (!alvo) return { ok: false };
-      alvo.click();
-      return { ok: true };
-    },
-  });
-  return r?.[0]?.result?.ok === true;
+// A ficha carrega depois da busca (modal RG + Buscar), então tenta por até 20s,
+// em todos os frames, preenchendo o RG no modal se ele estiver visível.
+async function clicarImprimirCarteirinha(tabId, rg) {
+  const fim = Date.now() + 20000;
+  let buscou = false;
+  while (Date.now() < fim) {
+    const r = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      world: "MAIN",
+      args: [rg, buscou],
+      func: (rg, buscou) => {
+        const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+        const textoDe = (el) => norm(el.value || el.innerText || el.textContent || el.title || el.getAttribute("aria-label"));
+        const visivel = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+        const clicaveis = [...document.querySelectorAll("button, input[type=button], input[type=submit], a, [onclick], [role=button], .btn")];
+        const alvo =
+          clicaveis.find((el) => /imprimir\s*carteirinha/.test(textoDe(el))) ||
+          clicaveis.find((el) => /carteirinha/.test(textoDe(el))) ||
+          clicaveis.find((el) => /carteirinha/i.test((el.getAttribute("onclick") || "") + (el.getAttribute("href") || "")));
+        if (alvo) {
+          alvo.scrollIntoView({ block: "center" });
+          alvo.click();
+          return { ok: true };
+        }
+        if (!buscou) {
+          const campo = [...document.querySelectorAll("input")].find((i) => visivel(i) && i.type !== "hidden" && /rg/i.test((i.name || "") + (i.id || "") + (i.placeholder || "")))
+            || [...document.querySelectorAll(".modal input[type=text], .modal input[type=number], .modal input:not([type])")].find(visivel);
+          if (campo) {
+            campo.focus();
+            campo.value = rg;
+            campo.dispatchEvent(new Event("input", { bubbles: true }));
+            campo.dispatchEvent(new Event("change", { bubbles: true }));
+            const botao = clicaveis.find((el) => visivel(el) && /^buscar|pesquisar/.test(textoDe(el)));
+            if (botao) botao.click();
+            else campo.form?.requestSubmit?.();
+            return { ok: false, buscou: true };
+          }
+        }
+        return { ok: false };
+      },
+    }).catch(() => []);
+    if (r.some((x) => x?.result?.ok)) return true;
+    if (r.some((x) => x?.result?.buscou)) buscou = true;
+    await new Promise((res) => setTimeout(res, 700));
+  }
+  return false;
 }
 
 // A carteirinha pode abrir em nova aba/janela ou na própria aba da ficha.
