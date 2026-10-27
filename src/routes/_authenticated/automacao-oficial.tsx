@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Printer, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { listarHistorico, registrarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
 import { resultadoMilitar, type DetalheHistorico } from "@/lib/historico-detalhes";
 import { supabase } from "@/integrations/supabase/client";
@@ -154,103 +154,6 @@ function enviar(message: unknown): Promise<ExtensionResponse> {
       resolve(response);
     });
   });
-}
-
-/** Impressão de carteirinhas em 2 vias: seleção individual ou por faixa de ordem. */
-function PainelCarteirinhas({ fila, conectada }: { fila: { rg: string; nome?: string }[]; conectada: boolean }) {
-  const [texto, setTexto] = useState("");
-  const [marcados, setMarcados] = useState<Record<number, boolean>>({});
-  const [de, setDe] = useState("");
-  const [ate, setAte] = useState("");
-  const [rodando, setRodando] = useState(false);
-  const [estado, setEstado] = useState<Record<string, string>>({});
-  const pararRef = useRef(false);
-  const colados = texto.split(/[\n,;\s]+/).map((v) => v.replace(/\D/g, "")).filter(Boolean);
-  const lista = (colados.length ? colados.map((rg) => ({ rg, nome: fila.find((l) => l.rg.replace(/\D/g, "") === rg)?.nome ?? "" })) : fila.map((l) => ({ rg: l.rg.replace(/\D/g, ""), nome: l.nome ?? "" })))
-    .filter((l, i, arr) => l.rg && arr.findIndex((x) => x.rg === l.rg) === i);
-  const selecionados = lista.filter((_, i) => marcados[i]);
-
-  function aplicarFaixa() {
-    const a = Math.max(1, Number(de) || 1);
-    const b = Math.min(lista.length, Number(ate) || lista.length);
-    const novo: Record<number, boolean> = {};
-    for (let i = a - 1; i < b; i += 1) novo[i] = true;
-    setMarcados(novo);
-  }
-
-  async function imprimir() {
-    if (!selecionados.length) { toast.error("Selecione ao menos um RG."); return; }
-    pararRef.current = false;
-    setRodando(true);
-    for (const item of selecionados) {
-      if (pararRef.current) break;
-      setEstado((s) => ({ ...s, [item.rg]: "Imprimindo..." }));
-      try {
-        await enviar({ type: "SISMATBEL_CARTEIRINHA", rg: item.rg });
-        setEstado((s) => ({ ...s, [item.rg]: "Impressa (2 vias)" }));
-      } catch (e) {
-        setEstado((s) => ({ ...s, [item.rg]: `Erro: ${e instanceof Error ? e.message : "falha"}` }));
-      }
-    }
-    setRodando(false);
-    toast.success(pararRef.current ? "Impressão parada." : "Impressão de carteirinhas finalizada.");
-  }
-
-  return (
-    <details className="surface-panel group xl:col-span-2">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
-        <div>
-          <h2 className="font-display text-2xl uppercase">Imprimir carteirinhas (2 vias)</h2>
-          <p className="text-sm text-muted-foreground">Abre a carteirinha de cada RG no SisMatBel já com 2 vias; basta confirmar Imprimir (Enter).</p>
-        </div>
-        <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
-      </summary>
-      <section className="space-y-4 border-t border-border p-6">
-        <Campo label="RGs (um por linha) — vazio usa a planilha carregada">
-          <Textarea value={texto} onChange={(e) => { setTexto(e.target.value); setMarcados({}); }} rows={3} placeholder={"88876\n113049"} />
-        </Campo>
-        <div className="flex flex-wrap items-end gap-3">
-          <Campo label="Da ordem"><Input inputMode="numeric" className="w-24" value={de} onChange={(e) => setDe(e.target.value)} placeholder="1" /></Campo>
-          <Campo label="Até a ordem"><Input inputMode="numeric" className="w-24" value={ate} onChange={(e) => setAte(e.target.value)} placeholder={String(lista.length || "")} /></Campo>
-          <Button variant="secondary" onClick={aplicarFaixa} disabled={!lista.length}>Selecionar faixa</Button>
-          <Button variant="ghost" onClick={() => setMarcados({})}>Limpar seleção</Button>
-          <span className="text-sm text-muted-foreground">{selecionados.length} de {lista.length} selecionado(s)</span>
-          <div className="ml-auto flex gap-2">
-            {rodando && <Button variant="destructive" onClick={() => { pararRef.current = true; }}>Parar</Button>}
-            <Button onClick={imprimir} disabled={rodando || !conectada || !selecionados.length} className="gap-2">
-              {rodando ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />} Imprimir selecionados
-            </Button>
-          </div>
-        </div>
-        {lista.length > 0 && (
-          <div className="max-h-80 overflow-auto rounded-md border border-border">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted text-left font-display uppercase">
-                <tr>
-                  <th className="px-3 py-2">Ordem</th>
-                  <th className="px-3 py-2"><input type="checkbox" aria-label="Selecionar todos" checked={selecionados.length === lista.length} onChange={(e) => setMarcados(e.target.checked ? Object.fromEntries(lista.map((_, i) => [i, true])) : {})} /></th>
-                  <th className="px-3 py-2">RG</th>
-                  <th className="px-3 py-2">Nome</th>
-                  <th className="px-3 py-2">Situação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lista.map((l, i) => (
-                  <tr key={l.rg} className="border-t border-border">
-                    <td className="px-3 py-1 text-muted-foreground">{i + 1}</td>
-                    <td className="px-3 py-1"><input type="checkbox" aria-label={`Selecionar RG ${l.rg}`} checked={!!marcados[i]} onChange={() => setMarcados((m) => ({ ...m, [i]: !m[i] }))} /></td>
-                    <td className="px-3 py-1 font-mono">{l.rg}</td>
-                    <td className="px-3 py-1">{l.nome}</td>
-                    <td className="px-3 py-1">{estado[l.rg] ?? ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </details>
-  );
 }
 
 type Payload = {
@@ -851,7 +754,7 @@ function AutomacaoOficial() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "sismatbel-extensao-3.7.0.zip";
+      link.download = "sismatbel-extensao-3.6.2.zip";
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -1989,8 +1892,6 @@ function AutomacaoOficial() {
           )}
           </section>
         </details>
-
-        <PainelCarteirinhas fila={fila} conectada={conectada === true} />
 
         <details open className="surface-panel group xl:col-span-2">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">

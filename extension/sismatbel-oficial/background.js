@@ -1170,40 +1170,6 @@ async function gerarDespachoPorPassos(modelo, tabProcessoId, anotar, falhar, log
   falhar("O Despacho foi salvo, mas não consegui ler o novo número na árvore do processo.");
 }
 
-// Carteirinha: abre a tela de impressão do RG, duplica em 2 vias (quebra de folha) e chama a impressão.
-// window.print() só retorna quando o operador fecha a janela de impressão; então a aba é fechada.
-async function imprimirCarteirinha(rg) {
-  const limpo = String(rg || "").replace(/\D/g, "");
-  if (!limpo) throw new Error("RG inválido.");
-  const url = `http://${OFFICIAL}/sismatbel/imprimi_acautelamento.php?rg=${limpo}`;
-  const tab = await chrome.tabs.create({ url, active: true });
-  if (!tab.id) throw new Error("Não foi possível abrir a carteirinha.");
-  try {
-    await waitForTab(tab.id);
-    const [{ result } = {}] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      world: "MAIN",
-      func: () => {
-        const texto = (document.body?.innerText || "").toUpperCase();
-        if (!texto.includes("MATERIAL") || texto.includes("LOGIN") && !texto.includes("CAUTELA")) return { ok: false, error: "Tela de impressão não carregou (verifique o login no SisMatBel)." };
-        if (!document.getElementById("__duas_vias__")) {
-          const html = document.body.innerHTML;
-          document.body.innerHTML = `<div id="__duas_vias__">${html}</div><div style="page-break-before:always;break-before:page">${html}</div>`;
-          const st = document.createElement("style");
-          st.textContent = "@media print{button,input[type=button],input[type=submit],a.btn{display:none!important}}";
-          document.head.appendChild(st);
-        }
-        window.print();
-        return { ok: true };
-      },
-    });
-    if (!result?.ok) throw new Error(result?.error || "Falha ao imprimir.");
-    return { rg: limpo };
-  } finally {
-    chrome.tabs.remove(tab.id).catch(() => {});
-  }
-}
-
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
   (async () => {
     if (message?.type === "SISMATBEL_PING") {
@@ -1282,11 +1248,6 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     if (message?.type === "SEI_DIAGNOSTICO") {
       const respostas = await perguntarAoSei({ type: "SEI_DIAGNOSTICO" });
       sendResponse({ ok: true, frames: respostas.map((r) => r.dados) });
-      return;
-    }
-    if (message?.type === "SISMATBEL_CARTEIRINHA") {
-      const resultado = await imprimirCarteirinha(message.rg);
-      sendResponse({ ok: true, ...resultado });
       return;
     }
     sendResponse({ ok: false, error: "Comando desconhecido." });
