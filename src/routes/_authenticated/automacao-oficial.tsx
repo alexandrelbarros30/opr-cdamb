@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Printer, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { listarHistorico, registrarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
 import { resultadoMilitar, type DetalheHistorico } from "@/lib/historico-detalhes";
 import { supabase } from "@/integrations/supabase/client";
@@ -184,7 +184,7 @@ type Linha = {
 
 type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
-type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno";
+type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno" | "carteirinha";
 type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
 type SessaoMonitor = Sessao & { estados: Record<string, EstadoMonitor>; atual?: string | undefined };
 const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
@@ -196,6 +196,7 @@ const NOMES_SESSAO: Record<TipoSessao, string> = {
   fila: "Cadastro completo no SisMatBel",
   materiais: "Consulta de materiais por RG",
   interno: "Incluir processos no bloco interno",
+  carteirinha: "Impressão de carteirinhas (2 vias)",
 };
 
 const semAcento = (valor: unknown) =>
