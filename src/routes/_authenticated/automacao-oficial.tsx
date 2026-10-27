@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { montarQuadroMonitor, type EstadoMonitor } from "@/lib/monitoramento";
 import { carregarObices, classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
 import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
 
@@ -185,6 +186,7 @@ type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
 type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno";
 type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
+type SessaoMonitor = Sessao & { estados: Record<string, EstadoMonitor>; atual?: string | undefined };
 const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
 const NOMES_SESSAO: Record<TipoSessao, string> = {
   gerar: "Gerar Despacho no SEI",
@@ -572,6 +574,7 @@ function AutomacaoOficial() {
   const [parando, setParando] = useState(false);
   const [sessao, setSessao] = useState<Sessao | null>(null);
   const sessaoRef = useRef<Sessao | null>(null);
+  const [sessaoMonitor, setSessaoMonitor] = useState<SessaoMonitor | null>(null);
   const [restaurado, setRestaurado] = useState(false);
 
   function gravarSessao(nova: Sessao | null) {
@@ -583,7 +586,12 @@ function AutomacaoOficial() {
     const atual = sessaoRef.current;
     const agora = new Date().toISOString();
     if (continuar && atual && atual.tipo === tipo) gravarSessao({ ...atual, atualizado: agora });
-    else gravarSessao({ tipo, alvos, feitos: [], inicio: agora, atualizado: agora });
+    else gravarSessao({ tipo, alvos: [...new Set(alvos)], feitos: [], inicio: agora, atualizado: agora });
+    const nova = sessaoRef.current;
+    if (nova) setSessaoMonitor((m) => ({ ...nova, estados: continuar && m?.tipo === tipo && m.inicio === nova.inicio ? m.estados : Object.fromEntries(nova.feitos.map((id) => [id, "Concluído" as const])) }));
+  }
+  function atualizarMonitor(id: string, estado: EstadoMonitor) {
+    setSessaoMonitor((m) => !m || !m.alvos.includes(id) ? m : ({ ...m, estados: { ...m.estados, [id]: estado }, atual: estado === "Executando" ? id : m.atual === id ? undefined : m.atual }));
   }
   function marcarFeito(id: string) {
     const atual = sessaoRef.current;
@@ -615,6 +623,10 @@ function AutomacaoOficial() {
         if (typeof e.blocoAssinatura === "string" && e.blocoAssinatura) setBlocoAssinatura(e.blocoAssinatura);
         if (e.itens) setItens(e.itens);
         if (e.sessao) gravarSessao(e.sessao);
+        if (e.sessaoMonitor || e.sessao) {
+          const m = e.sessaoMonitor ?? e.sessao;
+          setSessaoMonitor({ ...m, atual: undefined, estados: Object.fromEntries(m.alvos.map((id: string) => [id, m.estados?.[id] === "Executando" ? "Aguardando" : m.estados?.[id] ?? (m.feitos.includes(id) ? "Concluído" : "Aguardando")])) });
+        }
       }
     } catch { /* estado salvo inválido: ignora */ }
     setRestaurado(true);
@@ -623,9 +635,9 @@ function AutomacaoOficial() {
   useEffect(() => {
     if (!restaurado) return;
     try {
-      window.localStorage.setItem(CHAVE_ESTADO, JSON.stringify({ fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao }));
+      window.localStorage.setItem(CHAVE_ESTADO, JSON.stringify({ fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao, sessaoMonitor }));
     } catch { /* armazenamento cheio: ignora */ }
-  }, [restaurado, fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao]);
+  }, [restaurado, fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao, sessaoMonitor]);
 
 
   function continuarSessao() {
@@ -642,44 +654,45 @@ function AutomacaoOficial() {
   const automacaoAtiva =
     executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
-  // Transmite o quadro desta máquina para a tela "Monitoramento ao vivo" (outras máquinas).
+  // O quadro final permanece disponível mesmo após encerrar a sessão de recuperação.
   const ultimoEnvio = useRef(0);
-  const envioPendente = useRef<number | null>(null);
+  const filaEnvios = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
-    if (!restaurado || !sessao) return;
-    const enviar = async () => {
-      ultimoEnvio.current = Date.now();
-      const { data } = await supabase.auth.getUser();
-      if (!data.user) return;
-      let maquina = window.localStorage.getItem("sismatbel-maquina-id");
-      if (!maquina) { maquina = crypto.randomUUID(); window.localStorage.setItem("sismatbel-maquina-id", maquina); }
-      const tipo = sessao.tipo;
-      let linhas: Record<string, unknown>[] = [];
-      if (tipo === "fila") linhas = fila.filter((l) => sessao.alvos.includes(l.rg) || l.situacao !== "aguardando").map((l) => ({ RG: l.rg, Nome: l.nome ?? "", SEI: l.sei ?? "", Autorização: l.autorizacao, Arma: l.arma, Lote: l.lote, Qtd: l.quantidade, Colete: l.colete, Situação: l.situacao, Detalhe: l.detalhe }));
-      else if (tipo === "materiais") linhas = todasConsulta.map((l) => ({ Ordem: l.ordem, Situação: l.situacaoTexto, RG: l.rg, Nome: l.nome, GH: l.gh, Arma: l.arma, "Autorização arma": l.autorizacaoArma, Munição: l.loteMunicao, Qtd: l.quantidadeMunicao, Colete: l.colete, "Autorização colete": l.autorizacaoColete }));
-      else linhas = sessao.alvos.map((p) => {
-        const r = resultadosSei.find((x) => x.processo === p);
-        return { Processo: p, Autorização: r?.numero ?? "", RG: r?.rg ?? "", Situação: r ? (r.erro ? "Erro" : "Concluído") : sessao.feitos.includes(p) ? "Concluído" : "Pendente", Detalhe: r?.erro || r?.anotacao || "" };
+    if (!restaurado || !sessaoMonitor) return;
+    const m = sessaoMonitor;
+    let fontes: { id: string; dados: Record<string, unknown> }[];
+    if (m.tipo === "fila") fontes = fila.map((l) => ({ id: l.rg, dados: { RG: l.rg, Nome: l.nome ?? "", SEI: l.sei ?? "", Autorização: l.autorizacao, Arma: l.arma, Lote: l.lote, Qtd: l.quantidade, Colete: l.colete, Detalhe: l.detalhe } }));
+    else if (m.tipo === "materiais") fontes = m.alvos.map((id) => {
+      const ficha = [...fichas].reverse().find((f) => f.rg.replace(/\D/g, "") === id.replace(/\D/g, ""));
+      const l = ficha ? linhaDaFicha(ficha) : null;
+      return { id, dados: { RG: id, Nome: l?.nome ?? "", GH: l?.gh ?? "", Arma: l?.arma ?? "", "Autorização arma": l?.autorizacaoArma ?? "", Munição: l?.loteMunicao ?? "", Qtd: l?.quantidadeMunicao ?? "", Colete: l?.colete ?? "", "Autorização colete": l?.autorizacaoColete ?? "", "Situação da cautela": l ? classificarCautela(l).texto : "", Detalhe: falhasConsulta[id] ?? "" } };
+    });
+    else fontes = m.alvos.map((id) => {
+      const r = resultadosSei.find((x) => chaveSei(x.processo) === chaveSei(id));
+      return { id, dados: { Processo: id, Autorização: r?.numero ?? "", RG: r?.rg ?? "", Detalhe: r?.erro || r?.anotacao || "" } };
+    });
+    const q = montarQuadroMonitor(m.alvos, fontes, m.estados, m.atual);
+    const ativa = automacaoAtiva && sessao?.inicio === m.inicio;
+    const timer = window.setTimeout(() => {
+      filaEnvios.current = filaEnvios.current.catch(() => {}).then(async () => {
+        ultimoEnvio.current = Date.now();
+        const { data } = await supabase.auth.getUser();
+        if (!data.user) return;
+        let maquina = window.localStorage.getItem("sismatbel-maquina-id");
+        if (!maquina) { maquina = crypto.randomUUID(); window.localStorage.setItem("sismatbel-maquina-id", maquina); }
+        const { error } = await supabase.from("monitor_sessoes").upsert({
+          id: `${data.user.id}-${maquina}`, created_by: data.user.id,
+          usuario: data.user.email ?? "", maquina: maquina.slice(0, 8),
+          automacao: NOMES_SESSAO[m.tipo], ativa,
+          progresso: `${q.feitos} de ${q.total} processado(s) — ${q.concluidos} concluído(s), ${q.erros} erro(s)`,
+          total: q.total, feitos: q.feitos, linhas: q.linhas as never,
+          atualizado_em: new Date().toISOString(),
+        });
+        if (error) toast.error("Não foi possível atualizar o monitoramento ao vivo.");
       });
-      await supabase.from("monitor_sessoes").upsert({
-        id: `${data.user.id}-${maquina}`,
-        created_by: data.user.id,
-        usuario: data.user.email ?? "",
-        maquina: maquina.slice(0, 8),
-        automacao: NOMES_SESSAO[tipo],
-        ativa: automacaoAtiva,
-        progresso: tipo === "materiais" ? progressoConsulta : `${sessao.feitos.length} de ${sessao.alvos.length} concluído(s)`,
-        total: sessao.alvos.length,
-        feitos: sessao.feitos.length,
-        linhas: linhas.slice(0, 1000) as never,
-        atualizado_em: new Date().toISOString(),
-      });
-    };
-    const espera = Math.max(0, 1500 - (Date.now() - ultimoEnvio.current));
-    if (envioPendente.current !== null) window.clearTimeout(envioPendente.current);
-    envioPendente.current = window.setTimeout(() => { envioPendente.current = null; void enviar(); }, espera);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restaurado, sessao, fila, fichas, resultadosSei, progressoConsulta, automacaoAtiva]);
+    }, Math.max(0, 1500 - (Date.now() - ultimoEnvio.current)));
+    return () => window.clearTimeout(timer);
+  }, [restaurado, sessaoMonitor, sessao, fila, fichas, falhasConsulta, resultadosSei, automacaoAtiva]);
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
@@ -868,6 +881,7 @@ function AutomacaoOficial() {
     iniciarSessao("gerar", alvos, continuar);
     for (const numeroProcesso of alvos) {
       if (parar.current) break;
+      atualizarMonitor(numeroProcesso, "Executando");
       try {
         const resposta = await enviar({ type: "SEI_GERAR_DESPACHO", bloco, modelo, processo: numeroProcesso });
         resultados.push({ processo: numeroProcesso, numero: resposta.numero || "", rg: resposta.rg || "", erro: "" });
@@ -881,6 +895,7 @@ function AutomacaoOficial() {
         });
       }
       setResultadosSei([...resultados]);
+      atualizarMonitor(numeroProcesso, resultados[resultados.length - 1]?.erro ? "Erro" : "Concluído");
     }
     setGerandoBloco(false);
     finalizarSessao();
@@ -919,6 +934,7 @@ function AutomacaoOficial() {
     iniciarSessao("anotar", alvos, continuar);
     for (const numeroProcesso of alvos) {
       if (parar.current) break;
+      atualizarMonitor(numeroProcesso, "Executando");
       try {
         const resposta = await enviar({ type: "SEI_ANOTAR_BLOCO", processo: numeroProcesso, bloco });
         setLogSei(resposta.log ?? []);
@@ -948,6 +964,7 @@ function AutomacaoOficial() {
         });
       }
       setResultadosSei([...resultados]);
+      atualizarMonitor(numeroProcesso, resultados[resultados.length - 1]?.erro ? "Erro" : "Concluído");
     }
 
     setAnotandoBloco(false);
@@ -978,6 +995,7 @@ function AutomacaoOficial() {
     try {
       for (const numeroProcesso of alvos) {
         if (parar.current) break;
+        atualizarMonitor(numeroProcesso, "Executando");
         try {
           const resposta = await enviar({ type: "SEI_APAGAR_ANOTACAO_BLOCO", processo: numeroProcesso, bloco });
           setLogSei(resposta.log ?? []);
@@ -988,6 +1006,7 @@ function AutomacaoOficial() {
           resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: error instanceof Error ? error.message : "Falha ao apagar a anotação." });
         }
         setResultadosSei([...resultados]);
+        atualizarMonitor(numeroProcesso, resultados[resultados.length - 1]?.erro ? "Erro" : "Concluído");
       }
     } finally {
       setApagandoAnotacoes(false);
@@ -1017,6 +1036,7 @@ function AutomacaoOficial() {
     iniciarSessao("assinatura", alvos, continuar);
     for (const numeroProcesso of alvos) {
       if (parar.current) break;
+      atualizarMonitor(numeroProcesso, "Executando");
       const anot = processosSei.find((p) => p.numero === numeroProcesso)?.anotacao || "";
       const numero = lerAnotacao(anot)?.autorizacao || "";
       try {
@@ -1030,6 +1050,7 @@ function AutomacaoOficial() {
         resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: error instanceof Error ? error.message : "Falha ao incluir no bloco de assinatura." });
       }
       setResultadosSei([...resultados]);
+      atualizarMonitor(numeroProcesso, resultados[resultados.length - 1]?.erro ? "Erro" : "Concluído");
     }
     setIncluindoAssinatura(false);
     finalizarSessao();
@@ -1057,6 +1078,7 @@ function AutomacaoOficial() {
     iniciarSessao("interno", alvos, continuar);
     for (const numeroProcesso of alvos) {
       if (parar.current) break;
+      atualizarMonitor(numeroProcesso, "Executando");
       try {
         const resposta = await enviar({ type: "SEI_BLOCO_INTERNO", processo: numeroProcesso, blocoDestino });
         setLogSei(resposta.log ?? []);
@@ -1068,6 +1090,7 @@ function AutomacaoOficial() {
         resultados.push({ processo: numeroProcesso, numero: "", rg: "", erro: error instanceof Error ? error.message : "Falha ao incluir no bloco interno." });
       }
       setResultadosSei([...resultados]);
+      atualizarMonitor(numeroProcesso, resultados[resultados.length - 1]?.erro ? "Erro" : "Concluído");
     }
     setIncluindoInterno(false);
     finalizarSessao();
@@ -1222,6 +1245,8 @@ function AutomacaoOficial() {
 
   function atualizarLinha(indice: number, dados: Partial<Linha>) {
     setFila((atual) => atual.map((linha, i) => (i === indice ? { ...linha, ...dados } : linha)));
+    const linha = fila[indice];
+    if (linha && dados.situacao && sessaoRef.current?.tipo === "fila") atualizarMonitor(linha.rg, dados.situacao === "erro" ? "Erro" : dados.situacao === "concluido" ? "Concluído" : dados.situacao === "executando" ? "Executando" : "Aguardando");
   }
 
   function alternarLinha(indice: number) {
@@ -1347,7 +1372,7 @@ function AutomacaoOficial() {
     }
     await gravarHistorico("execucao", NOMES_SESSAO.fila, "Execução iniciada", relatorio, registroId);
     iniciarSessao("fila", selecionadas.map((l) => l.rg), continuar);
-    for (const l of selecionadas) if (l.situacao === "concluido") marcarFeito(l.rg);
+    for (const l of selecionadas) if (l.situacao === "concluido") { marcarFeito(l.rg); atualizarMonitor(l.rg, "Concluído"); }
     for (let i = 0; i < fila.length; i += 1) {
       if (parar.current) break;
       const linha = fila[i];
@@ -1448,7 +1473,9 @@ function AutomacaoOficial() {
     iniciarSessao("materiais", alvos, !!lista);
     for (let i = 0; i < alvos.length; i += 1) {
       if (parar.current) break;
-      const alvo = alvos[i]!;
+      const alvo = alvos[i];
+      if (!alvo) continue;
+      atualizarMonitor(alvo, "Executando");
       setProgressoConsulta(`Consultando RG ${alvo} (${i + 1} de ${alvos.length})...`);
       try {
         const final = await rodar({ rg: alvo, arma: null, municao: null, colete: null, detalhes: true });
@@ -1460,10 +1487,12 @@ function AutomacaoOficial() {
         } else falhas[alvo] = "Ficha não retornada.";
         setFalhasConsulta({ ...falhas });
         marcarFeito(alvo);
+        atualizarMonitor(alvo, final.ficha ? "Concluído" : "Erro");
       } catch (error) {
         const motivo = error instanceof Error ? error.message : "falha na consulta.";
         falhas[alvo] = motivo;
         setFalhasConsulta({ ...falhas });
+        atualizarMonitor(alvo, "Erro");
         toast.error(`RG ${alvo}: ${motivo}`);
       }
     }

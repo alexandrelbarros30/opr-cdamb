@@ -1,5 +1,7 @@
 # Otimização da extensão SEI
 
+- [x] Corrigir monitoramento: somente alvos da execução, processados = concluídos + erros, quadro final preservado e estados por linha; 11 testes aprovados e compilação OK. Verificação autenticada entre máquinas indisponível: acesso de teste não pôde ser autorizado para a conta solicitante.
+
 - [x] Registrar resultados estruturados do cadastro militar durante a execução, com recuperação de gravações pendentes.
 - [x] Consultar e exportar histórico por militar/material; 10 testes aprovados, recuperação/gravação/consulta autenticadas e Excel/PDF/TXT verificados com registros de teste. Cadastro no SisMatBel real não executado; registros antigos mantêm apenas dados disponíveis.
 

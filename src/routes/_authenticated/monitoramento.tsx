@@ -4,6 +4,9 @@ import { Radio, Search } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AppShell } from "@/components/AppShell";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { contarQuadroMonitor } from "@/lib/monitoramento";
 
 export const Route = createFileRoute("/_authenticated/monitoramento")({
   head: () => ({
@@ -58,10 +61,14 @@ function Monitoramento() {
   }, []);
 
   const atual = sessoes.find((s) => s.id === escolhida) ?? sessoes[0];
-  const colunas = useMemo(() => Object.keys(atual?.linhas?.[0] ?? {}), [atual]);
+  const colunas = useMemo(() => [...new Set((atual?.linhas ?? []).flatMap((l) => Object.keys(l)))].filter((c) => c !== "Ordem"), [atual]);
+  const contagem = useMemo(() => contarQuadroMonitor(atual?.linhas ?? []), [atual]);
+  const quadroNovo = (atual?.linhas ?? []).some((l) => "Status" in l);
+  const total = quadroNovo ? contagem.total : atual?.total ?? 0;
+  const feitos = quadroNovo ? contagem.feitos : Math.min(atual?.feitos ?? 0, total);
   const linhas = useMemo(() => {
     const t = busca.trim().toLowerCase();
-    return (atual?.linhas ?? []).filter((l) => !t || Object.values(l).some((v) => String(v ?? "").toLowerCase().includes(t)));
+    return (atual?.linhas ?? []).map((l, i) => ({ dados: l, ordem: l['Ordem'] ?? i + 1 })).filter(({ dados: l }) => !t || Object.values(l).some((v) => String(v ?? "").toLowerCase().includes(t)));
   }, [atual, busca]);
 
   const aoVivo = (s: Sessao) => s.ativa && agora - new Date(s.atualizado_em).getTime() < 120000;
@@ -76,10 +83,11 @@ function Monitoramento() {
         <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
           <div className="space-y-2">
             {sessoes.map((s) => (
-              <button
+              <Button
                 key={s.id}
                 onClick={() => setEscolhida(s.id)}
-                className={`w-full rounded-lg border p-3 text-left text-sm ${atual?.id === s.id ? "border-primary bg-accent" : "border-border bg-card"}`}
+                variant="outline"
+                className={`h-auto w-full flex-col items-stretch whitespace-normal rounded-lg border p-3 text-left text-sm ${atual?.id === s.id ? "border-primary bg-secondary" : "border-border bg-card"}`}
               >
                 <div className="flex items-center gap-2 font-medium">
                   <Radio className={`size-4 ${aoVivo(s) ? "animate-pulse text-primary" : "text-muted-foreground"}`} />
@@ -89,7 +97,7 @@ function Monitoramento() {
                 <div className="text-xs text-muted-foreground">
                   {aoVivo(s) ? "Ao vivo" : "Parada"} · {new Date(s.atualizado_em).toLocaleString("pt-BR")}
                 </div>
-              </button>
+              </Button>
             ))}
           </div>
           {atual && (
@@ -99,11 +107,17 @@ function Monitoramento() {
                   <h2 className="font-semibold">{atual.automacao}</h2>
                   <p className="text-sm text-muted-foreground">{atual.progresso}</p>
                 </div>
-                <div className="text-sm">{atual.feitos} / {atual.total}</div>
+                 <div className="text-sm">{feitos} / {total} processados</div>
               </div>
               <div className="h-2 overflow-hidden rounded bg-muted">
-                <div className="h-full bg-primary transition-all" style={{ width: `${atual.total ? (atual.feitos / atual.total) * 100 : 0}%` }} />
+                <div className="h-full bg-primary transition-all" style={{ width: `${total ? (feitos / total) * 100 : 0}%` }} />
               </div>
+              {quadroNovo && <div className="flex flex-wrap gap-3 text-sm" aria-label="Contagem da execução">
+                <span className="text-success">Concluídos: {contagem.concluidos}</span>
+                <span className="text-destructive">Erros: {contagem.erros}</span>
+                <span className="text-primary">Executando: {contagem.executando}</span>
+                <span className="text-muted-foreground">Aguardando: {contagem.aguardando}</span>
+              </div>}
               <div className="relative">
                 <Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" />
                 <Input className="pl-8" placeholder="Pesquisar RG, nome, processo..." value={busca} onChange={(e) => setBusca(e.target.value)} />
@@ -117,10 +131,10 @@ function Monitoramento() {
                     </tr>
                   </thead>
                   <tbody>
-                    {linhas.map((l, i) => (
-                      <tr key={i} className="border-t border-border">
-                        <td className="p-2 text-muted-foreground">{i + 1}</td>
-                        {colunas.map((c) => <td key={c} className="p-2">{String(l[c] ?? "")}</td>)}
+                    {linhas.map(({ dados: l, ordem }, i) => (
+                      <tr key={i} className={`border-t border-border ${l['Status'] === "Erro" ? "bg-destructive/10" : ""}`}>
+                        <td className="p-2 text-muted-foreground">{String(ordem)}</td>
+                        {colunas.map((c) => <td key={c} className="p-2">{c === "Status" ? <Badge variant="outline" className={`whitespace-nowrap ${l[c] === "Erro" ? "border-destructive text-destructive" : l[c] === "Concluído" ? "border-success text-success" : l[c] === "Executando" ? "border-primary text-primary" : "text-muted-foreground"}`}>{String(l[c] ?? "")}</Badge> : String(l[c] ?? "")}</td>)}
                       </tr>
                     ))}
                   </tbody>
