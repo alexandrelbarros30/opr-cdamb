@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
 import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
@@ -328,6 +329,9 @@ function AutomacaoOficial() {
   const [progressoConsulta, setProgressoConsulta] = useState("");
   const [filtroRg, setFiltroRg] = useState("");
   const [filtroGh, setFiltroGh] = useState("");
+  const [rgsConsultados, setRgsConsultados] = useState<string[]>([]);
+  const [falhasConsulta, setFalhasConsulta] = useState<Record<string, string>>({});
+  const [filtroSituacao2, setFiltroSituacao2] = useState<"Todos" | SituacaoCautela>("Todos");
   const [filtroDe, setFiltroDe] = useState("");
   const [filtroAte, setFiltroAte] = useState("");
   const [buscaFila, setBuscaFila] = useState("");
@@ -596,6 +600,8 @@ function AutomacaoOficial() {
         if (Array.isArray(e.selecionadosSei)) setSelecionadosSei(e.selecionadosSei);
         if (Array.isArray(e.pendencias)) setPendencias(e.pendencias);
         if (Array.isArray(e.fichas)) setFichas(e.fichas);
+        if (Array.isArray(e.rgsConsultados)) setRgsConsultados(e.rgsConsultados);
+        if (e.falhasConsulta && typeof e.falhasConsulta === "object") setFalhasConsulta(e.falhasConsulta);
         if (typeof e.bloco === "string") setBloco(e.bloco);
         if (typeof e.blocoAssinatura === "string" && e.blocoAssinatura) setBlocoAssinatura(e.blocoAssinatura);
         if (e.itens) setItens(e.itens);
@@ -608,9 +614,9 @@ function AutomacaoOficial() {
   useEffect(() => {
     if (!restaurado) return;
     try {
-      window.localStorage.setItem(CHAVE_ESTADO, JSON.stringify({ fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, bloco, blocoAssinatura, itens, sessao }));
+      window.localStorage.setItem(CHAVE_ESTADO, JSON.stringify({ fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao }));
     } catch { /* armazenamento cheio: ignora */ }
-  }, [restaurado, fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, bloco, blocoAssinatura, itens, sessao]);
+  }, [restaurado, fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao]);
 
 
   function continuarSessao() {
@@ -641,7 +647,7 @@ function AutomacaoOficial() {
       const tipo = sessao.tipo;
       let linhas: Record<string, unknown>[] = [];
       if (tipo === "fila") linhas = fila.filter((l) => sessao.alvos.includes(l.rg) || l.situacao !== "aguardando").map((l) => ({ RG: l.rg, Nome: l.nome ?? "", SEI: l.sei ?? "", Autorização: l.autorizacao, Arma: l.arma, Lote: l.lote, Qtd: l.quantidade, Colete: l.colete, Situação: l.situacao, Detalhe: l.detalhe }));
-      else if (tipo === "materiais") linhas = fichas.map(linhaDaFicha).map((l) => ({ RG: l.rg, Nome: l.nome, GH: l.gh, Arma: l.arma, "Autorização arma": l.autorizacaoArma, Munição: l.loteMunicao, Qtd: l.quantidadeMunicao, Colete: l.colete, "Autorização colete": l.autorizacaoColete }));
+      else if (tipo === "materiais") linhas = todasConsulta.map((l) => ({ Ordem: l.ordem, Situação: l.situacaoTexto, RG: l.rg, Nome: l.nome, GH: l.gh, Arma: l.arma, "Autorização arma": l.autorizacaoArma, Munição: l.loteMunicao, Qtd: l.quantidadeMunicao, Colete: l.colete, "Autorização colete": l.autorizacaoColete }));
       else linhas = sessao.alvos.map((p) => {
         const r = resultadosSei.find((x) => x.processo === p);
         return { Processo: p, Autorização: r?.numero ?? "", RG: r?.rg ?? "", Situação: r ? (r.erro ? "Erro" : "Concluído") : sessao.feitos.includes(p) ? "Concluído" : "Pendente", Detalhe: r?.erro || r?.anotacao || "" };
@@ -1427,6 +1433,9 @@ function AutomacaoOficial() {
     setConsultandoMateriais(true);
     const coletadas: Ficha[] = lista ? [...fichas] : [];
     setFichas([...coletadas]);
+    setRgsConsultados((atual) => (lista ? [...atual, ...alvos.filter((a) => !atual.includes(a))] : [...alvos]));
+    const falhas: Record<string, string> = lista ? { ...falhasConsulta } : {};
+    setFalhasConsulta({ ...falhas });
     iniciarSessao("materiais", alvos, !!lista);
     for (let i = 0; i < alvos.length; i += 1) {
       if (parar.current) break;
@@ -1438,10 +1447,15 @@ function AutomacaoOficial() {
           const ficha = { ...final.ficha, rg: final.ficha.rg?.replace(/\D/g, "") || alvo };
           coletadas.push(ficha);
           setFichas([...coletadas]);
-        }
+          delete falhas[alvo];
+        } else falhas[alvo] = "Ficha não retornada.";
+        setFalhasConsulta({ ...falhas });
         marcarFeito(alvo);
       } catch (error) {
-        toast.error(`RG ${alvo}: ${error instanceof Error ? error.message : "falha na consulta."}`);
+        const motivo = error instanceof Error ? error.message : "falha na consulta.";
+        falhas[alvo] = motivo;
+        setFalhasConsulta({ ...falhas });
+        toast.error(`RG ${alvo}: ${motivo}`);
       }
     }
     finalizarSessao();
@@ -1450,8 +1464,10 @@ function AutomacaoOficial() {
       NOMES_SESSAO.materiais,
       `${coletadas.length} ficha(s) lida(s) de ${alvos.length}.`,
       alvos.map((alvo) => {
-        const lida = coletadas.some((f) => f.rg.replace(/\D/g, "") === alvo.replace(/\D/g, ""));
-        return { id: alvo, ok: lida, detalhe: lida ? "Ficha consultada." : "Ficha não consultada." };
+        const ficha = coletadas.find((f) => f.rg.replace(/\D/g, "") === alvo.replace(/\D/g, ""));
+        const c = classificarCautela(ficha ? linhaDaFicha(ficha) : null);
+        const status = c.situacao === "Completa" ? "Completo" : c.situacao === "Falha" ? "Erro" : "Com pendências";
+        return { id: alvo, rg: alvo, ok: c.situacao === "Completa", status, detalhe: ficha ? c.texto : (falhas[alvo] ?? c.texto) };
       }),
     );
     if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return; }
@@ -1461,13 +1477,13 @@ function AutomacaoOficial() {
 
   function baixarConsulta() {
     const cabecalho = [
-      "RG", "Nome", "Graduacao",
+      "Ordem", "Situacao da cautela", "RG", "Nome", "Graduacao",
       "Arma", "Calibre", "Autorizacao (arma)", "Cautela (arma)", "Data da cautela (arma)",
       "Municao (lote)", "Calibre (municao)", "Quantidade",
       "Colete", "Autorizacao (colete)", "Cautela (colete)", "Data da cautela (colete)",
     ];
     const linhas = linhasConsulta.map((item) => [
-      item.rg, item.nome, item.gh,
+      item.ordem, item.situacaoTexto, item.rg, item.nome, item.gh,
       item.arma, item.calibreArma, item.autorizacaoArma, item.cautelaArma, item.dataArma,
       item.loteMunicao, item.calibreMunicao, item.quantidadeMunicao,
       item.colete, item.autorizacaoColete, item.cautelaColete, item.dataColete,
@@ -1485,14 +1501,29 @@ function AutomacaoOficial() {
 
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
-  const linhasConsulta = fichas.map(linhaDaFicha).filter((item) => {
+  const todasConsulta = (() => {
+    const porRg = new Map(fichas.map((f) => [f.rg.replace(/\D/g, ""), f]));
+    const ordem = [...rgsConsultados.map((r) => r.replace(/\D/g, "")), ...[...porRg.keys()].filter((r) => !rgsConsultados.some((x) => x.replace(/\D/g, "") === r))];
+    return [...new Set(ordem)].map((rg, i) => {
+      const ficha = porRg.get(rg);
+      const base = ficha ? linhaDaFicha(ficha) : { ...linhaDaFicha({ rg, nome: "", gh: "" } as Ficha) };
+      const c = classificarCautela(ficha ? base : null);
+      const texto = !ficha && falhasConsulta[rg] ? `${c.texto} (${falhasConsulta[rg]})` : c.texto;
+      return { ...base, rg, ordem: i + 1, situacao: c.situacao, situacaoTexto: texto };
+    });
+  })();
+  const contagemConsulta = todasConsulta.reduce((acc, l) => ({ ...acc, [l.situacao]: (acc[l.situacao] ?? 0) + 1 }), {} as Record<string, number>);
+  const linhasConsulta = todasConsulta.filter((item) => {
+    if (filtroSituacao2 !== "Todos" && item.situacao !== filtroSituacao2) return false;
     if (filtroRg && !item.rg.includes(filtroRg.replace(/\D/g, ""))) return false;
+    if (item.situacao !== "Completa") return true;
     if (filtroGh && !semAcento(item.gh).includes(semAcento(filtroGh))) return false;
     const datas = [dataIso(item.dataArma), dataIso(item.dataColete)].filter(Boolean);
     if (filtroDe && !datas.some((iso) => iso >= filtroDe)) return false;
     if (filtroAte && !datas.some((iso) => iso <= filtroAte)) return false;
     return true;
   });
+
   const filaFiltrada = fila
     .map((linha, indice) => ({ linha, indice }))
     .filter(({ linha }) => semAcento(Object.values(linha).join(" ")).includes(semAcento(buscaFila)));
@@ -1881,10 +1912,26 @@ function AutomacaoOficial() {
               <Campo label="Filtrar por GH"><Input value={filtroGh} onChange={(e) => setFiltroGh(e.target.value)} placeholder="AL CFP" /></Campo>
               <Campo label="Data da cautela de"><Input type="date" value={filtroDe} onChange={(e) => setFiltroDe(e.target.value)} /></Campo>
               <Campo label="Data da cautela até"><Input type="date" value={filtroAte} onChange={(e) => setFiltroAte(e.target.value)} /></Campo>
+              <Campo label="Situação">
+                <select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={filtroSituacao2} onChange={(e) => setFiltroSituacao2(e.target.value as typeof filtroSituacao2)}>
+                  {["Todos", "Completa", "Parcial", "Sem cautela", "Falha"].map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </Campo>
             </div>
           </div>
 
           {progressoConsulta && <p className="text-sm text-muted-foreground">{progressoConsulta}</p>}
+
+          {todasConsulta.length > 0 && (
+            <div className="flex flex-wrap gap-2 text-xs">
+              {(["Completa", "Parcial", "Sem cautela", "Falha"] as const).map((k) => (
+                <button key={k} type="button" onClick={() => setFiltroSituacao2(filtroSituacao2 === k ? "Todos" : k)} className={`rounded-md border px-3 py-1 ${filtroSituacao2 === k ? "border-primary bg-accent" : "border-border"}`}>
+                  {k}: <strong>{contagemConsulta[k] ?? 0}</strong>
+                </button>
+              ))}
+              <span className="px-2 py-1 text-muted-foreground">Total: {todasConsulta.length}</span>
+            </div>
+          )}
 
           {linhasConsulta.length > 0 && (
             <div className="max-h-[32rem] overflow-auto rounded-md border border-border">
@@ -1892,6 +1939,7 @@ function AutomacaoOficial() {
                 <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
                   <tr>
                     <th className="px-3 py-2" rowSpan={2}>Ordem</th>
+                    <th className="px-3 py-2" rowSpan={2}>Situação da cautela</th>
                     <th className="px-3 py-2" rowSpan={2}>RG</th>
                     <th className="px-3 py-2" rowSpan={2}>Nome</th>
                     <th className="px-3 py-2" rowSpan={2}>Graduação</th>
@@ -1915,9 +1963,10 @@ function AutomacaoOficial() {
                   </tr>
                 </thead>
                 <tbody>
-                  {linhasConsulta.map((item, indice) => (
-                    <tr key={item.rg} className="border-t border-border">
-                      <td className="px-3 py-2 text-muted-foreground">{indice + 1}</td>
+                  {linhasConsulta.map((item) => (
+                    <tr key={item.rg} className={`border-t border-border ${item.situacao === "Completa" ? "" : "bg-destructive/10"}`}>
+                      <td className="px-3 py-2 text-muted-foreground">{item.ordem}</td>
+                      <td className={`px-3 py-2 font-medium ${item.situacao === "Completa" ? "text-primary" : "text-destructive"}`}>{item.situacaoTexto}</td>
                       <td className="px-3 py-2">{item.rg}</td>
                       <td className="px-3 py-2">{item.nome}</td>
                       <td className="px-3 py-2">{item.gh}</td>
@@ -1940,7 +1989,7 @@ function AutomacaoOficial() {
             </div>
           )}
 
-          {fichas.length > 0 && linhasConsulta.length === 0 && (
+          {todasConsulta.length > 0 && linhasConsulta.length === 0 && (
             <p className="text-sm text-muted-foreground">Nenhum material encontrado com os filtros informados.</p>
           )}
           </section>
