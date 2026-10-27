@@ -329,6 +329,8 @@ function AutomacaoOficial() {
   const [fichas, setFichas] = useState<Ficha[]>([]);
   const [rgsConsulta, setRgsConsulta] = useState("");
   const [consultandoMateriais, setConsultandoMateriais] = useState(false);
+  const [imprimindoCarteirinhas, setImprimindoCarteirinhas] = useState(false);
+  const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
   const [progressoConsulta, setProgressoConsulta] = useState("");
   const [filtroRg, setFiltroRg] = useState("");
   const [filtroGh, setFiltroGh] = useState("");
@@ -649,11 +651,12 @@ function AutomacaoOficial() {
     else if (sessao.tipo === "assinatura") void incluirBlocoAssinatura(pendentesSessao);
     else if (sessao.tipo === "interno") void incluirBlocoInterno(pendentesSessao);
     else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
+    else if (sessao.tipo === "carteirinha") void imprimirCarteirinhas(pendentesSessao);
     else void processarFila(true);
   }
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || imprimindoCarteirinhas || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
   // O quadro final permanece disponível mesmo após encerrar a sessão de recuperação.
   const ultimoEnvio = useRef(0);
