@@ -20,3 +20,4 @@
 - Use the same document-title RG extraction across accessible frames in both SEI readers, including the generation path, so annotation sources stay consistent.
 - Annotation writing and clearing share one dialog submission path; clearing succeeds only after the exact process row has a discovered annotation column read back empty, never on missing replies.
 - Military history uses structured per-material results and original spreadsheet order, with incremental owner-scoped upserts and user-scoped local retry copies; this preserves partial deliveries and prevents duplicate logs after connection loss.
+- Live monitoring snapshots retain the current run's targets and per-attempt states independently of recovery success receipts; counters derive from the same rows and the final snapshot survives recovery-session closure.
