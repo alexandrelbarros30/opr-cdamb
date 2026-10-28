@@ -1,3 +1,4 @@
+import { Switch } from "@/components/ui/switch";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -32,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.7.3";
+const EXTENSAO_VERSAO = "3.7.4";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -1537,9 +1538,18 @@ function AutomacaoOficial() {
   }
 
   /** Envia um RG para a extensão imprimir a carteirinha em 2 vias e acompanha até terminar. */
+  const [modoSdPm, setModoSdPm] = useState(true);
+  useEffect(() => {
+    if (localStorage.getItem("sismatbel_modo_sdpm") === "0") setModoSdPm(false);
+  }, []);
+  function alterarModoSdPm(valor: boolean) {
+    setModoSdPm(valor);
+    localStorage.setItem("sismatbel_modo_sdpm", valor ? "1" : "0");
+  }
+
   async function rodarCarteirinha(rg: string): Promise<string> {
     if (parar.current) throw new Error("Automação interrompida.");
-    const inicio = await enviar({ type: "SISMATBEL_CARTEIRINHA", payload: { rg } });
+    const inicio = await enviar({ type: "SISMATBEL_CARTEIRINHA", payload: { rg, modoSdPm } });
     if (!inicio.operationId) throw new Error("A impressão não foi iniciada.");
     return await new Promise<string>((resolve, reject) => {
       const timer = window.setInterval(async () => {
@@ -2018,6 +2028,10 @@ function AutomacaoOficial() {
                 {imprimindoCarteirinhas ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />}
                 Imprimir carteirinhas (2 vias)
               </Button>
+              <label className="flex items-center gap-2 rounded-md border border-border px-3 text-sm">
+                <Switch checked={modoSdPm} onCheckedChange={alterarModoSdPm} />
+                Modo SD PM {modoSdPm ? "(ligado: AL CFP → SD PM)" : "(desligado)"}
+              </label>
               <Button variant="outline" onClick={baixarConsulta} disabled={linhasConsulta.length === 0} className="gap-2">
                 <Download className="size-4" /> Baixar planilha
               </Button>
