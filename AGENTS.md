@@ -21,3 +21,4 @@
 - Annotation writing and clearing share one dialog submission path; clearing succeeds only after the exact process row has a discovered annotation column read back empty, never on missing replies.
 - Military history uses structured per-material results and original spreadsheet order, with incremental owner-scoped upserts and user-scoped local retry copies; this preserves partial deliveries and prevents duplicate logs after connection loss.
 - Live monitoring snapshots retain the current run's targets and per-attempt states independently of recovery success receipts; counters derive from the same rows and the final snapshot survives recovery-session closure.
+- Gate optional colete printing in the web orchestration after confirmed registration, using a run-scoped toggle snapshot; this avoids opening print tabs when disabled and keeps history accurate.

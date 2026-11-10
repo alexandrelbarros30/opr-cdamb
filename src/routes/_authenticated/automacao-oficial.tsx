@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Printer, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { listarHistorico, registrarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
 import { resultadoMilitar, type DetalheHistorico } from "@/lib/historico-detalhes";
+import { imprimirAposColete } from "@/lib/colete-impressao";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
@@ -1540,6 +1541,7 @@ function AutomacaoOficial() {
 
   /** Envia um RG para a extensão imprimir a carteirinha em 2 vias e acompanha até terminar. */
   const [modoSdPm, setModoSdPm] = useState(true);
+  const [desligarImpressaoColete, setDesligarImpressaoColete] = useState(false);
   useEffect(() => {
     if (localStorage.getItem("sismatbel_modo_sdpm") === "0") setModoSdPm(false);
   }, []);
@@ -1633,22 +1635,27 @@ function AutomacaoOficial() {
       toast.error("Selecione na planilha policiais com número de colete.");
       return;
     }
-    if (!window.confirm(`Acautelar colete e imprimir carteirinha em 3 vias para ${alvos.length} policial(is)?`)) return;
+    const semImpressao = desligarImpressaoColete;
+    const resultadoAcao = semImpressao ? "acautelado(s), sem impressão" : "acautelado(s) e impresso(s) em 3 vias";
+    if (!window.confirm(`Acautelar colete${semImpressao ? " sem impressão" : " e imprimir carteirinha em 3 vias"} para ${alvos.length} policial(is)?`)) return;
     liberarParada();
     setAcautelandoColete(true);
     const resultados: { rg: string; ok: boolean; detalhe: string }[] = [];
     setResultadosCarteirinha([]);
     for (let i = 0; i < alvos.length; i += 1) {
       if (parar.current) break;
-      const linha = alvos[i]!;
+      const linha = alvos[i];
+      if (!linha) continue;
       const rg = linha.rg.replace(/\D/g, "");
       setProgressoConsulta(`Colete do RG ${rg} (${i + 1} de ${alvos.length})...`);
       try {
         const st = await rodar({ rg, arma: null, municao: null, colete: { autorizacao: linha.autorizacao?.trim() ?? "", numero: linha.colete.trim() } });
         const passo = String(st.steps?.colete ?? "");
         if (!/concluido|ja possui/i.test(passo.normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) throw new Error(`Colete não registrado: ${passo || st.message}`);
-        setProgressoConsulta(`Imprimindo carteirinha do RG ${rg} em 3 vias...`);
-        const msg = await rodarCarteirinha(rg, 3);
+        const msg = await imprimirAposColete(semImpressao, async () => {
+          setProgressoConsulta(`Imprimindo carteirinha do RG ${rg} em 3 vias...`);
+          return rodarCarteirinha(rg, 3);
+        });
         resultados.push({ rg, ok: true, detalhe: `Colete ${linha.colete} (${passo}) — ${msg}` });
       } catch (error) {
         const motivo = error instanceof Error ? error.message : "Falha no acautelamento do colete.";
@@ -1659,15 +1666,15 @@ function AutomacaoOficial() {
     }
     void gravarHistorico(
       "execucao",
-      "Acautelamento de colete + carteirinha (3 vias)",
-      `${resultados.filter((r) => r.ok).length} de ${alvos.length} colete(s) acautelado(s) e impresso(s) em 3 vias.`,
+      semImpressao ? "Acautelamento de colete (sem impressão)" : "Acautelamento de colete + carteirinha (3 vias)",
+      `${resultados.filter((r) => r.ok).length} de ${alvos.length} colete(s) ${resultadoAcao}.`,
       resultados.map((r) => ({ id: r.rg, rg: r.rg, ok: r.ok, status: r.ok ? "Completo" as const : "Erro" as const, detalhe: r.detalhe })),
     );
     if (parar.current) liberarParada();
     const ok = resultados.filter((r) => r.ok).length;
-    setProgressoConsulta(`Colete finalizado — ${ok} de ${alvos.length} acautelado(s) e impresso(s) em 3 vias.`);
+    setProgressoConsulta(`Colete finalizado — ${ok} de ${alvos.length} ${resultadoAcao}.`);
     setAcautelandoColete(false);
-    if (ok) toast.success(`${ok} colete(s) acautelado(s) e impresso(s) em 3 vias.`);
+    if (ok) toast.success(`${ok} colete(s) ${resultadoAcao}.`);
   }
 
   function baixarConsulta() {
@@ -2075,8 +2082,12 @@ function AutomacaoOficial() {
               </Button>
               <Button variant="secondary" onClick={() => acautelarColetes()} disabled={acautelandoColete || imprimindoCarteirinhas || consultandoMateriais || conectada !== true} className="gap-2">
                 {acautelandoColete ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
-                Acautelar colete + carteirinha (3 vias)
+                {desligarImpressaoColete ? "Acautelar colete (sem impressão)" : "Acautelar colete + carteirinha (3 vias)"}
               </Button>
+              <label className="flex min-h-10 items-center gap-2 rounded-md border border-border px-3 text-sm">
+                <Switch checked={desligarImpressaoColete} onCheckedChange={setDesligarImpressaoColete} disabled={acautelandoColete} aria-label="Desligar impressão do colete" />
+                Desligar impressão {desligarImpressaoColete ? "(ligado)" : "(desligado)"}
+              </label>
               <label className="flex items-center gap-2 rounded-md border border-border px-3 text-sm">
                 <Switch checked={modoSdPm} onCheckedChange={alterarModoSdPm} />
                 Modo SD PM {modoSdPm ? "(ligado: AL CFP → SD PM)" : "(desligado)"}
