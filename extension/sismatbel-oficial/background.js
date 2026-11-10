@@ -1281,21 +1281,21 @@ async function aguardarAbaImpressao(antes, tabFichaId, limiteMs = 20000) {
 
 // Duplica o conteúdo da carteirinha em 2 vias (com quebra de página) e imprime.
 // window.print() bloqueia até o operador confirmar ou cancelar a impressão.
-async function duplicarEImprimir(tabId, modoSdPm) {
+async function duplicarEImprimir(tabId, graduacao) {
   const r = await chrome.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
-    args: [!!modoSdPm],
-    func: (trocarSdPm) => {
+    args: [String(graduacao || "")],
+    func: (novaGraduacao) => {
       try {
-        if (trocarSdPm && !document.body.dataset.sdPm) {
+        if (novaGraduacao && !document.body.dataset.sdPm) {
           document.body.dataset.sdPm = "1";
-          const re = /\bAL(?:UNO)?\.?\s*(?:-\s*)?CFP\b/gi;
+          const re = /\b(?:AL(?:UNO)?\.?\s*(?:-\s*)?(?:CFP|OF(?:ICIAL)?(?:\s*PM)?)|ASP(?:IRANTE)?\.?\s*(?:A\s*)?OF(?:ICIAL)?\.?(?:\s*PM)?|SUB\s*TEN(?:ENTE)?\.?(?:\s*PM)?|TEN(?:ENTE)?\.?\s*CEL(?:ONEL)?\.?(?:\s*PM)?|(?:[123][ºo°]?\s*)(?:SGT|SARGENTO|TEN|TENENTE)\.?(?:\s*PM)?|SD\.?(?:\s*PM)|SOLDADO(?:\s*PM)?|CB\.?(?:\s*PM)|CABO(?:\s*PM)?|CAP(?:IT[AÃ]O)?\.?\s*PM|MAJ(?:OR)?\.?\s*PM|CEL(?:ONEL)?\.?\s*PM)(?![\wÀ-ú])/gi;
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
           const nos = [];
           while (walker.nextNode()) nos.push(walker.currentNode);
-          for (const n of nos) if (re.test(n.nodeValue)) { re.lastIndex = 0; n.nodeValue = n.nodeValue.replace(re, "SD PM"); }
-          document.querySelectorAll("input[value]").forEach((i) => { if (re.test(i.value)) { re.lastIndex = 0; i.value = i.value.replace(re, "SD PM"); } });
+          for (const n of nos) if (re.test(n.nodeValue)) { re.lastIndex = 0; n.nodeValue = n.nodeValue.replace(re, novaGraduacao); }
+          document.querySelectorAll("input[value]").forEach((i) => { if (re.test(i.value)) { re.lastIndex = 0; i.value = i.value.replace(re, novaGraduacao); } });
         }
         if (!document.body.dataset.duasVias) {
           document.body.dataset.duasVias = "1";
@@ -1339,7 +1339,7 @@ async function imprimirCarteirinha(payload) {
       const info = await chrome.tabs.get(abaImpressao).catch(() => null);
       if (info && info.status !== "complete") await waitForTab(abaImpressao).catch(() => {});
       await saveStatus(operationId, { state: "executando", message: "Preparando as 2 vias e abrindo a tela de impressão..." });
-      await duplicarEImprimir(abaImpressao, payload?.modoSdPm === true);
+      await duplicarEImprimir(abaImpressao, typeof payload?.graduacao === "string" ? payload.graduacao : (payload?.modoSdPm === true ? "SD PM" : ""));
       if (abaImpressao !== ficha.id) await chrome.tabs.remove(abaImpressao).catch(() => {});
       else await chrome.tabs.goBack(abaImpressao).catch(() => {});
       await saveStatus(operationId, { state: "concluido", message: `Carteirinha do RG ${rg} enviada para impressão em 2 vias.` });

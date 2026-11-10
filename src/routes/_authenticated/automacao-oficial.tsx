@@ -1,4 +1,3 @@
-import { Switch } from "@/components/ui/switch";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -33,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.7.4";
+const EXTENSAO_VERSAO = "3.7.5";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -51,6 +50,11 @@ type ExtensionResponse = {
   frames?: unknown[];
   log?: string[];
 };
+const GRADUACOES_PMERJ = [
+  "AL CFP", "SD PM", "CB PM", "3º SGT PM", "2º SGT PM", "1º SGT PM", "SUBTEN PM",
+  "AL OF PM", "ASP OF PM", "2º TEN PM", "1º TEN PM", "CAP PM", "MAJ PM", "TEN CEL PM", "CEL PM",
+];
+
 type Ficha = {
   rg: string;
   nome: string;
@@ -1538,18 +1542,20 @@ function AutomacaoOficial() {
   }
 
   /** Envia um RG para a extensão imprimir a carteirinha em 2 vias e acompanha até terminar. */
-  const [modoSdPm, setModoSdPm] = useState(true);
+  const [graduacaoImpressao, setGraduacaoImpressao] = useState("SD PM");
   useEffect(() => {
-    if (localStorage.getItem("sismatbel_modo_sdpm") === "0") setModoSdPm(false);
+    const salvo = localStorage.getItem("sismatbel_graduacao_impressao");
+    if (salvo !== null) setGraduacaoImpressao(salvo);
+    else if (localStorage.getItem("sismatbel_modo_sdpm") === "0") setGraduacaoImpressao("");
   }, []);
-  function alterarModoSdPm(valor: boolean) {
-    setModoSdPm(valor);
-    localStorage.setItem("sismatbel_modo_sdpm", valor ? "1" : "0");
+  function alterarGraduacaoImpressao(valor: string) {
+    setGraduacaoImpressao(valor);
+    localStorage.setItem("sismatbel_graduacao_impressao", valor);
   }
 
   async function rodarCarteirinha(rg: string): Promise<string> {
     if (parar.current) throw new Error("Automação interrompida.");
-    const inicio = await enviar({ type: "SISMATBEL_CARTEIRINHA", payload: { rg, modoSdPm } });
+    const inicio = await enviar({ type: "SISMATBEL_CARTEIRINHA", payload: { rg, graduacao: graduacaoImpressao, modoSdPm: graduacaoImpressao === "SD PM" } });
     if (!inicio.operationId) throw new Error("A impressão não foi iniciada.");
     return await new Promise<string>((resolve, reject) => {
       const timer = window.setInterval(async () => {
@@ -2029,8 +2035,11 @@ function AutomacaoOficial() {
                 Imprimir carteirinhas (2 vias)
               </Button>
               <label className="flex items-center gap-2 rounded-md border border-border px-3 text-sm">
-                <Switch checked={modoSdPm} onCheckedChange={alterarModoSdPm} />
-                Modo SD PM {modoSdPm ? "(ligado: AL CFP → SD PM)" : "(desligado)"}
+                Posto/Graduação na impressão
+                <select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={graduacaoImpressao} onChange={(e) => alterarGraduacaoImpressao(e.target.value)}>
+                  <option value="">Original do SisMatBel</option>
+                  {GRADUACOES_PMERJ.map((g) => <option key={g} value={g}>{g}</option>)}
+                </select>
               </label>
               <Button variant="outline" onClick={baixarConsulta} disabled={linhasConsulta.length === 0} className="gap-2">
                 <Download className="size-4" /> Baixar planilha
