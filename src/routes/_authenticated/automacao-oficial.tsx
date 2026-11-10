@@ -334,6 +334,7 @@ function AutomacaoOficial() {
   const [rgsConsulta, setRgsConsulta] = useState("");
   const [consultandoMateriais, setConsultandoMateriais] = useState(false);
   const [imprimindoCarteirinhas, setImprimindoCarteirinhas] = useState(false);
+  const [acautelandoColete, setAcautelandoColete] = useState(false);
   const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
   const [progressoConsulta, setProgressoConsulta] = useState("");
   const [filtroRg, setFiltroRg] = useState("");
@@ -1626,7 +1627,6 @@ function AutomacaoOficial() {
   }
 
   /** Acautela o colete da planilha (autorização da planilha ou copiada da arma) e imprime a carteirinha em 3 vias. */
-  const [acautelandoColete, setAcautelandoColete] = useState(false);
   async function acautelarColetes() {
     const alvos = fila.filter((l) => l.selecionada && l.rg && l.colete);
     if (!alvos.length) {
