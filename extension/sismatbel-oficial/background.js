@@ -1281,48 +1281,22 @@ async function aguardarAbaImpressao(antes, tabFichaId, limiteMs = 20000) {
 
 // Duplica o conteúdo da carteirinha em 2 vias (com quebra de página) e imprime.
 // window.print() bloqueia até o operador confirmar ou cancelar a impressão.
-async function duplicarEImprimir(tabId, graduacao) {
-  let trocas = 0;
-  if (graduacao) {
-    // Aguarda o conteúdo carregar (até 6s) e troca em todos os frames, inclusive texto dividido em vários elementos.
-    for (let t = 0; t < 12; t++) {
-      const rs = await chrome.scripting.executeScript({
-        target: { tabId, allFrames: true },
-        world: "MAIN",
-        args: [String(graduacao)],
-        func: (nova) => {
-          const fonte = "(?:AL(?:UNO)?\\.?\\s*(?:-\\s*)?(?:CFP|CFSD|OF(?:ICIAL)?)(?:\\s*PM)?|ASP(?:IRANTE)?\\.?\\s*(?:A\\s*)?OF(?:ICIAL)?\\.?(?:\\s*PM)?|SUB\\s*TEN(?:ENTE)?\\.?(?:\\s*PM)?|TEN(?:ENTE)?\\.?\\s*CEL(?:ONEL)?\\.?(?:\\s*PM)?|[123]\\s*[ºo°]?\\s*(?:SGT|SARGENTO|TEN|TENENTE)\\.?(?:\\s*PM)?|SD\\.?(?:\\s*PM)?|SOLDADO(?:\\s*PM)?|CB\\.?(?:\\s*PM)?|CABO(?:\\s*PM)?|CAP(?:IT[AÃ]O)?\\.?\\s*PM|MAJ(?:OR)?\\.?\\s*PM|CEL(?:ONEL)?\\.?\\s*PM)";
-          const re = new RegExp("(^|[^\\wÀ-ú])" + fonte + "(?![\\wÀ-ú])", "gi");
-          const troca = (txt) => txt.replace(re, (m, pre) => pre + nova);
-          const testa = (txt) => { re.lastIndex = 0; const ok = re.test(txt); re.lastIndex = 0; return ok; };
-          let n = 0;
-          if (!document.body) return 0;
-          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          const nos = []; while (walker.nextNode()) nos.push(walker.currentNode);
-          for (const no of nos) { const v = no.nodeValue || ""; if (testa(v)) { const novo = troca(v); if (novo !== v) { no.nodeValue = novo; n++; } } }
-          document.querySelectorAll("input, textarea").forEach((i) => { if (i.value && testa(i.value)) { const novo = troca(i.value); if (novo !== i.value) { i.value = novo; i.setAttribute("value", novo); n++; } } });
-          // Texto dividido entre elementos (ex.: <b>AL</b> <b>CFP</b>): troca no menor elemento que contém o termo.
-          document.body.querySelectorAll("*").forEach((el) => {
-            if (["SCRIPT", "STYLE"].includes(el.tagName)) return;
-            const t = el.textContent || "";
-            if (t.length > 120 || !testa(t)) return;
-            if ([...el.children].some((c) => testa(c.textContent || ""))) return;
-            const novo = troca(t); if (novo !== t) { el.textContent = novo; n++; }
-          });
-          return n;
-        },
-      }).catch(() => []);
-      trocas += rs.reduce((acc, r) => acc + (Number(r?.result) || 0), 0);
-      if (trocas > 0) break;
-      await new Promise((r) => setTimeout(r, 500));
-    }
-  }
+async function duplicarEImprimir(tabId, modoSdPm) {
   const r = await chrome.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
-    args: [String(graduacao || "")],
-    func: (novaGraduacao) => {
+    args: [!!modoSdPm],
+    func: (trocarSdPm) => {
       try {
+        if (trocarSdPm && !document.body.dataset.sdPm) {
+          document.body.dataset.sdPm = "1";
+          const re = /\bAL(?:UNO)?\.?\s*(?:-\s*)?CFP\b/gi;
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          const nos = [];
+          while (walker.nextNode()) nos.push(walker.currentNode);
+          for (const n of nos) if (re.test(n.nodeValue)) { re.lastIndex = 0; n.nodeValue = n.nodeValue.replace(re, "SD PM"); }
+          document.querySelectorAll("input[value]").forEach((i) => { if (re.test(i.value)) { re.lastIndex = 0; i.value = i.value.replace(re, "SD PM"); } });
+        }
         if (!document.body.dataset.duasVias) {
           document.body.dataset.duasVias = "1";
           const via1 = document.createElement("div");
@@ -1347,7 +1321,6 @@ async function duplicarEImprimir(tabId, graduacao) {
   });
   const res = r?.[0]?.result;
   if (!res?.ok) throw new Error(res?.error || "Não consegui preparar as 2 vias para impressão.");
-  return { trocas };
 }
 
 async function imprimirCarteirinha(payload) {
@@ -1366,10 +1339,10 @@ async function imprimirCarteirinha(payload) {
       const info = await chrome.tabs.get(abaImpressao).catch(() => null);
       if (info && info.status !== "complete") await waitForTab(abaImpressao).catch(() => {});
       await saveStatus(operationId, { state: "executando", message: "Preparando as 2 vias e abrindo a tela de impressão..." });
-      const prep = await duplicarEImprimir(abaImpressao, typeof payload?.graduacao === "string" ? payload.graduacao : (payload?.modoSdPm === true ? "SD PM" : ""));
+      await duplicarEImprimir(abaImpressao, payload?.modoSdPm === true);
       if (abaImpressao !== ficha.id) await chrome.tabs.remove(abaImpressao).catch(() => {});
       else await chrome.tabs.goBack(abaImpressao).catch(() => {});
-      await saveStatus(operationId, { state: "concluido", message: `Carteirinha do RG ${rg} enviada para impressão em 2 vias.${payload?.graduacao && !prep?.trocas ? " Atenção: não encontrei o posto/graduação na página para trocar." : ""}` });
+      await saveStatus(operationId, { state: "concluido", message: `Carteirinha do RG ${rg} enviada para impressão em 2 vias.` });
     } catch (error) {
       await saveStatus(operationId, { state: "erro", message: "Não foi possível imprimir a carteirinha.", error: error.message });
     }
