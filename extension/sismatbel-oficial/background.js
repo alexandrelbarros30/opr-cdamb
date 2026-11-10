@@ -1281,12 +1281,12 @@ async function aguardarAbaImpressao(antes, tabFichaId, limiteMs = 20000) {
 
 // Duplica o conteúdo da carteirinha em 2 vias (com quebra de página) e imprime.
 // window.print() bloqueia até o operador confirmar ou cancelar a impressão.
-async function duplicarEImprimir(tabId, modoSdPm) {
+async function duplicarEImprimir(tabId, modoSdPm, vias = 2) {
   const r = await chrome.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
-    args: [!!modoSdPm],
-    func: (trocarSdPm) => {
+    args: [!!modoSdPm, Math.max(1, Math.min(5, Number(vias) || 2))],
+    func: (trocarSdPm, totalVias) => {
       try {
         if (trocarSdPm && !document.body.dataset.sdPm) {
           document.body.dataset.sdPm = "1";
@@ -1303,9 +1303,11 @@ async function duplicarEImprimir(tabId, modoSdPm) {
           via1.className = "via-carteirinha";
           while (document.body.firstChild) via1.appendChild(document.body.firstChild);
           document.body.appendChild(via1);
-          const via2 = via1.cloneNode(true);
-          via2.className = "via-carteirinha via-carteirinha-2";
-          document.body.appendChild(via2);
+          for (let v = 2; v <= totalVias; v++) {
+            const copia = via1.cloneNode(true);
+            copia.className = "via-carteirinha via-carteirinha-2";
+            document.body.appendChild(copia);
+          }
           const estilo = document.createElement("style");
           estilo.textContent =
             ".via-carteirinha-2 { page-break-before: always; break-before: page; }" +
@@ -1320,7 +1322,7 @@ async function duplicarEImprimir(tabId, modoSdPm) {
     },
   });
   const res = r?.[0]?.result;
-  if (!res?.ok) throw new Error(res?.error || "Não consegui preparar as 2 vias para impressão.");
+  if (!res?.ok) throw new Error(res?.error || "Não consegui preparar as vias para impressão.");
 }
 
 async function imprimirCarteirinha(payload) {
@@ -1338,11 +1340,12 @@ async function imprimirCarteirinha(payload) {
       const abaImpressao = await aguardarAbaImpressao(antes, ficha.id);
       const info = await chrome.tabs.get(abaImpressao).catch(() => null);
       if (info && info.status !== "complete") await waitForTab(abaImpressao).catch(() => {});
-      await saveStatus(operationId, { state: "executando", message: "Preparando as 2 vias e abrindo a tela de impressão..." });
-      await duplicarEImprimir(abaImpressao, payload?.modoSdPm === true);
+      const vias = Number(payload?.vias) === 3 ? 3 : 2;
+      await saveStatus(operationId, { state: "executando", message: `Preparando as ${vias} vias e abrindo a tela de impressão...` });
+      await duplicarEImprimir(abaImpressao, payload?.modoSdPm === true, vias);
       if (abaImpressao !== ficha.id) await chrome.tabs.remove(abaImpressao).catch(() => {});
       else await chrome.tabs.goBack(abaImpressao).catch(() => {});
-      await saveStatus(operationId, { state: "concluido", message: `Carteirinha do RG ${rg} enviada para impressão em 2 vias.` });
+      await saveStatus(operationId, { state: "concluido", message: `Carteirinha do RG ${rg} enviada para impressão em ${vias} vias.` });
     } catch (error) {
       await saveStatus(operationId, { state: "erro", message: "Não foi possível imprimir a carteirinha.", error: error.message });
     }

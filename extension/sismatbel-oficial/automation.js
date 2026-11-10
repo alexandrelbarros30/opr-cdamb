@@ -463,6 +463,14 @@
     }
 
 
+    // Sem autorização na planilha: copia a autorização da arma já acautelada na ficha.
+    if (payload.colete && !String(payload.colete.autorizacao || "").trim()) {
+      await clickTab("ARMAS");
+      const armas = linhasDaTabela("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial");
+      const aut = armas.map((item) => String(pegar(item, "AUTORIZACAO") || "").trim()).find(Boolean);
+      if (!aut) throw new Error("Sem autorização na planilha e nenhuma autorização encontrada na aba ARMAS.");
+      payload.colete = { ...payload.colete, autorizacao: aut };
+    }
     const falhas = [];
     for (const [name, fn, data] of [["arma",addWeapon,payload.arma],["municao",addAmmo,payload.municao],["colete",addVest,payload.colete]]) {
       if (!data) { steps[name] = "ignorado"; continue; }
