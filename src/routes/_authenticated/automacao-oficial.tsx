@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.7.4";
+const EXTENSAO_VERSAO = "3.8.0";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -334,6 +334,7 @@ function AutomacaoOficial() {
   const [rgsConsulta, setRgsConsulta] = useState("");
   const [consultandoMateriais, setConsultandoMateriais] = useState(false);
   const [imprimindoCarteirinhas, setImprimindoCarteirinhas] = useState(false);
+  const [acautelandoColete, setAcautelandoColete] = useState(false);
   const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
   const [progressoConsulta, setProgressoConsulta] = useState("");
   const [filtroRg, setFiltroRg] = useState("");
@@ -660,7 +661,7 @@ function AutomacaoOficial() {
   }
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || imprimindoCarteirinhas || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || imprimindoCarteirinhas || acautelandoColete || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
   // O quadro final permanece disponível mesmo após encerrar a sessão de recuperação.
   const ultimoEnvio = useRef(0);
@@ -1547,9 +1548,9 @@ function AutomacaoOficial() {
     localStorage.setItem("sismatbel_modo_sdpm", valor ? "1" : "0");
   }
 
-  async function rodarCarteirinha(rg: string): Promise<string> {
+  async function rodarCarteirinha(rg: string, vias: 2 | 3 = 2): Promise<string> {
     if (parar.current) throw new Error("Automação interrompida.");
-    const inicio = await enviar({ type: "SISMATBEL_CARTEIRINHA", payload: { rg, modoSdPm } });
+    const inicio = await enviar({ type: "SISMATBEL_CARTEIRINHA", payload: { rg, modoSdPm, vias } });
     if (!inicio.operationId) throw new Error("A impressão não foi iniciada.");
     return await new Promise<string>((resolve, reject) => {
       const timer = window.setInterval(async () => {
@@ -1623,6 +1624,50 @@ function AutomacaoOficial() {
     setProgressoConsulta(`Impressão finalizada — ${ok} de ${alvos.length} carteirinha(s) enviada(s) em 2 vias.`);
     setImprimindoCarteirinhas(false);
     if (ok) toast.success(`${ok} carteirinha(s) impressa(s) em 2 vias.`);
+  }
+
+  /** Acautela o colete da planilha (autorização da planilha ou copiada da arma) e imprime a carteirinha em 3 vias. */
+  async function acautelarColetes() {
+    const alvos = fila.filter((l) => l.selecionada && l.rg && l.colete);
+    if (!alvos.length) {
+      toast.error("Selecione na planilha policiais com número de colete.");
+      return;
+    }
+    if (!window.confirm(`Acautelar colete e imprimir carteirinha em 3 vias para ${alvos.length} policial(is)?`)) return;
+    liberarParada();
+    setAcautelandoColete(true);
+    const resultados: { rg: string; ok: boolean; detalhe: string }[] = [];
+    setResultadosCarteirinha([]);
+    for (let i = 0; i < alvos.length; i += 1) {
+      if (parar.current) break;
+      const linha = alvos[i]!;
+      const rg = linha.rg.replace(/\D/g, "");
+      setProgressoConsulta(`Colete do RG ${rg} (${i + 1} de ${alvos.length})...`);
+      try {
+        const st = await rodar({ rg, arma: null, municao: null, colete: { autorizacao: linha.autorizacao?.trim() ?? "", numero: linha.colete.trim() } });
+        const passo = String(st.steps?.colete ?? "");
+        if (!/concluido|ja possui/i.test(passo.normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) throw new Error(`Colete não registrado: ${passo || st.message}`);
+        setProgressoConsulta(`Imprimindo carteirinha do RG ${rg} em 3 vias...`);
+        const msg = await rodarCarteirinha(rg, 3);
+        resultados.push({ rg, ok: true, detalhe: `Colete ${linha.colete} (${passo}) — ${msg}` });
+      } catch (error) {
+        const motivo = error instanceof Error ? error.message : "Falha no acautelamento do colete.";
+        resultados.push({ rg, ok: false, detalhe: motivo });
+        toast.error(`RG ${rg}: ${motivo}`);
+      }
+      setResultadosCarteirinha([...resultados]);
+    }
+    void gravarHistorico(
+      "execucao",
+      "Acautelamento de colete + carteirinha (3 vias)",
+      `${resultados.filter((r) => r.ok).length} de ${alvos.length} colete(s) acautelado(s) e impresso(s) em 3 vias.`,
+      resultados.map((r) => ({ id: r.rg, rg: r.rg, ok: r.ok, status: r.ok ? "Completo" as const : "Erro" as const, detalhe: r.detalhe })),
+    );
+    if (parar.current) liberarParada();
+    const ok = resultados.filter((r) => r.ok).length;
+    setProgressoConsulta(`Colete finalizado — ${ok} de ${alvos.length} acautelado(s) e impresso(s) em 3 vias.`);
+    setAcautelandoColete(false);
+    if (ok) toast.success(`${ok} colete(s) acautelado(s) e impresso(s) em 3 vias.`);
   }
 
   function baixarConsulta() {
@@ -2027,6 +2072,10 @@ function AutomacaoOficial() {
               <Button variant="secondary" onClick={() => imprimirCarteirinhas()} disabled={imprimindoCarteirinhas || consultandoMateriais || conectada !== true} className="gap-2">
                 {imprimindoCarteirinhas ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />}
                 Imprimir carteirinhas (2 vias)
+              </Button>
+              <Button variant="secondary" onClick={() => acautelarColetes()} disabled={acautelandoColete || imprimindoCarteirinhas || consultandoMateriais || conectada !== true} className="gap-2">
+                {acautelandoColete ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                Acautelar colete + carteirinha (3 vias)
               </Button>
               <label className="flex items-center gap-2 rounded-md border border-border px-3 text-sm">
                 <Switch checked={modoSdPm} onCheckedChange={alterarModoSdPm} />
