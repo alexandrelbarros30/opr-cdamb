@@ -35,7 +35,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.9.0";
+const EXTENSAO_VERSAO = "3.9.1";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;

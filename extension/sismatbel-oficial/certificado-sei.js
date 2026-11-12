@@ -131,28 +131,37 @@ async function certSeiAbrirFormulario(tabId) {
   }
   if (!inclusaoAcionada) throw new Error("O processo não abriu ou não encontrei Incluir Documento/Reabrir Processo.");
 
-  let externoAcionado = false;
-  const limiteExterno = Date.now() + 25000;
-  while (Date.now() < limiteExterno && !externoAcionado) {
-    const respostas = await certSeiExecutar(tabId, () => {
-      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-      const externo = [...document.querySelectorAll("a,button,li,td")].find((el) => norm(el.textContent) === "externo");
-      if (!externo) return null;
-      (externo.closest("a,button") || externo).click();
-      return { ok: true };
-    }).catch(() => []);
-    externoAcionado = respostas.some((item) => item.ok);
-    if (!externoAcionado) await certSeiEspera(400);
-  }
-  if (!externoAcionado) throw new Error("Não encontrei a opção Externo em Incluir Documento.");
-
-  const limiteFormulario = Date.now() + 25000;
-  while (Date.now() < limiteFormulario) {
+  // Clica no link "Externo" (não na célula) e repete até o formulário abrir.
+  let externoVisto = false;
+  let ultimaTentativa = 0;
+  const limiteExterno = Date.now() + 40000;
+  while (Date.now() < limiteExterno) {
     const pronto = await certSeiExecutar(tabId, () =>
       /Registrar Documento Externo/i.test(document.body?.innerText || "") ? { ok: true } : null).catch(() => []);
     if (pronto.some((item) => item.ok)) return;
+    if (Date.now() - ultimaTentativa > 3000) {
+      const respostas = await certSeiExecutar(tabId, () => {
+        const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+        const links = [...document.querySelectorAll("a,button,[onclick]")];
+        const alvo = links.find((el) => norm(el.textContent) === "externo")
+          || links.find((el) => /documento_receber|externo/i.test(`${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""}`) && /externo/.test(norm(el.textContent)))
+          || [...document.querySelectorAll("td,li,span")].find((el) => norm(el.textContent) === "externo")?.querySelector("a,[onclick]");
+        if (!alvo) return null;
+        for (const tipo of ["mouseover", "mousedown", "mouseup"]) {
+          alvo.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window }));
+        }
+        alvo.click();
+        const href = alvo.getAttribute("href") || "";
+        if (/documento_receber/i.test(href) && !/^javascript:/i.test(href)) {
+          setTimeout(() => { if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) location.href = alvo.href; }, 1500);
+        }
+        return { ok: true };
+      }).catch(() => []);
+      if (respostas.some((item) => item.ok)) { externoVisto = true; ultimaTentativa = Date.now(); }
+    }
     await certSeiEspera(400);
   }
+  if (!externoVisto) throw new Error("Não encontrei a opção Externo em Incluir Documento.");
   throw new Error("A tela Registrar Documento Externo não abriu.");
 }
 

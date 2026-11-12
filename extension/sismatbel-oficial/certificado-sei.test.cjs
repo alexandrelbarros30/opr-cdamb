@@ -38,6 +38,7 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
     [], // ainda não existe anexo para o RG
     [{ result: { ok: true, acao: 'reabrir' } }],
     [{ result: { ok: true, acao: 'incluir' } }],
+    [], // formulário ainda não aberto
     [{ result: { ok: true } }], // externo
     [{ result: { ok: true } }], // formulário
     [{ result: { ok: true } }], // campos + arquivo
@@ -48,9 +49,9 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
   const { chamadas, removidas, executar } = harness(respostas);
   const resultado = await executar(payload);
   assert.equal(resultado.jaIncluido, false);
-  assert.equal(chamadas.length, 11);
-  assert.match(chamadas[8].func.toString(), /Lista de Anexos/);
-  assert.match(chamadas[9].func.toString(), /Salvar/);
+  assert.equal(chamadas.length, 12);
+  assert.match(chamadas[9].func.toString(), /Lista de Anexos/);
+  assert.match(chamadas[10].func.toString(), /Salvar/);
   assert.deepEqual(removidas, [99]);
   assert.equal(respostas.length, 0);
 });
