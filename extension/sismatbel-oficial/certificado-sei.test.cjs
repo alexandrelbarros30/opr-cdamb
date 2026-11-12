@@ -1,0 +1,69 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const vm = require('node:vm');
+
+const source = readFileSync(`${__dirname}/certificado-sei.js`, 'utf8');
+
+function harness(respostas) {
+  const chamadas = [];
+  const removidas = [];
+  const chrome = {
+    tabs: {
+      query: async () => [{ id: 1, active: true, url: 'https://sei.rj.gov.br/sei/controlador.php?acao=home' }],
+      duplicate: async () => ({ id: 99 }),
+      get: async () => ({ id: 99, status: 'complete' }),
+      remove: async (id) => { removidas.push(id); },
+    },
+    scripting: {
+      executeScript: async (comando) => {
+        chamadas.push(comando);
+        assert.ok(respostas.length, 'a automação executou uma etapa além do esperado');
+        return respostas.shift();
+      },
+    },
+  };
+  const contexto = vm.createContext({ chrome, URL, setTimeout, clearTimeout });
+  vm.runInContext(`${source}\nglobalThis.executarTeste = anexarCertificadoSei;`, contexto);
+  return { chamadas, removidas, executar: contexto.executarTeste };
+}
+
+const payload = { rg: '101540', autorizacao: '45440879', base64: 'JVBERi0xLjQ=' };
+const processo = 'SEI-350034/003342/2022';
+
+test('só salva depois da confirmação do PDF na Lista de Anexos', async () => {
+  const respostas = [
+    [{ result: { ok: true } }], // pesquisa rápida
+    [{ result: { ok: true, processo } }], // processo aberto
+    [], // ainda não existe anexo para o RG
+    [{ result: { ok: true, acao: 'reabrir' } }],
+    [{ result: { ok: true, acao: 'incluir' } }],
+    [{ result: { ok: true } }], // externo
+    [{ result: { ok: true } }], // formulário
+    [{ result: { ok: true } }], // campos + arquivo
+    [{ result: { ok: true } }], // PDF confirmado na lista
+    [{ result: { ok: true } }], // Salvar
+    [{ result: { ok: true, processo } }], // Anexo confirmado na árvore
+  ];
+  const { chamadas, removidas, executar } = harness(respostas);
+  const resultado = await executar(payload);
+  assert.equal(resultado.jaIncluido, false);
+  assert.equal(chamadas.length, 11);
+  assert.match(chamadas[8].func.toString(), /Lista de Anexos/);
+  assert.match(chamadas[9].func.toString(), /Salvar/);
+  assert.deepEqual(removidas, [99]);
+  assert.equal(respostas.length, 0);
+});
+
+test('anexo existente para o RG não abre formulário nem salva duplicado', async () => {
+  const respostas = [
+    [{ result: { ok: true } }],
+    [{ result: { ok: true, processo } }],
+    [{ result: { ok: true } }], // Anexo do RG já presente
+  ];
+  const { chamadas, removidas, executar } = harness(respostas);
+  const resultado = await executar(payload);
+  assert.equal(resultado.jaIncluido, true);
+  assert.equal(chamadas.length, 3);
+  assert.deepEqual(removidas, [99]);
+});

@@ -1,3 +1,5 @@
+if (typeof importScripts === "function") importScripts("certificado-sei.js");
+
 const OFFICIAL = "sismatbel.pmerj.rj.gov.br";
 const statusKey = (id) => `operation:${id}`;
 
@@ -1373,6 +1375,11 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     if (message?.type === "SISMATBEL_CARTEIRINHA") {
       const operationId = await imprimirCarteirinha(message.payload || {});
       sendResponse({ ok: true, operationId });
+      return;
+    }
+    if (message?.type === "SEI_ANEXAR_CERTIFICADO") {
+      const resultado = await anexarCertificadoSei(message.payload || {});
+      sendResponse({ ok: true, ...resultado });
       return;
     }
     if (message?.type === "SEI_NUMERO") {

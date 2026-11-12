@@ -22,3 +22,4 @@
 - Military history uses structured per-material results and original spreadsheet order, with incremental owner-scoped upserts and user-scoped local retry copies; this preserves partial deliveries and prevents duplicate logs after connection loss.
 - Live monitoring snapshots retain the current run's targets and per-attempt states independently of recovery success receipts; counters derive from the same rows and the final snapshot survives recovery-session closure.
 - Gate optional colete printing in the web orchestration after confirmed registration, using a run-scoped toggle snapshot; this avoids opening print tabs when disabled and keeps history accurate.
+- Send selected certificate PDFs one RG at a time from the web page to `certificado-sei.js` as transient base64; never persist PDF contents, and confirm the SEI attachment list and saved tree entry before reporting success.

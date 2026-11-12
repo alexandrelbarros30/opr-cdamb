@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { montarQuadroMonitor, type EstadoMonitor } from "@/lib/monitoramento";
 import { carregarObices, classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
 import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
+import { autorizacaoDoCertificado, certificadoEmBase64, indexarNomesCertificados, rgDoNomeCertificado } from "@/lib/certificados-sei";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
   head: () => ({
@@ -34,7 +35,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.8.0";
+const EXTENSAO_VERSAO = "3.9.0";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -49,6 +50,7 @@ type ExtensionResponse = {
   despachos?: { texto: string; numero: string }[];
   processos?: { numero: string; sequencia: string; anotacao?: string }[];
   aberto?: string;
+  processo?: string;
   frames?: unknown[];
   log?: string[];
 };
@@ -187,7 +189,7 @@ type Linha = {
 
 type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
-type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno" | "carteirinha";
+type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno" | "carteirinha" | "certificados";
 type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
 type SessaoMonitor = Sessao & { estados: Record<string, EstadoMonitor>; atual?: string | undefined };
 const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
@@ -200,7 +202,10 @@ const NOMES_SESSAO: Record<TipoSessao, string> = {
   materiais: "Consulta de materiais por RG",
   interno: "Incluir processos no bloco interno",
   carteirinha: "Impressão de carteirinhas (2 vias)",
+  certificados: "Anexo de certificados no SEI",
 };
+
+type ResultadoCertificado = { rg: string; autorizacao: string; arquivo: string; ok: boolean; detalhe: string };
 
 const semAcento = (valor: unknown) =>
   String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
@@ -336,6 +341,10 @@ function AutomacaoOficial() {
   const [consultandoMateriais, setConsultandoMateriais] = useState(false);
   const [imprimindoCarteirinhas, setImprimindoCarteirinhas] = useState(false);
   const [acautelandoColete, setAcautelandoColete] = useState(false);
+  const [anexandoCertificados, setAnexandoCertificados] = useState(false);
+  const [certificados, setCertificados] = useState<Record<string, File>>({});
+  const [problemasCertificados, setProblemasCertificados] = useState<string[]>([]);
+  const [resultadosCertificados, setResultadosCertificados] = useState<ResultadoCertificado[]>([]);
   const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
   const [progressoConsulta, setProgressoConsulta] = useState("");
   const [filtroRg, setFiltroRg] = useState("");
@@ -623,6 +632,7 @@ function AutomacaoOficial() {
         if (Array.isArray(e.fila)) setFila(e.fila.map((l: Linha) => (l.situacao === "executando" ? { ...l, situacao: "aguardando", detalhe: "Interrompido — será retomado." } : l)));
         if (Array.isArray(e.processosSei)) setProcessosSei(e.processosSei);
         if (Array.isArray(e.resultadosSei)) setResultadosSei(e.resultadosSei);
+        if (Array.isArray(e.resultadosCertificados)) setResultadosCertificados(e.resultadosCertificados);
         if (Array.isArray(e.selecionadosSei)) setSelecionadosSei(e.selecionadosSei);
         if (Array.isArray(e.pendencias)) setPendencias(e.pendencias);
         if (Array.isArray(e.fichas)) setFichas(e.fichas);
@@ -644,9 +654,9 @@ function AutomacaoOficial() {
   useEffect(() => {
     if (!restaurado) return;
     try {
-      window.localStorage.setItem(CHAVE_ESTADO, JSON.stringify({ fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao, sessaoMonitor }));
+      window.localStorage.setItem(CHAVE_ESTADO, JSON.stringify({ fila, processosSei, resultadosSei, resultadosCertificados, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao, sessaoMonitor }));
     } catch { /* armazenamento cheio: ignora */ }
-  }, [restaurado, fila, processosSei, resultadosSei, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao, sessaoMonitor]);
+  }, [restaurado, fila, processosSei, resultadosSei, resultadosCertificados, selecionadosSei, pendencias, fichas, rgsConsultados, falhasConsulta, bloco, blocoAssinatura, itens, sessao, sessaoMonitor]);
 
 
   function continuarSessao() {
@@ -658,11 +668,12 @@ function AutomacaoOficial() {
     else if (sessao.tipo === "interno") void incluirBlocoInterno(pendentesSessao);
     else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
     else if (sessao.tipo === "carteirinha") void imprimirCarteirinhas(pendentesSessao);
+    else if (sessao.tipo === "certificados") void anexarCertificadosSei(pendentesSessao);
     else void processarFila(true);
   }
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || imprimindoCarteirinhas || acautelandoColete || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || imprimindoCarteirinhas || acautelandoColete || anexandoCertificados || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
   // O quadro final permanece disponível mesmo após encerrar a sessão de recuperação.
   const ultimoEnvio = useRef(0);
@@ -680,6 +691,10 @@ function AutomacaoOficial() {
     else if (m.tipo === "carteirinha") fontes = m.alvos.map((id) => {
       const r = resultadosCarteirinha.find((x) => x.rg === id);
       return { id, dados: { RG: id, Situação: r ? (r.ok ? "Impressa (2 vias)" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
+    });
+    else if (m.tipo === "certificados") fontes = m.alvos.map((id) => {
+      const r = resultadosCertificados.find((x) => x.rg === id);
+      return { id, dados: { RG: id, Autorização: r?.autorizacao ?? "", Arquivo: r?.arquivo ?? "", Situação: r ? (r.ok ? "Anexado" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
     });
     else fontes = m.alvos.map((id) => {
       const r = resultadosSei.find((x) => chaveSei(x.processo) === chaveSei(id));
@@ -706,7 +721,7 @@ function AutomacaoOficial() {
       });
     }, Math.max(0, 1500 - (Date.now() - ultimoEnvio.current)));
     return () => window.clearTimeout(timer);
-  }, [restaurado, sessaoMonitor, sessao, fila, fichas, falhasConsulta, resultadosSei, resultadosCarteirinha, automacaoAtiva]);
+  }, [restaurado, sessaoMonitor, sessao, fila, fichas, falhasConsulta, resultadosSei, resultadosCarteirinha, resultadosCertificados, automacaoAtiva]);
 
   /** Interrompe qualquer automação em andamento. */
   function pararAutomacao() {
@@ -1677,6 +1692,122 @@ function AutomacaoOficial() {
     if (ok) toast.success(`${ok} colete(s) ${resultadoAcao}.`);
   }
 
+  function carregarCertificadosSei(event: ChangeEvent<HTMLInputElement>) {
+    const arquivos = [...(event.target.files ?? [])];
+    event.target.value = "";
+    if (!arquivos.length) return;
+    const indice = indexarNomesCertificados(arquivos.map((arquivo) => arquivo.name));
+    const grandes = arquivos.filter((arquivo) => arquivo.size > 20 * 1024 * 1024).map((arquivo) => `${arquivo.name} (maior que 20 MB)`);
+    const vazios = arquivos.filter((arquivo) => arquivo.size === 0).map((arquivo) => `${arquivo.name} (arquivo vazio)`);
+    setProblemasCertificados([
+      ...indice.invalidos.map((nome) => `${nome}: o nome deve conter um único RG e terminar em .pdf`),
+      ...indice.duplicados.map((nome) => `${nome}: RG repetido; remova o arquivo duplicado`),
+      ...grandes,
+      ...vazios,
+    ]);
+    const selecionados: Record<string, File> = {};
+    for (const arquivo of arquivos) {
+      const rg = rgDoNomeCertificado(arquivo.name);
+      if (!rg || indice.porRg.get(rg) !== arquivo.name || arquivo.size === 0 || arquivo.size > 20 * 1024 * 1024) continue;
+      selecionados[rg] = arquivo;
+    }
+    setCertificados(selecionados);
+    const total = Object.keys(selecionados).length;
+    if (total) toast.success(`${total} certificado(s) PDF associado(s) pelo RG.`);
+    else toast.error("Nenhum PDF válido. Use nomes como 101540.pdf.");
+  }
+
+  /** Anexa um PDF por RG no processo encontrado pela autorização, sem abrir o seletor do Windows. */
+  async function anexarCertificadosSei(lista?: string[]) {
+    const alvos = lista
+      ? fila.filter((linha) => lista.includes(linha.rg.replace(/\D/g, "")))
+      : fila.filter((linha) => linha.selecionada && linha.rg);
+    if (!alvos.length) {
+      toast.error("Selecione na planilha os policiais que receberão os certificados.");
+      return;
+    }
+    if (problemasCertificados.length) {
+      toast.error("Corrija os arquivos duplicados ou inválidos antes de anexar.");
+      return;
+    }
+    const comPdf = alvos.filter((linha) => certificados[linha.rg.replace(/\D/g, "")]);
+    if (!comPdf.length) {
+      toast.error(lista ? "Após recarregar a página, carregue novamente os PDFs para continuar." : "Carregue os PDFs nomeados com os RGs dos policiais selecionados.");
+      return;
+    }
+    if (!lista && !window.confirm(`Anexar certificados no SEI para ${comPdf.length} policial(is)? O processo será reaberto se estiver concluído.`)) return;
+
+    liberarParada();
+    setAnexandoCertificados(true);
+    const resultados = lista ? [...resultadosCertificados] : [];
+    setResultadosCertificados([...resultados]);
+    iniciarSessao("certificados", alvos.map((linha) => linha.rg.replace(/\D/g, "")), !!lista);
+    const registrarResultado = (resultado: ResultadoCertificado) => {
+      const indice = resultados.findIndex((item) => item.rg === resultado.rg);
+      if (indice >= 0) resultados[indice] = resultado;
+      else resultados.push(resultado);
+      setResultadosCertificados([...resultados]);
+    };
+
+    try {
+      for (let i = 0; i < alvos.length; i += 1) {
+        if (parar.current) break;
+        const linha = alvos[i];
+        if (!linha) continue;
+        const rg = linha.rg.replace(/\D/g, "");
+        const arquivo = certificados[rg];
+        if (!arquivo) {
+          registrarResultado({ rg, autorizacao: "", arquivo: "", ok: false, detalhe: "PDF correspondente ao RG não carregado." });
+          atualizarMonitor(rg, "Erro");
+          continue;
+        }
+        atualizarMonitor(rg, "Executando");
+        setProgressoConsulta(`Certificado do RG ${rg} (${i + 1} de ${alvos.length})...`);
+        let autorizacaoAtual = "";
+        try {
+          autorizacaoAtual = autorizacaoDoCertificado(linha.autorizacao || autorizacoesPorRg[rg] || "");
+          if (!autorizacaoAtual) {
+            setProgressoConsulta(`Copiando a autorização do RG ${rg} no SisMatBel...`);
+            const fichaAtual = await rodar({ rg, arma: null, municao: null, colete: null, detalhes: true });
+            autorizacaoAtual = autorizacaoDoCertificado("", fichaAtual.ficha);
+          }
+          if (!autorizacaoAtual) throw new Error("Nenhuma autorização encontrada na planilha ou na ficha do SisMatBel.");
+          setProgressoConsulta(`Anexando ${arquivo.name} no processo da autorização ${autorizacaoAtual}...`);
+          const base64 = await certificadoEmBase64(arquivo);
+          const resposta = await enviar({
+            type: "SEI_ANEXAR_CERTIFICADO",
+            payload: { rg, autorizacao: autorizacaoAtual, base64 },
+          });
+          const detalhe = resposta.jaIncluido
+            ? `O Anexo ${rg}.pdf já existia no processo ${resposta.processo ?? "localizado"}; nada foi duplicado.`
+            : `Anexo ${rg}.pdf salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`;
+          registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: true, detalhe });
+          marcarFeito(rg);
+          atualizarMonitor(rg, "Concluído");
+        } catch (error) {
+          const motivo = error instanceof Error ? error.message : "Falha ao anexar o certificado.";
+          registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: false, detalhe: motivo });
+          atualizarMonitor(rg, "Erro");
+          toast.error(`RG ${rg}: ${motivo}`);
+        }
+      }
+    } finally {
+      finalizarSessao();
+      const daExecucao = alvos.map((linha) => resultados.find((item) => item.rg === linha.rg.replace(/\D/g, ""))).filter((item): item is ResultadoCertificado => Boolean(item));
+      const ok = daExecucao.filter((item) => item.ok).length;
+      void gravarHistorico(
+        "execucao",
+        NOMES_SESSAO.certificados,
+        `${ok} de ${alvos.length} certificado(s) anexado(s) ou já existente(s).`,
+        daExecucao.map((item) => ({ id: item.rg, rg: item.rg, ok: item.ok, status: item.ok ? "Completo" as const : "Erro" as const, detalhe: `Autorização ${item.autorizacao || "não encontrada"} — ${item.detalhe}` })),
+      );
+      if (parar.current) liberarParada();
+      setProgressoConsulta(`Certificados finalizados — ${ok} de ${alvos.length} anexado(s) ou já existente(s).`);
+      setAnexandoCertificados(false);
+      if (ok) toast.success(`${ok} certificado(s) processado(s) no SEI.`);
+    }
+  }
+
   function baixarConsulta() {
     const cabecalho = [
       "Ordem", "Situacao da cautela", "RG", "Nome", "Graduacao",
@@ -2262,6 +2393,64 @@ function AutomacaoOficial() {
           </section>
         </details>
 
+
+        <details open className="surface-panel group xl:col-span-2">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
+            <div>
+              <h2 className="font-display text-2xl uppercase">Anexar certificados no SEI</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Agendamento de colete: um PDF por RG, anexado ao processo da autorização.</p>
+            </div>
+            <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <section className="space-y-5 border-t border-border p-6">
+            <div className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-end">
+              <div className="space-y-2">
+                <Label>Certificados em PDF (selecione vários de uma vez)</Label>
+                <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/20 p-4 text-center text-sm text-muted-foreground">
+                  <Upload className="size-5" />
+                  <span className="underline">Carregar certificados (PDFs)</span>
+                  <span className="text-xs">Exemplos: 101540.pdf, 64651.pdf — máximo de 20 MB por arquivo.</span>
+                  <input type="file" accept=".pdf,application/pdf" multiple className="hidden" onChange={carregarCertificadosSei} disabled={anexandoCertificados} />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => anexarCertificadosSei()} disabled={automacaoAtiva || conectada !== true || !Object.keys(certificados).length} className="gap-2">
+                  {anexandoCertificados ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                  Anexar certificados no SEI
+                </Button>
+                <Button variant="outline" onClick={() => { setCertificados({}); setProblemasCertificados([]); setResultadosCertificados([]); }} disabled={anexandoCertificados}>Limpar</Button>
+              </div>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Usa os policiais marcados na <strong className="text-foreground">Lista em Excel</strong>. Se faltar a autorização, abre a ficha no SisMatBel e copia a autorização do colete ou da arma.
+              O documento será <strong className="text-foreground">Anexo</strong>, nato-digital, com o RG no Nome na Árvore, data de hoje e acesso restrito por Controle Interno (Art. 26, § 3º, da Lei nº 10.180/2001).
+            </p>
+            <Alert>
+              <CircleAlert className="size-4" />
+              <AlertTitle>{Object.keys(certificados).length} PDF(s) carregado(s)</AlertTitle>
+              <AlertDescription>Os arquivos ficam somente nesta página e não são enviados ao banco. Se recarregar a página, carregue os PDFs novamente antes de continuar.</AlertDescription>
+            </Alert>
+            {problemasCertificados.length > 0 && (
+              <Alert variant="destructive"><CircleAlert className="size-4" /><AlertTitle>Corrija os arquivos antes de executar</AlertTitle><AlertDescription><ul className="list-disc space-y-1 pl-5">{problemasCertificados.map((problema) => <li key={problema}>{problema}</li>)}</ul></AlertDescription></Alert>
+            )}
+            {Object.keys(certificados).length > 0 && (
+              <div className="max-h-44 overflow-auto rounded-md border border-border">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-muted text-left font-display uppercase"><tr><th className="px-3 py-2">RG</th><th className="px-3 py-2">Arquivo</th><th className="px-3 py-2">Tamanho</th></tr></thead>
+                  <tbody>{Object.entries(certificados).map(([rgCertificado, arquivo]) => <tr key={rgCertificado} className="border-t border-border"><td className="px-3 py-2">{rgCertificado}</td><td className="px-3 py-2">{arquivo.name}</td><td className="px-3 py-2 text-muted-foreground">{Math.ceil(arquivo.size / 1024)} KB</td></tr>)}</tbody>
+                </table>
+              </div>
+            )}
+            {resultadosCertificados.length > 0 && (
+              <div className="max-h-64 overflow-auto rounded-md border border-border">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-muted text-left font-display uppercase"><tr><th className="px-3 py-2">#</th><th className="px-3 py-2">RG</th><th className="px-3 py-2">Autorização</th><th className="px-3 py-2">Situação</th><th className="px-3 py-2">Detalhe</th></tr></thead>
+                  <tbody>{resultadosCertificados.map((resultado, indice) => <tr key={`${resultado.rg}-${indice}`} className="border-t border-border"><td className="px-3 py-2">{indice + 1}</td><td className="px-3 py-2">{resultado.rg}</td><td className="px-3 py-2">{resultado.autorizacao || "—"}</td><td className={`px-3 py-2 ${resultado.ok ? "text-success" : "text-destructive"}`}>{resultado.ok ? "Anexado" : "Erro"}</td><td className="px-3 py-2 text-muted-foreground">{resultado.detalhe}</td></tr>)}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </details>
 
         <details open className="surface-panel group xl:col-span-2">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">

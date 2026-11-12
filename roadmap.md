@@ -1,5 +1,9 @@
 # Otimização da extensão SEI
 
+- [x] Carregar certificados PDF por RG e anexá-los no processo SEI correspondente à autorização, reabrindo o processo quando necessário.
+- [x] Preencher o documento externo como Anexo, com data atual, RG, nato-digital e acesso restrito pelo Art. 26, salvar e registrar o resultado por policial; histórico, monitoramento, retomada e prevenção de duplicidade incluídos.
+- [x] Extensão 3.9.0: 62 testes aprovados, typecheck/build OK, ZIP íntegro e fluxo completo validado no Chrome com SEI simulado usando o pacote extraído. SEI real e tela autenticada não validados porque não havia conta de teste autorizada para a conta solicitante.
+
 - [x] Corrigir Imprimir Carteirinha: a extensão 3.7.3 aceita a grafia real do SisMatBel ("Imprimir Carterinha", sem o "i"), variantes em rótulo/onclick/href e o botão ao lado de Imprimir Certificado; 6 testes novos (49 no total) e ZIP 3.7.3 conferidos. Impressão real no SisMatBel não validada.
 
 - [x] Impressão de carteirinhas em 2 vias automáticas: extensão 3.7.0 abre a ficha do RG, clica em Imprimir Carteirinha, duplica o conteúdo com quebra de página, aciona a impressão e fecha a aba; tela com botão no painel de consulta, resultados por RG, histórico, monitoramento e retomada. Testes da extensão e typecheck aprovados; impressão real no SisMatBel não validada.

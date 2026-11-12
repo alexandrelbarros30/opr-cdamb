@@ -1,0 +1,333 @@
+// Anexa o certificado PDF ao processo localizado pela autorização.
+// O PDF chega somente para a operação atual: não é gravado no armazenamento da extensão.
+const CERT_SEI_HOST = "sei.rj.gov.br";
+const certSeiEspera = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function certSeiExecutar(tabId, func, args = []) {
+  const respostas = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    world: "MAIN",
+    args,
+    func,
+  });
+  return respostas.map((item) => item.result).filter(Boolean);
+}
+
+function certSeiTexto(valor) {
+  return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+}
+
+async function certSeiPesquisar(tabId, autorizacao) {
+  const enviado = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    args: [autorizacao],
+    func: (numero) => {
+      const seletores = [
+        "#txtPesquisaRapida", "input[name=txtPesquisaRapida]",
+        "input[id*=PesquisaRapida i]", "input[name*=PesquisaRapida i]",
+        "input[type=text][placeholder*=Pesquis i]", "input[type=search]",
+      ];
+      const campo = seletores.map((s) => document.querySelector(s)).find(Boolean);
+      if (!campo) return { ok: false, error: "Não encontrei o campo Pesquisar do SEI." };
+      campo.focus();
+      campo.value = numero;
+      campo.dispatchEvent(new Event("input", { bubbles: true }));
+      campo.dispatchEvent(new Event("change", { bubbles: true }));
+      const form = campo.form || campo.closest("form");
+      const escopo = form || campo.parentElement || document;
+      const lupa = escopo.querySelector("#spnPesquisaRapida, #imgPesquisaRapida, [id*=PesquisaRapida i] img, img[title*=Pesquisa i], a[title*=Pesquisa i], button[title*=Pesquisa i], input[type=image], button[type=submit]");
+      if (lupa) (lupa.closest("a,button") || lupa).click();
+      else if (form) {
+        try { form.requestSubmit ? form.requestSubmit() : form.submit(); }
+        catch (_) { form.submit(); }
+      } else {
+        for (const tipo of ["keydown", "keypress", "keyup"]) {
+          campo.dispatchEvent(new KeyboardEvent(tipo, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+        }
+      }
+      return { ok: true };
+    },
+  });
+  const resultado = enviado?.[0]?.result;
+  if (!resultado?.ok) throw new Error(resultado?.error || "Não consegui enviar a pesquisa da autorização no SEI.");
+
+  let clicouResultado = false;
+  const limite = Date.now() + 35000;
+  while (Date.now() < limite) {
+    const abertos = await certSeiExecutar(tabId, () => {
+      const texto = document.body?.innerText || "";
+      const processo = texto.match(/SEI-?\s*\d{5,7}[-.]?\d{0,7}\/\d{5,7}\/\d{4}/i)?.[0] || "";
+      if (/procedimento_trabalhar/i.test(location.href) && processo) return { ok: true, processo };
+      return null;
+    }).catch(() => []);
+    const aberto = abertos.find((item) => item.ok);
+    if (aberto) return aberto.processo;
+
+    if (!clicouResultado) {
+      const cliques = await certSeiExecutar(tabId, () => {
+        const link = [...document.querySelectorAll("a[href]")].find((a) =>
+          /procedimento_trabalhar|procedimento_visualizar/i.test(a.href) &&
+          /SEI-?|\d+\/\d+\/\d{4}/i.test(a.textContent || a.title || ""));
+        if (!link) return null;
+        link.click();
+        return { ok: true };
+      }).catch(() => []);
+      clicouResultado = cliques.some((item) => item.ok);
+    }
+    await certSeiEspera(500);
+  }
+  throw new Error(`A autorização ${autorizacao} não abriu um processo no SEI.`);
+}
+
+async function certSeiAnexoExistente(tabId, rg) {
+  const respostas = await certSeiExecutar(tabId, (numeroRg) => {
+    const norm = (v) => String(v || "").replace(/\s+/g, " ").trim();
+    const encontrado = [...document.querySelectorAll("a,span")].some((el) => {
+      const texto = norm(el.textContent);
+      const titulo = norm(el.getAttribute?.("title"));
+      return texto === numeroRg || titulo === numeroRg || new RegExp(`^Anexo\\s*[-:]?\\s*${numeroRg}$`, "i").test(texto);
+    });
+    return encontrado ? { ok: true } : null;
+  }, [rg]).catch(() => []);
+  return respostas.some((item) => item.ok);
+}
+
+async function certSeiAbrirFormulario(tabId) {
+  let reaberturaAcionada = false;
+  let inclusaoAcionada = false;
+  const limite = Date.now() + 40000;
+  while (Date.now() < limite && !inclusaoAcionada) {
+    const acoes = await certSeiExecutar(tabId, (podeReabrir) => {
+      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img,[onclick]")];
+      const rotulo = (el) => norm([el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"), el.closest("a")?.title].filter(Boolean).join(" "));
+      const acao = (el) => norm(`${rotulo(el)} ${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""}`);
+      const liberarDialogos = () => {
+        const alertaOriginal = window.alert;
+        const confirmacaoOriginal = window.confirm;
+        window.alert = (mensagem) => { window.__certSeiUltimoAlerta = String(mensagem || ""); };
+        window.confirm = () => true;
+        setTimeout(() => { window.alert = alertaOriginal; window.confirm = confirmacaoOriginal; }, 10000);
+      };
+      const incluir = controles.find((el) => /incluir documento/.test(rotulo(el)) || /documento_escolher_tipo/.test(acao(el)));
+      if (incluir) {
+        liberarDialogos();
+        (incluir.closest("a,button") || incluir).click();
+        return { ok: true, acao: "incluir" };
+      }
+      const reabrir = controles.find((el) => /reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/.test(acao(el)));
+      if (reabrir && podeReabrir) {
+        liberarDialogos();
+        (reabrir.closest("a,button") || reabrir).click();
+        return { ok: true, acao: "reabrir" };
+      }
+      return null;
+    }, [!reaberturaAcionada]).catch(() => []);
+    const acao = acoes.find((item) => item.ok);
+    if (acao?.acao === "incluir") inclusaoAcionada = true;
+    if (acao?.acao === "reabrir") reaberturaAcionada = true;
+    if (!inclusaoAcionada) await certSeiEspera(500);
+  }
+  if (!inclusaoAcionada) throw new Error("O processo não abriu ou não encontrei Incluir Documento/Reabrir Processo.");
+
+  let externoAcionado = false;
+  const limiteExterno = Date.now() + 25000;
+  while (Date.now() < limiteExterno && !externoAcionado) {
+    const respostas = await certSeiExecutar(tabId, () => {
+      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const externo = [...document.querySelectorAll("a,button,li,td")].find((el) => norm(el.textContent) === "externo");
+      if (!externo) return null;
+      (externo.closest("a,button") || externo).click();
+      return { ok: true };
+    }).catch(() => []);
+    externoAcionado = respostas.some((item) => item.ok);
+    if (!externoAcionado) await certSeiEspera(400);
+  }
+  if (!externoAcionado) throw new Error("Não encontrei a opção Externo em Incluir Documento.");
+
+  const limiteFormulario = Date.now() + 25000;
+  while (Date.now() < limiteFormulario) {
+    const pronto = await certSeiExecutar(tabId, () =>
+      /Registrar Documento Externo/i.test(document.body?.innerText || "") ? { ok: true } : null).catch(() => []);
+    if (pronto.some((item) => item.ok)) return;
+    await certSeiEspera(400);
+  }
+  throw new Error("A tela Registrar Documento Externo não abriu.");
+}
+
+async function certSeiPreencherEAnexar(tabId, payload) {
+  const respostas = await certSeiExecutar(tabId, (dados) => {
+    try {
+      if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) return null;
+      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const disparar = (el) => {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const preencher = (el, valor) => {
+        if (!el) return false;
+        el.focus();
+        el.value = valor;
+        disparar(el);
+        return true;
+      };
+      const selecionarTexto = (select, predicado) => {
+        const opcao = [...select.options].find((item) => predicado(norm(item.textContent)));
+        if (!opcao) return false;
+        select.value = opcao.value;
+        disparar(select);
+        return true;
+      };
+      const tipo = document.querySelector("#selTipoDocumento, select[name*=TipoDocumento i], select[id*=TipoDocumento i]");
+      if (!tipo || !selecionarTexto(tipo, (texto) => texto === "anexo")) return { ok: false, error: "Não consegui escolher o tipo Anexo." };
+
+      const hoje = new Date();
+      const data = `${String(hoje.getDate()).padStart(2, "0")}/${String(hoje.getMonth() + 1).padStart(2, "0")}/${hoje.getFullYear()}`;
+      if (!preencher(document.querySelector("#txtDataDocumento, input[name*=DataDocumento i], input[id*=DataDocumento i]"), data)) {
+        return { ok: false, error: "Não encontrei a Data do Documento." };
+      }
+      if (!preencher(document.querySelector("#txtNomeArvore, input[name*=NomeArvore i], input[id*=NomeArvore i]"), dados.rg)) {
+        return { ok: false, error: "Não encontrei o campo Nome na Árvore." };
+      }
+
+      const radioPorTexto = (expressao, seletores) => {
+        const direto = document.querySelector(seletores);
+        if (direto) return direto;
+        const labels = [...document.querySelectorAll("label")];
+        const label = labels.find((el) => expressao.test(norm(el.textContent)));
+        if (label) return (label.htmlFor && document.getElementById(label.htmlFor)) || label.querySelector("input[type=radio]");
+        return [...document.querySelectorAll("input[type=radio]")].find((radio) => expressao.test(norm(radio.parentElement?.textContent)));
+      };
+      const nato = radioPorTexto(/^nato-?digital$/, "#optNatoDigital, #rdoNatoDigital, input[name*=Formato i][value=N]");
+      if (!nato) return { ok: false, error: "Não encontrei o formato Nato-digital." };
+      nato.checked = true;
+      nato.click();
+      disparar(nato);
+      const restrito = radioPorTexto(/^restrito$/, "#optRestrito, #rdoRestrito, input[name*=NivelAcesso i][value=R]");
+      if (!restrito) return { ok: false, error: "Não encontrei o nível de acesso Restrito." };
+      restrito.checked = true;
+      restrito.click();
+      disparar(restrito);
+
+      const hipotese = document.querySelector("#selHipoteseLegal, select[name*=HipoteseLegal i], select[id*=HipoteseLegal i]");
+      if (!hipotese || !selecionarTexto(hipotese, (texto) => /controle interno/.test(texto) && /art\. 26/.test(texto) && /10\.180\/2001/.test(texto))) {
+        return { ok: false, error: "Não encontrei Controle Interno (Art. 26, § 3º, da Lei nº 10.180/2001)." };
+      }
+
+      const entrada = [...document.querySelectorAll("input[type=file]")].find((el) => /pdf/i.test(el.accept || "")) || document.querySelector("input[type=file]");
+      if (!entrada) return { ok: false, error: "Não encontrei o campo Anexar Arquivo." };
+      const binario = atob(dados.base64);
+      const bytes = new Uint8Array(binario.length);
+      for (let i = 0; i < binario.length; i += 1) bytes[i] = binario.charCodeAt(i);
+      const arquivo = new File([bytes], dados.nomeArquivo, { type: "application/pdf", lastModified: Date.now() });
+      const transferencia = new DataTransfer();
+      transferencia.items.add(arquivo);
+      entrada.files = transferencia.files;
+      disparar(entrada);
+      return { ok: true };
+    } catch (erro) {
+      return { ok: false, error: String(erro?.message || erro) };
+    }
+  }, [payload]);
+  const resultado = respostas.find((item) => item.ok || item.error);
+  if (!resultado?.ok) throw new Error(resultado?.error || "Não consegui preencher o documento externo.");
+}
+
+async function certSeiAguardarAnexo(tabId, nomeArquivo) {
+  const limite = Date.now() + 60000;
+  while (Date.now() < limite) {
+    const respostas = await certSeiExecutar(tabId, (nome) => {
+      if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) return null;
+      const texto = document.body.innerText || "";
+      const norm = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const quantidade = Number(norm.match(/Lista de Anexos\s*\((\d+)\s*registro/i)?.[1] || 0);
+      const nomeVisivel = texto.includes(nome);
+      const enviando = /enviando|carregando arquivo|aguarde.*upload/i.test(norm);
+      if ((quantidade > 0 || (nomeVisivel && !/Lista de Anexos \(0 registros/i.test(norm))) && !enviando) return { ok: true };
+      return { ok: false };
+    }, [nomeArquivo]).catch(() => []);
+    if (respostas.some((item) => item.ok)) return;
+    await certSeiEspera(500);
+  }
+  throw new Error("O PDF não apareceu na Lista de Anexos; o documento não foi salvo.");
+}
+
+async function certSeiSalvar(tabId, rg) {
+  const cliques = await certSeiExecutar(tabId, () => {
+    if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) return null;
+    const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    const salvar = [...document.querySelectorAll("button,input[type=button],input[type=submit],a,[role=button]")].find((el) => norm(el.textContent || el.value || el.title) === "salvar");
+    if (!salvar) return { ok: false, error: "Não encontrei o botão Salvar." };
+    const alertaOriginal = window.alert;
+    const confirmacaoOriginal = window.confirm;
+    window.alert = (mensagem) => { window.__certSeiUltimoAlerta = String(mensagem || ""); };
+    window.confirm = () => true;
+    setTimeout(() => { window.alert = alertaOriginal; window.confirm = confirmacaoOriginal; }, 10000);
+    salvar.click();
+    return { ok: true };
+  }).catch(() => []);
+  if (!cliques.some((item) => item.ok)) throw new Error(cliques.find((item) => item.error)?.error || "Não consegui acionar Salvar.");
+
+  const limite = Date.now() + 40000;
+  while (Date.now() < limite) {
+    const respostas = await certSeiExecutar(tabId, (numeroRg) => {
+      const texto = document.body?.innerText || "";
+      if (/Registrar Documento Externo/i.test(texto)) return null;
+      const processo = texto.match(/SEI-?\s*\d{5,7}[-.]?\d{0,7}\/\d{5,7}\/\d{4}/i)?.[0] || "";
+      const anexo = [...document.querySelectorAll("a,span")].some((el) => String(el.textContent || "").trim() === numeroRg);
+      if (processo && anexo) return { ok: true, processo };
+      return null;
+    }, [rg]).catch(() => []);
+    const salvo = respostas.find((item) => item.ok);
+    if (salvo) return salvo.processo;
+    await certSeiEspera(500);
+  }
+  throw new Error("O SEI não confirmou o Anexo com o RG na árvore do processo.");
+}
+
+async function anexarCertificadoSei(payload) {
+  const rg = String(payload?.rg || "").replace(/\D/g, "");
+  const autorizacao = String(payload?.autorizacao || "").replace(/\D/g, "");
+  const base64 = String(payload?.base64 || "");
+  const nomeArquivo = `${rg}.pdf`;
+  if (!/^\d{5,6}$/.test(rg)) throw new Error("RG do certificado inválido.");
+  if (!/^\d{7,10}$/.test(autorizacao)) throw new Error(`Autorização inválida para o RG ${rg}.`);
+  if (!base64) throw new Error(`O PDF do RG ${rg} está vazio.`);
+
+  const tabs = await chrome.tabs.query({});
+  const origem = tabs.find((tab) => {
+    try { return new URL(tab.url || "").hostname === CERT_SEI_HOST && tab.active; }
+    catch { return false; }
+  }) || tabs.find((tab) => {
+    try { return new URL(tab.url || "").hostname === CERT_SEI_HOST; }
+    catch { return false; }
+  });
+  if (!origem?.id) throw new Error("Abra o SEI no Chrome e faça login antes de anexar os certificados.");
+
+  const tab = await chrome.tabs.duplicate(origem.id);
+  if (!tab.id) throw new Error("Não consegui abrir a aba de trabalho do SEI.");
+  try {
+    const inicio = Date.now();
+    while (Date.now() - inicio < 30000) {
+      const atual = await chrome.tabs.get(tab.id).catch(() => null);
+      if (atual?.status === "complete") break;
+      await certSeiEspera(300);
+    }
+    const processoPesquisado = await certSeiPesquisar(tab.id, autorizacao);
+    if (await certSeiAnexoExistente(tab.id, rg)) {
+      await chrome.tabs.remove(tab.id).catch(() => {});
+      return { processo: processoPesquisado, jaIncluido: true };
+    }
+    await certSeiAbrirFormulario(tab.id);
+    await certSeiPreencherEAnexar(tab.id, { rg, base64, nomeArquivo });
+    await certSeiAguardarAnexo(tab.id, nomeArquivo);
+    const processo = await certSeiSalvar(tab.id, rg);
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    return { processo: processo || processoPesquisado, jaIncluido: false };
+  } catch (erro) {
+    // Em caso de erro a aba fica aberta para o operador conferir a etapa exata.
+    throw new Error(erro?.message || "Não foi possível anexar o certificado.");
+  }
+}
+
