@@ -343,6 +343,7 @@ function AutomacaoOficial() {
   const [acautelandoColete, setAcautelandoColete] = useState(false);
   const [anexandoCertificados, setAnexandoCertificados] = useState(false);
   const [certificados, setCertificados] = useState<Record<string, File>>({});
+  const [rgsCertificados, setRgsCertificados] = useState("");
   const [problemasCertificados, setProblemasCertificados] = useState<string[]>([]);
   const [resultadosCertificados, setResultadosCertificados] = useState<ResultadoCertificado[]>([]);
   const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
@@ -1719,11 +1720,14 @@ function AutomacaoOficial() {
 
   /** Anexa um PDF por RG no processo encontrado pela autorização, sem abrir o seletor do Windows. */
   async function anexarCertificadosSei(lista?: string[]) {
-    const alvos = lista
-      ? fila.filter((linha) => lista.includes(linha.rg.replace(/\D/g, "")))
-      : fila.filter((linha) => linha.selecionada && linha.rg);
+    const digitados = [...new Set(rgsCertificados.match(/\d[\d.]{3,7}\d/g)?.map((v) => v.replace(/\D/g, "")).filter((v) => v.length >= 5 && v.length <= 6) ?? [])];
+    const rgsAlvo = lista ?? digitados;
+    const alvos = rgsAlvo.map((rg) => {
+      const daPlanilha = fila.find((linha) => linha.rg.replace(/\D/g, "") === rg);
+      return { rg, autorizacao: daPlanilha?.autorizacao ?? "" };
+    });
     if (!alvos.length) {
-      toast.error("Selecione na planilha os policiais que receberão os certificados.");
+      toast.error("Digite ou cole os RGs no campo do painel Anexar certificados no SEI.");
       return;
     }
     if (problemasCertificados.length) {
@@ -2413,8 +2417,16 @@ function AutomacaoOficial() {
                   <input type="file" accept=".pdf,application/pdf" multiple className="hidden" onChange={carregarCertificadosSei} disabled={anexandoCertificados} />
                 </label>
               </div>
+              <div className="space-y-2 lg:col-span-2">
+                <Label>RGs para anexar (um por linha, ou separados por espaço/vírgula)</Label>
+                <Textarea value={rgsCertificados} onChange={(e) => setRgsCertificados(e.target.value)} placeholder={"101540\n113.301\n64651"} className="min-h-24 font-mono text-sm" disabled={anexandoCertificados} />
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setRgsCertificados(Object.keys(certificados).join("\n"))} disabled={anexandoCertificados || !Object.keys(certificados).length}>Usar RGs dos PDFs carregados</Button>
+                  <span>Não depende da planilha: se faltar a autorização, ela é copiada do SisMatBel.</span>
+                </div>
+              </div>
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => anexarCertificadosSei()} disabled={automacaoAtiva || conectada !== true || !Object.keys(certificados).length} className="gap-2">
+                <Button onClick={() => anexarCertificadosSei()} disabled={automacaoAtiva || conectada !== true || !Object.keys(certificados).length || !rgsCertificados.trim()} className="gap-2">
                   {anexandoCertificados ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                   Anexar certificados no SEI
                 </Button>
@@ -2422,7 +2434,7 @@ function AutomacaoOficial() {
               </div>
             </div>
             <p className="text-sm text-muted-foreground">
-              Usa os policiais marcados na <strong className="text-foreground">Lista em Excel</strong>. Se faltar a autorização, abre a ficha no SisMatBel e copia a autorização do colete ou da arma.
+              Usa somente os RGs digitados acima. Se faltar a autorização, abre a ficha no SisMatBel e copia a autorização do colete ou da arma.
               O documento será <strong className="text-foreground">Anexo</strong>, nato-digital, com o RG no Nome na Árvore, data de hoje e acesso restrito por Controle Interno (Art. 26, § 3º, da Lei nº 10.180/2001).
             </p>
             <Alert>
