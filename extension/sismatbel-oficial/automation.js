@@ -403,7 +403,11 @@
     await clickTab("ARMAS");
     const armas = linhasDaTabela("Armas Acauteladas", "Arma Acautelada", "Armas Acauteladas do Policial").map((item) => ({
       cautela: pegar(item, "CAUTELA"),
-      numero: pegar(item, "ARMA"),
+      numero: pegar(item, "N ARMA", "SERIE", "ARMA"),
+      especie: pegar(item, "ESPECIE", "TIPO"),
+      marca: pegar(item, "MARCA", "FABRICANTE"),
+      modelo: pegar(item, "MODELO"),
+      calibre: pegar(item, "CALIBRE"),
       autorizacao: pegar(item, "AUTORIZACAO"),
       data: pegar(item, "DATA"),
       validade: pegar(item, "VALIDADE"),

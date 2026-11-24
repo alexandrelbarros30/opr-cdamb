@@ -35,7 +35,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.9.1";
+const EXTENSAO_VERSAO = "3.9.2";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -61,7 +61,7 @@ type Ficha = {
   opm: string;
   comportamento?: string;
   sitSanitaria?: string;
-  armas: { cautela: string; numero: string; autorizacao: string; data: string; validade: string }[];
+  armas: { cautela: string; numero: string; autorizacao: string; data: string; validade: string; especie?: string; marca?: string; modelo?: string; calibre?: string }[];
   municoes: { cautela: string; lote: string; calibre: string; quantidade: string; data: string; validade: string }[];
   coletes: { cautela: string; numero: string; autorizacao: string; data: string; validade: string }[];
 };
@@ -72,6 +72,9 @@ type LinhaConsulta = {
   gh: string;
   arma: string;
   calibreArma: string;
+  especieArma: string;
+  marcaArma: string;
+  modeloArma: string;
   autorizacaoArma: string;
   cautelaArma: string;
   dataArma: string;
@@ -90,6 +93,18 @@ function dataIso(valor: string) {
   return partes ? `${partes[3]}-${partes[2]}-${partes[1]}` : "";
 }
 
+const MARCAS = ["BERETTA", "TAURUS", "GLOCK", "IMBEL", "CBC", "SIG SAUER", "S&W", "COLT", "FN", "HK"];
+/** Espécie, marca, modelo e calibre: usa colunas próprias da ficha ou decompõe "Pistola Beretta APX". */
+export function descreverArma(a?: { especie?: string; marca?: string; modelo?: string; calibre?: string }) {
+  const texto = (a?.modelo ?? "").trim();
+  const palavras = texto.split(/\s+/).filter(Boolean);
+  const especie = a?.especie?.trim() || (/^(PISTOLA|REVOLVER|REVÓLVER|FUZIL|CARABINA|ESPINGARDA|SUBMETRALHADORA)$/i.test(palavras[0] ?? "") ? palavras[0]! : "");
+  const resto = especie && !a?.especie ? palavras.slice(1).join(" ") : texto;
+  const marca = a?.marca?.trim() || MARCAS.find((m) => resto.toUpperCase().includes(m)) || "";
+  const modelo = marca && !a?.marca ? resto.replace(new RegExp(marca.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "").trim() : resto;
+  return { especieArma: especie, marcaArma: marca, modeloArma: modelo, calibreArma: a?.calibre?.trim() ?? "" };
+}
+
 /** Uma linha por policial: arma + munição + colete lado a lado. */
 function linhaDaFicha(ficha: Ficha): LinhaConsulta {
   const arma = (ficha.armas ?? [])[0];
@@ -104,7 +119,7 @@ function linhaDaFicha(ficha: Ficha): LinhaConsulta {
     nome: ficha.nome,
     gh: ficha.gh,
     arma: arma?.numero ?? "",
-    calibreArma: "",
+    ...descreverArma(arma),
     autorizacaoArma: arma?.autorizacao ?? "",
     cautelaArma: arma?.cautela ?? "",
     dataArma: arma?.data ?? "",
@@ -1814,16 +1829,16 @@ function AutomacaoOficial() {
 
   function baixarConsulta() {
     const cabecalho = [
-      "Ordem", "Situacao da cautela", "RG", "Nome", "Graduacao",
-      "Arma", "Calibre", "Autorizacao (arma)", "Cautela (arma)", "Data da cautela (arma)",
-      "Municao (lote)", "Calibre (municao)", "Quantidade",
-      "Colete", "Autorizacao (colete)", "Cautela (colete)", "Data da cautela (colete)",
+      "Ordem", "Situacao da cautela", "Carteirinha (RG)", "Graduacao", "Nome", "Emissao",
+      "N Cautela (arma)", "Autorizacao", "Especie", "Modelo", "Marca", "N Serie", "Calibre (arma)",
+      "Municoes Qtd", "Lote", "Calibre (municao)",
+      "Colete", "N Cautela (colete)", "Autorizacao (colete)", "Emissao (colete)",
     ];
     const linhas = linhasConsulta.map((item) => [
-      item.ordem, item.situacaoTexto, item.rg, item.nome, item.gh,
-      item.arma, item.calibreArma, item.autorizacaoArma, item.cautelaArma, item.dataArma,
-      item.loteMunicao, item.calibreMunicao, item.quantidadeMunicao,
-      item.colete, item.autorizacaoColete, item.cautelaColete, item.dataColete,
+      item.ordem, item.situacaoTexto, item.rg, modoSdPm ? item.gh.replace(/\bAL(?:UNO)?\.?\s*(?:-\s*)?CFP\b/gi, "SD PM") : item.gh, item.nome, item.dataArma || item.dataColete,
+      item.cautelaArma, item.autorizacaoArma || item.autorizacaoColete, item.especieArma, item.modeloArma, item.marcaArma, item.arma, item.calibreArma,
+      item.quantidadeMunicao, item.loteMunicao, item.calibreMunicao,
+      item.colete, item.cautelaColete, item.autorizacaoColete, item.dataColete,
     ]);
     const csv = [cabecalho, ...linhas]
       .map((linha) => linha.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";"))
