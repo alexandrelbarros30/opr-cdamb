@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedAutomacaoOficialRouteImport } from './routes/_authenticated/automacao-oficial'
+import { Route as AuthenticatedCadastroMassaRouteImport } from './routes/_authenticated/cadastro-massa'
 import { Route as AuthenticatedCautelaGuiadaRouteImport } from './routes/_authenticated/cautela-guiada'
 import { Route as AuthenticatedCautelasRouteImport } from './routes/_authenticated/cautelas'
 import { Route as AuthenticatedHistoricoRouteImport } from './routes/_authenticated/historico'
@@ -42,6 +43,12 @@ const AuthenticatedAutomacaoOficialRoute =
   AuthenticatedAutomacaoOficialRouteImport.update({
     id: '/automacao-oficial',
     path: '/automacao-oficial',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedCadastroMassaRoute =
+  AuthenticatedCadastroMassaRouteImport.update({
+    id: '/cadastro-massa',
+    path: '/cadastro-massa',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedCautelaGuiadaRoute =
@@ -101,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
+  '/cadastro-massa': typeof AuthenticatedCadastroMassaRoute
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/historico': typeof AuthenticatedHistoricoRoute
@@ -116,6 +124,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
+  '/cadastro-massa': typeof AuthenticatedCadastroMassaRoute
   '/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/cautelas': typeof AuthenticatedCautelasRoute
   '/historico': typeof AuthenticatedHistoricoRoute
@@ -133,6 +142,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/_authenticated/automacao-oficial': typeof AuthenticatedAutomacaoOficialRoute
+  '/_authenticated/cadastro-massa': typeof AuthenticatedCadastroMassaRoute
   '/_authenticated/cautela-guiada': typeof AuthenticatedCautelaGuiadaRoute
   '/_authenticated/cautelas': typeof AuthenticatedCautelasRoute
   '/_authenticated/historico': typeof AuthenticatedHistoricoRoute
@@ -150,6 +160,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/automacao-oficial'
+    | '/cadastro-massa'
     | '/cautela-guiada'
     | '/cautelas'
     | '/historico'
@@ -165,6 +176,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/automacao-oficial'
+    | '/cadastro-massa'
     | '/cautela-guiada'
     | '/cautelas'
     | '/historico'
@@ -181,6 +193,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/_authenticated/automacao-oficial'
+    | '/_authenticated/cadastro-massa'
     | '/_authenticated/cautela-guiada'
     | '/_authenticated/cautelas'
     | '/_authenticated/historico'
@@ -231,6 +244,13 @@ declare module '@tanstack/react-router' {
       path: '/automacao-oficial'
       fullPath: '/automacao-oficial'
       preLoaderRoute: typeof AuthenticatedAutomacaoOficialRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/cadastro-massa': {
+      id: '/_authenticated/cadastro-massa'
+      path: '/cadastro-massa'
+      fullPath: '/cadastro-massa'
+      preLoaderRoute: typeof AuthenticatedCadastroMassaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/cautela-guiada': {
@@ -308,6 +328,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAutomacaoOficialRoute: typeof AuthenticatedAutomacaoOficialRoute
+  AuthenticatedCadastroMassaRoute: typeof AuthenticatedCadastroMassaRoute
   AuthenticatedCautelaGuiadaRoute: typeof AuthenticatedCautelaGuiadaRoute
   AuthenticatedCautelasRoute: typeof AuthenticatedCautelasRoute
   AuthenticatedHistoricoRoute: typeof AuthenticatedHistoricoRoute
@@ -318,6 +339,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAutomacaoOficialRoute: AuthenticatedAutomacaoOficialRoute,
+  AuthenticatedCadastroMassaRoute: AuthenticatedCadastroMassaRoute,
   AuthenticatedCautelaGuiadaRoute: AuthenticatedCautelaGuiadaRoute,
   AuthenticatedCautelasRoute: AuthenticatedCautelasRoute,
   AuthenticatedHistoricoRoute: AuthenticatedHistoricoRoute,

@@ -40,3 +40,4 @@
 - [x] 3.4.7: fundo transparente retido não segura mais o fechamento nem a pesquisa; confirmação de processo aberto lida pelo quadro principal. Tempo no SEI real ainda não verificado.
 
 - [x] Relatório SEI de acertos/erros (autorização) com Nº pela posição original na lista, exportar CSV e imprimir.
+- [ ] Liberar tela Cadastro em massa ao login 88876 (aguarda conta criada)

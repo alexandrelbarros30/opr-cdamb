@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { History, Home, ListChecks, LogOut, Plug, PlugZap, Radio, Wand2 } from "lucide-react";
+import { History, Home, Layers, ListChecks, LogOut, Plug, PlugZap, Radio, Wand2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
@@ -10,6 +10,7 @@ const itens = [
   { to: "/cautela-guiada", label: "Cadastro guiado", icon: Wand2 },
   { to: "/automacao-oficial", label: "Automação oficial", icon: PlugZap },
   { to: "/monitoramento", label: "Monitoramento ao vivo", icon: Radio },
+  { to: "/cadastro-massa", label: "Cadastro em massa", icon: Layers },
   { to: "/historico", label: "Histórico", icon: History },
   { to: "/cautelas", label: "Cautelas", icon: ListChecks },
   { to: "/integracao", label: "Integração (API)", icon: Plug },
