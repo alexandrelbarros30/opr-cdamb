@@ -404,8 +404,11 @@ function AutomacaoOficial() {
     if (!guias.length) { toast.warning(`Nenhum acautelamento em ${dataDia.split("-").reverse().join("/")} nos relatórios.`); return; }
     setRgsConsulta(guias.map((g) => g.rg).join("\n"));
     setFiltroDe(dataDia); setFiltroAte(dataDia);
-    toast.success(`${guias.length} RG(s) acautelados no dia. Clique em Consultar materiais para extrair cautela e autorização.`);
+    toast.success(`${guias.length} RG(s) acautelados no dia. Extraindo os dados de cada cautela no SisMatBel...`);
+    setBaixarRelatorioAoFim(true);
+    void consultarMateriais(guias.map((g) => g.rg));
   }
+  const [baixarRelatorioAoFim, setBaixarRelatorioAoFim] = useState(false);
   const [buscaFila, setBuscaFila] = useState("");
   const [buscaProcessos, setBuscaProcessos] = useState("");
   const [listaColada, setListaColada] = useState("");
@@ -1887,6 +1890,12 @@ function AutomacaoOficial() {
     URL.revokeObjectURL(url);
   }
 
+  useEffect(() => {
+    if (!baixarRelatorioAoFim || consultandoMateriais) return;
+    setBaixarRelatorioAoFim(false);
+    if (linhasConsulta.length) { baixarConsulta(); toast.success("Relatório do dia baixado com os dados da cautela."); }
+  }, [baixarRelatorioAoFim, consultandoMateriais]);
+
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
   const todasConsulta = (() => {
@@ -2286,7 +2295,7 @@ function AutomacaoOficial() {
 
           <div className="mb-4 rounded-md border border-border p-4">
             <p className="font-display uppercase">Acautelados do dia no SisMatBel</p>
-            <p className="mb-3 text-sm text-muted-foreground">Informe a data e clique em Buscar relatórios: a extensão baixa Armas, Munições e Coletes Acauteladas em XLS do menu Relatórios (deixe o SisMatBel aberto e logado). Os RGs do dia entram na lista abaixo; depois clique em Consultar materiais.</p>
+            <p className="mb-3 text-sm text-muted-foreground">Informe a data e clique em Buscar relatórios: a extensão baixa Armas, Munições e Coletes Acauteladas em XLS do menu Relatórios (deixe o SisMatBel aberto e logado). Em seguida consulta cada RG do dia e baixa automaticamente o relatório com Carteirinha, Graduação, Nome, Emissão, Nº Cautela, Autorização, Espécie, Modelo, Marca, Nº Série, Munições Qtd, Lote, Calibre e Colete.</p>
             <div className="flex flex-wrap items-center gap-3">
               <Input type="date" value={dataDia} onChange={(e) => setDataDia(e.target.value)} className="w-44" aria-label="Data de acautelamento" />
               <Button onClick={baixarRelatoriosDoDia} disabled={baixandoRelatorios} className="gap-2">
