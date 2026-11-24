@@ -8,6 +8,7 @@ import { resultadoMilitar, type DetalheHistorico } from "@/lib/historico-detalhe
 import { imprimirAposColete } from "@/lib/colete-impressao";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { baixarArquivo } from "@/lib/baixar-arquivo";
 import { AppShell } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -186,17 +187,9 @@ function comPrazo<T>(promessa: Promise<T>, ms: number, mensagem: string): Promis
 }
 
 /** Salva um CSV (separador ;) na pasta Downloads do navegador. */
-function salvarCsv(tabela: (string | number)[][], nome: string) {
+function salvarCsv(tabela: (string | number)[][], nome: string, avisar = false) {
   const csv = tabela.map((linha) => linha.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
-  const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = nome;
-  link.style.display = "none";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  baixarArquivo(`\ufeff${csv}`, nome, "text/csv;charset=utf-8", avisar);
 }
 
 type Payload = {
@@ -321,12 +314,7 @@ function exportarRelatorioSei(linhas: ReturnType<typeof linhasRelatorioSei>) {
     ...linhas.map((l) => [l.posicao, l.processo, l.numero, l.rg, l.situacao, l.erro || l.anotacao || ""]),
   ];
   const csv = tabela.map((linha) => linha.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
-  const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "relatorio-sei-autorizacoes.csv";
-  a.click();
-  URL.revokeObjectURL(url);
+  baixarArquivo(`\ufeff${csv}`, "relatorio-sei-autorizacoes.csv", "text/csv;charset=utf-8");
 }
 
 function imprimirRelatorioSei(linhas: ReturnType<typeof linhasRelatorioSei>) {
@@ -573,10 +561,7 @@ function AutomacaoOficial() {
     const cab = ["Ordem", "SEI", "Nome", "RG", "Autorização planilha", "Autorização bloco", "Situação", "Motivo"];
     const linhas = conferencia.map((r) => [r.ordem, r.sei ?? "", r.nome ?? "", r.rg, r.autorizacao, r.autorizacaoBloco, r.situacao, r.motivo]);
     const csv = [cab, ...linhas].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
-    a.download = "conferencia-autorizacoes.csv";
-    a.click();
+    baixarArquivo("\ufeff" + csv, "conferencia-autorizacoes.csv", "text/csv;charset=utf-8");
   }
 
   /** Salva primeiro uma cópia local por usuário; repete gravações sem duplicar execuções. */
@@ -675,20 +660,14 @@ function AutomacaoOficial() {
       const cab = ["Data/Hora", "Tipo", "Automação", "Usuário", "Total", "Acertos", "Erros", "Resumo"];
       const linhas = historico.map((r) => [dataHora(r.criado_em), r.tipo, r.automacao, r.usuario, r.total, r.acertos, r.erros, r.resumo]);
       const csv = [cab, ...linhas].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
-      a.download = "historico-automacoes.csv";
-      a.click();
+      baixarArquivo("\ufeff" + csv, "historico-automacoes.csv", "text/csv;charset=utf-8");
       return;
     }
     if (formato === "txt") {
       const texto = historico
         .map((r) => `${dataHora(r.criado_em)} | ${r.tipo} | ${r.automacao} | ${r.usuario} | total ${r.total} · acertos ${r.acertos} · erros ${r.erros} | ${r.resumo}`)
         .join("\n");
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob(["\ufeff" + texto], { type: "text/plain;charset=utf-8" }));
-      a.download = "historico-automacoes.txt";
-      a.click();
+      baixarArquivo("\ufeff" + texto, "historico-automacoes.txt", "text/plain;charset=utf-8");
       return;
     }
   const esc = (v: string) => v.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
@@ -1941,7 +1920,7 @@ function AutomacaoOficial() {
 
   function baixarConsulta() {
     const nomeArquivo = dataDia ? `acautelados-${dataDia}.csv` : "consulta-sismatbel.csv";
-    salvarCsv(tabelaConsulta(linhasConsulta), nomeArquivo);
+    salvarCsv(tabelaConsulta(linhasConsulta), nomeArquivo, true);
     return nomeArquivo;
   }
 
@@ -2370,7 +2349,7 @@ function AutomacaoOficial() {
                 <Upload className="size-4" /> Ou carregar arquivos baixados
                 <input type="file" multiple accept=".xls,.xlsx,.csv" className="hidden" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) void carregarAcauteladosDoDia(f); }} />
               </label>
-              <Button variant={relatorioDia ? "default" : "outline"} onClick={() => { if (relatorioDia) { salvarCsv(relatorioDia.tabela, relatorioDia.nome); toast.success(`${relatorioDia.nome} enviado para a pasta Downloads.`); } }} disabled={!relatorioDia} className="gap-2">
+              <Button variant={relatorioDia ? "default" : "outline"} onClick={() => { if (relatorioDia) { salvarCsv(relatorioDia.tabela, relatorioDia.nome, true); } }} disabled={!relatorioDia} className="gap-2">
                 <Download className="size-4" /> Baixar relatório do dia
               </Button>
             </div>

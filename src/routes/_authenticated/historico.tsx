@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { listarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
 import { tabelaHistorico, consolidarHistorico } from "@/lib/historico-detalhes";
+import { baixarArquivo } from "@/lib/baixar-arquivo";
 
 export const Route = createFileRoute("/_authenticated/historico")({
   head: () => ({
@@ -74,11 +75,7 @@ function HistoricoPage() {
   const tabela = tabelaHistorico(linhas);
 
   function baixar(nome: string, conteudo: string, tipo: string) {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
-    a.download = nome;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    baixarArquivo(conteudo, nome, tipo);
   }
   async function exportar(formato: "csv" | "txt" | "pdf") {
     if (!lote) return;
