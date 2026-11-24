@@ -1884,16 +1884,23 @@ function AutomacaoOficial() {
       .join("\n");
     const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
+    const nomeArquivo = dataDia ? `acautelados-${dataDia}.csv` : "consulta-sismatbel.csv";
     link.href = url;
-    link.download = "consulta-sismatbel.csv";
+    link.download = nomeArquivo;
     link.click();
     URL.revokeObjectURL(url);
+    return nomeArquivo;
   }
 
   useEffect(() => {
     if (!baixarRelatorioAoFim || consultandoMateriais) return;
     setBaixarRelatorioAoFim(false);
-    if (linhasConsulta.length) { baixarConsulta(); toast.success("Relatório do dia baixado com os dados da cautela."); }
+    if (linhasConsulta.length) {
+      const nome = baixarConsulta();
+      toast.success(`Relatório do dia salvo como ${nome} na pasta Downloads do navegador.`);
+    } else {
+      toast.warning("Nenhuma linha no relatório do dia — confira o filtro de data/situação e use Baixar relatório do dia.");
+    }
   }, [baixarRelatorioAoFim, consultandoMateriais]);
 
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
@@ -2305,6 +2312,9 @@ function AutomacaoOficial() {
                 <Upload className="size-4" /> Ou carregar arquivos baixados
                 <input type="file" multiple accept=".xls,.xlsx,.csv" className="hidden" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) void carregarAcauteladosDoDia(f); }} />
               </label>
+              <Button variant="outline" onClick={baixarConsulta} disabled={linhasConsulta.length === 0} className="gap-2">
+                <Download className="size-4" /> Baixar relatório do dia
+              </Button>
             </div>
           </div>
 
