@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { montarQuadroMonitor, type EstadoMonitor } from "@/lib/monitoramento";
+import { lerArmas, lerColetes, lerMunicoes, matrizHtml, montarGuias } from "@/lib/cadastro-massa";
 import { carregarObices, classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
 import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
 import { autorizacaoDoCertificado, certificadoEmBase64, indexarNomesCertificados, rgDoNomeCertificado } from "@/lib/certificados-sei";
@@ -370,6 +371,26 @@ function AutomacaoOficial() {
   const [filtroSituacao2, setFiltroSituacao2] = useState<"Todos" | SituacaoCautela>("Todos");
   const [filtroDe, setFiltroDe] = useState("");
   const [filtroAte, setFiltroAte] = useState("");
+  const [dataDia, setDataDia] = useState("");
+  /** Lê os relatórios exportados do SisMatBel (armas, coletes, munição) e lista os RGs acautelados no dia. */
+  async function carregarAcauteladosDoDia(arquivos: File[]) {
+    if (!dataDia) { toast.error("Informe primeiro a data de acautelamento."); return; }
+    const XLSX = await import("xlsx");
+    const armas: ReturnType<typeof lerArmas> = [], coletes: ReturnType<typeof lerColetes> = [], municoes: ReturnType<typeof lerMunicoes> = [];
+    for (const f of arquivos) {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const wb = XLSX.read(bytes, { raw: true });
+      const m = matrizHtml(bytes) ?? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]!]!, { header: 1, defval: "", raw: false });
+      try { armas.push(...lerArmas(m)); continue; } catch { /* não é de armas */ }
+      try { municoes.push(...lerMunicoes(m)); continue; } catch { /* não é de munição */ }
+      try { coletes.push(...lerColetes(m)); } catch { toast.error(`${f.name}: não reconheci o relatório.`); }
+    }
+    const guias = montarGuias(dataDia, armas, coletes, municoes);
+    if (!guias.length) { toast.warning(`Nenhum acautelamento em ${dataDia.split("-").reverse().join("/")} nos relatórios.`); return; }
+    setRgsConsulta(guias.map((g) => g.rg).join("\n"));
+    setFiltroDe(dataDia); setFiltroAte(dataDia);
+    toast.success(`${guias.length} RG(s) acautelados no dia. Clique em Consultar materiais para extrair cautela e autorização.`);
+  }
   const [buscaFila, setBuscaFila] = useState("");
   const [buscaProcessos, setBuscaProcessos] = useState("");
   const [listaColada, setListaColada] = useState("");
@@ -2245,6 +2266,18 @@ function AutomacaoOficial() {
               <Button variant="outline" onClick={baixarConsulta} disabled={linhasConsulta.length === 0} className="gap-2">
                 <Download className="size-4" /> Baixar planilha
               </Button>
+            </div>
+          </div>
+
+          <div className="mb-4 rounded-md border border-border p-4">
+            <p className="font-display uppercase">Acautelados do dia no SisMatBel</p>
+            <p className="mb-3 text-sm text-muted-foreground">Informe a data e carregue os relatórios exportados do SisMatBel (armas, coletes e munições acauteladas). Os RGs do dia entram na lista abaixo; depois clique em Consultar materiais.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Input type="date" value={dataDia} onChange={(e) => setDataDia(e.target.value)} className="w-44" aria-label="Data de acautelamento" />
+              <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
+                <Upload className="size-4" /> Carregar relatórios do SisMatBel
+                <input type="file" multiple accept=".xls,.xlsx,.csv" className="hidden" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) void carregarAcauteladosDoDia(f); }} />
+              </label>
             </div>
           </div>
 

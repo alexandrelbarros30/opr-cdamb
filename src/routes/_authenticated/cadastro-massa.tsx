@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { lerArmas, lerColetes, lerMunicoes, montarGuias, type Guia, type LinhaArma, type LinhaColete, type LinhaMunicao } from "@/lib/cadastro-massa";
+import { matrizHtml, lerArmas, lerColetes, lerMunicoes, montarGuias, type Guia, type LinhaArma, type LinhaColete, type LinhaMunicao } from "@/lib/cadastro-massa";
 import { cadastrarGuiasMassa, verificarAcessoMassa } from "@/lib/cadastro-massa.functions";
 
 export const Route = createFileRoute("/_authenticated/cadastro-massa")({
@@ -27,7 +27,10 @@ export const Route = createFileRoute("/_authenticated/cadastro-massa")({
 });
 
 async function matriz(f: File) {
-  const wb = XLSX.read(await f.arrayBuffer(), { raw: true });
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const html = matrizHtml(bytes);
+  if (html) return html;
+  const wb = XLSX.read(bytes, { raw: true });
   return XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]!]!, { header: 1, defval: "", raw: false });
 }
 const hojeIso = () => new Date().toISOString().slice(0, 10);

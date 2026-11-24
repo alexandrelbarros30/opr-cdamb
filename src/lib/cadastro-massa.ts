@@ -62,3 +62,14 @@ export function montarGuias(data: string, armas: LinhaArma[], coletes: LinhaCole
   for (const m of municoes) if (m.data === data) guia(m).municoes.push(m);
   return [...mapa.values()];
 }
+
+/** Os relatórios ".xls" do SisMatBel são páginas HTML com uma tabela; lê as linhas direto do HTML. */
+export function matrizHtml(bytes: Uint8Array): unknown[][] | null {
+  let texto: string;
+  try { texto = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { texto = new TextDecoder("windows-1252").decode(bytes); }
+  if (!/<table/i.test(texto)) return null;
+  const limpar = (c: string) => c.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
+  return (texto.match(/<tr[^>]*>[\s\S]*?(?=<tr|<\/table)/gi) ?? [])
+    .map((tr) => (tr.match(/<t[dh][^>]*>[\s\S]*?(?=<t[dh]|<\/tr|$)/gi) ?? []).map(limpar))
+    .filter((l) => l.length > 1);
+}
