@@ -17,15 +17,17 @@ export function TelaLogin() {
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
+    const login = email.trim();
+    const emailReal = login === "88876" ? "admin@sismatbel.com.br" : login;
     setCarregando(true);
     try {
       if (modo === "entrar") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
+        const { error } = await supabase.auth.signInWithPassword({ email: emailReal, password: senha });
         if (error) throw error;
         navigate({ to: "/painel" });
       } else {
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: emailReal,
           password: senha,
           options: {
             emailRedirectTo: window.location.origin,
@@ -93,11 +95,12 @@ export function TelaLogin() {
 
           <div className="space-y-2">
             <Label htmlFor="email" className="flex items-center gap-2">
-              <User className="size-4" /> Login (e-mail)
+              <User className="size-4" /> Login (e-mail ou RG)
             </Label>
             <Input
               id="email"
-              type="email"
+              type="text"
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
