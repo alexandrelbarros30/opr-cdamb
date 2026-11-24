@@ -177,6 +177,28 @@ function enviar(message: unknown): Promise<ExtensionResponse> {
   });
 }
 
+/** Rejeita se a promessa não terminar no prazo, para a tela nunca ficar parada sem aviso. */
+function comPrazo<T>(promessa: Promise<T>, ms: number, mensagem: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error(mensagem)), ms);
+    promessa.then((v) => { window.clearTimeout(t); resolve(v); }, (e) => { window.clearTimeout(t); reject(e); });
+  });
+}
+
+/** Salva um CSV (separador ;) na pasta Downloads do navegador. */
+function salvarCsv(tabela: (string | number)[][], nome: string) {
+  const csv = tabela.map((linha) => linha.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
+  const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = nome;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 type Payload = {
   rg: string;
   arma: { autorizacao: string; numero: string; carregadores: number } | null;
@@ -374,41 +396,91 @@ function AutomacaoOficial() {
   const [dataDia, setDataDia] = useState("");
   /** Lê os relatórios exportados do SisMatBel (armas, coletes, munição) e lista os RGs acautelados no dia. */
   const [baixandoRelatorios, setBaixandoRelatorios] = useState(false);
+  const [etapaDia, setEtapaDia] = useState<{ texto: string; tipo: "info" | "ok" | "erro" } | null>(null);
+  const [relatorioDia, setRelatorioDia] = useState<{ nome: string; tabela: (string | number)[][] } | null>(null);
+  function avisoDia(texto: string, tipo: "info" | "ok" | "erro" = "info") {
+    setEtapaDia({ texto, tipo });
+    if (tipo === "erro") toast.error(texto);
+    else if (tipo === "ok") toast.success(texto);
+  }
   async function baixarRelatoriosDoDia() {
-    if (!dataDia) { toast.error("Informe primeiro a data de acautelamento."); return; }
+    if (!dataDia) { avisoDia("Informe primeiro a data de acautelamento.", "erro"); return; }
     setBaixandoRelatorios(true);
+    setRelatorioDia(null);
+    avisoDia("1/3 — Pedindo à extensão os relatórios de Armas, Munições e Coletes do SisMatBel...");
     try {
-      const r = (await enviar({ type: "SISMATBEL_RELATORIOS" })) as unknown as { relatorios?: { nome: string; base64: string }[] };
+      const r = (await comPrazo(enviar({ type: "SISMATBEL_RELATORIOS" }), 120_000, "A extensão não devolveu os relatórios em 2 minutos. Confira se o SisMatBel está aberto e logado em outra aba do Chrome.")) as unknown as { relatorios?: { nome: string; base64: string }[] };
       const arquivos = (r.relatorios ?? []).map(({ nome, base64 }) => {
         const bin = atob(base64); const b = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
         return new File([b], nome);
       });
+      if (!arquivos.length) throw new Error("A extensão não devolveu nenhum relatório. Confira se o SisMatBel está aberto e logado.");
       await carregarAcauteladosDoDia(arquivos);
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao baixar os relatórios."); }
+    } catch (e) { avisoDia(e instanceof Error ? e.message : "Falha ao baixar os relatórios.", "erro"); }
     finally { setBaixandoRelatorios(false); }
   }
   async function carregarAcauteladosDoDia(arquivos: File[]) {
-    if (!dataDia) { toast.error("Informe primeiro a data de acautelamento."); return; }
+    if (!dataDia) { avisoDia("Informe primeiro a data de acautelamento.", "erro"); return; }
+    const dataBr = dataDia.split("-").reverse().join("/");
+    avisoDia(`2/3 — Lendo ${arquivos.length} relatório(s) e filtrando ${dataBr}...`);
     const XLSX = await import("xlsx");
     const armas: ReturnType<typeof lerArmas> = [], coletes: ReturnType<typeof lerColetes> = [], municoes: ReturnType<typeof lerMunicoes> = [];
+    const naoReconhecidos: string[] = [];
     for (const f of arquivos) {
       const bytes = new Uint8Array(await f.arrayBuffer());
-      const wb = XLSX.read(bytes, { raw: true });
-      const m = matrizHtml(bytes) ?? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]!]!, { header: 1, defval: "", raw: false });
+      let m: unknown[][];
+      try {
+        const wb = XLSX.read(bytes, { raw: true });
+        m = matrizHtml(bytes) ?? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]!]!, { header: 1, defval: "", raw: false });
+      } catch { naoReconhecidos.push(f.name); continue; }
       try { armas.push(...lerArmas(m)); continue; } catch { /* não é de armas */ }
       try { municoes.push(...lerMunicoes(m)); continue; } catch { /* não é de munição */ }
-      try { coletes.push(...lerColetes(m)); } catch { toast.error(`${f.name}: não reconheci o relatório.`); }
+      try { coletes.push(...lerColetes(m)); } catch { naoReconhecidos.push(f.name); }
+    }
+    const lidos = `Lidos: ${armas.length} arma(s), ${municoes.length} munição(ões), ${coletes.length} colete(s).`;
+    if (!armas.length && !municoes.length && !coletes.length) {
+      avisoDia(`Os relatórios vieram vazios ou não foram reconhecidos (${naoReconhecidos.join(", ") || "sem linhas"}). O SisMatBel pode ter pedido login de novo — entre no SisMatBel e tente outra vez.`, "erro");
+      return;
     }
     const guias = montarGuias(dataDia, armas, coletes, municoes);
-    if (!guias.length) { toast.warning(`Nenhum acautelamento em ${dataDia.split("-").reverse().join("/")} nos relatórios.`); return; }
-    setRgsConsulta(guias.map((g) => g.rg).join("\n"));
+    if (!guias.length) {
+      const datas = [...new Set([...armas, ...coletes, ...municoes].map((l) => l.data).filter(Boolean))].sort().reverse().slice(0, 5).map((d) => d.split("-").reverse().join("/"));
+      avisoDia(`Nenhum acautelamento em ${dataBr}. ${lidos}${datas.length ? ` Datas mais recentes nos relatórios: ${datas.join(", ")}.` : ""}`, "erro");
+      return;
+    }
+    const rgs = guias.map((g) => g.rg);
+    setRgsConsulta(rgs.join("\n"));
     setFiltroDe(dataDia); setFiltroAte(dataDia);
-    toast.success(`${guias.length} RG(s) acautelados no dia. Extraindo os dados de cada cautela no SisMatBel...`);
-    setBaixarRelatorioAoFim(true);
-    void consultarMateriais(guias.map((g) => g.rg));
+    avisoDia(`3/3 — ${guias.length} RG(s) acautelados em ${dataBr}. ${lidos} Consultando cada cautela no SisMatBel...`);
+    const resultado = await consultarMateriais(rgs);
+    const porRg = new Map((resultado?.coletadas ?? []).map((f) => [f.rg.replace(/\D/g, ""), f]));
+    const linhas = guias.map((g, i) => {
+      const ficha = porRg.get(g.rg);
+      const base = linhaDaFicha(ficha ?? ({ rg: g.rg, nome: g.nome, gh: g.gh } as Ficha));
+      const c = classificarCautela(ficha ? base : null);
+      const falha = resultado?.falhas[g.rg];
+      const a = g.armas[0], m = g.municoes[0], k = g.coletes[0];
+      const d = a ? descreverArma({ modelo: a.modelo, calibre: a.calibre }) : null;
+      return {
+        ...base,
+        rg: g.rg, ordem: i + 1,
+        nome: base.nome || g.nome, gh: base.gh || g.gh,
+        arma: base.arma || a?.numero || "", especieArma: base.especieArma || d?.especieArma || "", marcaArma: base.marcaArma || d?.marcaArma || "",
+        modeloArma: base.modeloArma || d?.modeloArma || "", calibreArma: base.calibreArma || d?.calibreArma || "",
+        loteMunicao: base.loteMunicao || m?.lote || "", quantidadeMunicao: base.quantidadeMunicao || (m ? String(m.quantidade) : ""), calibreMunicao: base.calibreMunicao || m?.calibre || "",
+        colete: base.colete || k?.numero || "",
+        dataArma: base.dataArma || (a ? dataBr : ""), dataColete: base.dataColete || (k ? dataBr : ""),
+        situacao: c.situacao,
+        situacaoTexto: !ficha && falha ? `${c.texto} (${falha})` : c.texto,
+      };
+    });
+    const nome = `acautelados-${dataDia}.csv`;
+    const tabela = tabelaConsulta(linhas);
+    setRelatorioDia({ nome, tabela });
+    salvarCsv(tabela, nome);
+    avisoDia(`Relatório pronto: ${nome} com ${linhas.length} militar(es) (${porRg.size} ficha(s) lida(s) no SisMatBel). Se não aparecer em Downloads, clique em "Baixar relatório do dia".`, "ok");
   }
-  const [baixarRelatorioAoFim, setBaixarRelatorioAoFim] = useState(false);
   const [buscaFila, setBuscaFila] = useState("");
   const [buscaProcessos, setBuscaProcessos] = useState("");
   const [listaColada, setListaColada] = useState("");
@@ -1604,9 +1676,10 @@ function AutomacaoOficial() {
         return { id: alvo, rg: alvo, ok: c.situacao === "Completa", status, detalhe: ficha ? c.texto : (falhas[alvo] ?? c.texto) };
       }),
     );
-    if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return; }
+    if (parar.current) { liberarParada(); setProgressoConsulta("Consulta parada pelo operador."); setConsultandoMateriais(false); return { coletadas, falhas }; }
     setProgressoConsulta(`Consulta finalizada — ${coletadas.length} ficha(s) lida(s).`);
     setConsultandoMateriais(false);
+    return { coletadas, falhas };
   }
 
   /** Envia um RG para a extensão imprimir a carteirinha em 2 vias e acompanha até terminar. */
@@ -1867,41 +1940,26 @@ function AutomacaoOficial() {
   }
 
   function baixarConsulta() {
+    const nomeArquivo = dataDia ? `acautelados-${dataDia}.csv` : "consulta-sismatbel.csv";
+    salvarCsv(tabelaConsulta(linhasConsulta), nomeArquivo);
+    return nomeArquivo;
+  }
+
+  function tabelaConsulta(itens: typeof linhasConsulta): (string | number)[][] {
     const cabecalho = [
       "Ordem", "Situacao da cautela", "Carteirinha (RG)", "Graduacao", "Nome", "Emissao",
       "N Cautela (arma)", "Autorizacao", "Especie", "Modelo", "Marca", "N Serie", "Calibre (arma)",
       "Municoes Qtd", "Lote", "Calibre (municao)",
       "Colete", "N Cautela (colete)", "Autorizacao (colete)", "Emissao (colete)",
     ];
-    const linhas = linhasConsulta.map((item) => [
+    const linhas = itens.map((item) => [
       item.ordem, item.situacaoTexto, item.rg, modoSdPm ? item.gh.replace(/\bAL(?:UNO)?\.?\s*(?:-\s*)?CFP\b/gi, "SD PM") : item.gh, item.nome, item.dataArma || item.dataColete,
       item.cautelaArma, item.autorizacaoArma || item.autorizacaoColete, item.especieArma, item.modeloArma, item.marcaArma, item.arma, item.calibreArma,
       item.quantidadeMunicao, item.loteMunicao, item.calibreMunicao,
       item.colete, item.cautelaColete, item.autorizacaoColete, item.dataColete,
     ]);
-    const csv = [cabecalho, ...linhas]
-      .map((linha) => linha.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";"))
-      .join("\n");
-    const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    const nomeArquivo = dataDia ? `acautelados-${dataDia}.csv` : "consulta-sismatbel.csv";
-    link.href = url;
-    link.download = nomeArquivo;
-    link.click();
-    URL.revokeObjectURL(url);
-    return nomeArquivo;
+    return [cabecalho, ...linhas];
   }
-
-  useEffect(() => {
-    if (!baixarRelatorioAoFim || consultandoMateriais) return;
-    setBaixarRelatorioAoFim(false);
-    if (linhasConsulta.length) {
-      const nome = baixarConsulta();
-      toast.success(`Relatório do dia salvo como ${nome} na pasta Downloads do navegador.`);
-    } else {
-      toast.warning("Nenhuma linha no relatório do dia — confira o filtro de data/situação e use Baixar relatório do dia.");
-    }
-  }, [baixarRelatorioAoFim, consultandoMateriais]);
 
   const selecionadasFila = fila.filter((linha) => linha.selecionada).length;
 
@@ -2312,10 +2370,17 @@ function AutomacaoOficial() {
                 <Upload className="size-4" /> Ou carregar arquivos baixados
                 <input type="file" multiple accept=".xls,.xlsx,.csv" className="hidden" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) void carregarAcauteladosDoDia(f); }} />
               </label>
-              <Button variant="outline" onClick={baixarConsulta} disabled={linhasConsulta.length === 0} className="gap-2">
+              <Button variant={relatorioDia ? "default" : "outline"} onClick={() => { if (relatorioDia) { salvarCsv(relatorioDia.tabela, relatorioDia.nome); toast.success(`${relatorioDia.nome} enviado para a pasta Downloads.`); } }} disabled={!relatorioDia} className="gap-2">
                 <Download className="size-4" /> Baixar relatório do dia
               </Button>
             </div>
+            {etapaDia && (
+              <p role="status" className={`mt-3 rounded-md border p-3 text-sm ${etapaDia.tipo === "erro" ? "border-destructive text-destructive" : etapaDia.tipo === "ok" ? "border-primary text-foreground" : "border-border text-muted-foreground"}`}>
+                {baixandoRelatorios || (consultandoMateriais && etapaDia.tipo === "info") ? <LoaderCircle className="mr-2 inline size-4 animate-spin" /> : null}
+                {etapaDia.texto}
+                {consultandoMateriais && progressoConsulta ? ` — ${progressoConsulta}` : ""}
+              </p>
+            )}
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
