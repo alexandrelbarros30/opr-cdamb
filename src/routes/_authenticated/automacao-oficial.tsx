@@ -36,7 +36,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.9.2";
+const EXTENSAO_VERSAO = "3.9.3";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -373,6 +373,21 @@ function AutomacaoOficial() {
   const [filtroAte, setFiltroAte] = useState("");
   const [dataDia, setDataDia] = useState("");
   /** Lê os relatórios exportados do SisMatBel (armas, coletes, munição) e lista os RGs acautelados no dia. */
+  const [baixandoRelatorios, setBaixandoRelatorios] = useState(false);
+  async function baixarRelatoriosDoDia() {
+    if (!dataDia) { toast.error("Informe primeiro a data de acautelamento."); return; }
+    setBaixandoRelatorios(true);
+    try {
+      const r = (await enviar({ type: "SISMATBEL_RELATORIOS" })) as unknown as { relatorios?: { nome: string; base64: string }[] };
+      const arquivos = (r.relatorios ?? []).map(({ nome, base64 }) => {
+        const bin = atob(base64); const b = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+        return new File([b], nome);
+      });
+      await carregarAcauteladosDoDia(arquivos);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao baixar os relatórios."); }
+    finally { setBaixandoRelatorios(false); }
+  }
   async function carregarAcauteladosDoDia(arquivos: File[]) {
     if (!dataDia) { toast.error("Informe primeiro a data de acautelamento."); return; }
     const XLSX = await import("xlsx");
@@ -2271,11 +2286,14 @@ function AutomacaoOficial() {
 
           <div className="mb-4 rounded-md border border-border p-4">
             <p className="font-display uppercase">Acautelados do dia no SisMatBel</p>
-            <p className="mb-3 text-sm text-muted-foreground">Informe a data e carregue os relatórios exportados do SisMatBel (armas, coletes e munições acauteladas). Os RGs do dia entram na lista abaixo; depois clique em Consultar materiais.</p>
+            <p className="mb-3 text-sm text-muted-foreground">Informe a data e clique em Buscar relatórios: a extensão baixa Armas, Munições e Coletes Acauteladas em XLS do menu Relatórios (deixe o SisMatBel aberto e logado). Os RGs do dia entram na lista abaixo; depois clique em Consultar materiais.</p>
             <div className="flex flex-wrap items-center gap-3">
               <Input type="date" value={dataDia} onChange={(e) => setDataDia(e.target.value)} className="w-44" aria-label="Data de acautelamento" />
+              <Button onClick={baixarRelatoriosDoDia} disabled={baixandoRelatorios} className="gap-2">
+                <Download className="size-4" /> {baixandoRelatorios ? "Baixando do SisMatBel..." : "Buscar relatórios no SisMatBel"}
+              </Button>
               <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
-                <Upload className="size-4" /> Carregar relatórios do SisMatBel
+                <Upload className="size-4" /> Ou carregar arquivos baixados
                 <input type="file" multiple accept=".xls,.xlsx,.csv" className="hidden" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) void carregarAcauteladosDoDia(f); }} />
               </label>
             </div>

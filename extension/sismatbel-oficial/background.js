@@ -1355,10 +1355,39 @@ async function imprimirCarteirinha(payload) {
   return operationId;
 }
 
+
+async function baixarRelatoriosSisMatBel() {
+  const aba = (await chrome.tabs.query({})).find((t) => /sismatbel\.pmerj\.rj\.gov\.br/i.test(t.url || ""));
+  if (!aba?.id) throw new Error("Abra o SisMatBel (já logado) em uma aba do Chrome e tente de novo.");
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId: aba.id },
+    func: async () => {
+      const base = location.origin + "/sismatbel/";
+      const nomes = { armas: "planilhacautela-arma-municao.php", municoes: "planilhacautela-municao.php", coletes: "planilhacautela-colete.php" };
+      const saida = [];
+      for (const [tipo, arq] of Object.entries(nomes)) {
+        const resp = await fetch(base + arq, { credentials: "include" });
+        if (!resp.ok) throw new Error(`Relatório de ${tipo}: HTTP ${resp.status}`);
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        saida.push({ tipo, nome: arq, base64: btoa(bin) });
+      }
+      return saida;
+    },
+  });
+  if (!r?.result) throw new Error("O SisMatBel não devolveu os relatórios. Confira se está logado.");
+  return r.result;
+}
+
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
   (async () => {
     if (message?.type === "SISMATBEL_PING") {
       sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
+      return;
+    }
+    if (message?.type === "SISMATBEL_RELATORIOS") {
+      sendResponse({ ok: true, relatorios: await baixarRelatoriosSisMatBel() });
       return;
     }
     if (message?.type === "SISMATBEL_STATUS") {
