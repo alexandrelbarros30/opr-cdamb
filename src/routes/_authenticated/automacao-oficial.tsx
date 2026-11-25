@@ -1,3 +1,4 @@
+import { resumirPrevia } from "@/lib/previa-direta";
 import { lerFichaDireta } from "@/lib/sismatbel-direto";
 import { Switch } from "@/components/ui/switch";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -1480,17 +1481,36 @@ function AutomacaoOficial() {
       return;
     }
     liberarParada();
+    if (versaoDesatualizada) {
+      toast.error(`Extensão antiga (${versaoInstalada}). Atualize para ${EXTENSAO_VERSAO} para consultar direto.`);
+      return;
+    }
     setConsultando(true);
-    for (let i = 0; i < fila.length; i += 1) {
+    // Leitura direta (controller.php, tipo=listar) em lotes de 25: nenhuma ficha é aberta.
+    const indices = fila.flatMap((l, i) => (l.selecionada ? [i] : []));
+    const LOTE = 25;
+    for (let k = 0; k < indices.length; k += LOTE) {
       if (parar.current) break;
-      const linha = fila[i]!;
-      if (!linha.selecionada) continue;
-      atualizarLinha(i, { situacao: "executando", detalhe: "Consultando a ficha..." });
+      const grupo = indices.slice(k, k + LOTE);
+      const rgs = grupo.map((i) => fila[i]!.rg.replace(/\D/g, ""));
+      grupo.forEach((i) => atualizarLinha(i, { situacao: "executando", detalhe: "Lendo a ficha direto..." }));
       try {
-        const final = await rodar({ ...montarPayload(comPadroes(linha), itens, autorizacoesPorRg), somenteConsulta: true });
-        atualizarLinha(i, { situacao: "aguardando", detalhe: final.message });
+        const r = (await comPrazo(enviar({ type: "SISMATBEL_FICHAS_DIRETAS", rgs }), 60_000, "O SisMatBel não respondeu em 1 minuto.")) as unknown as { error?: string; fichas?: Record<string, { ok: boolean; json?: unknown; erro?: string }> };
+        if (!r?.fichas) throw new Error(r?.error || "A extensão não respondeu à consulta direta. Confira se o SisMatBel está logado.");
+        grupo.forEach((i, j) => {
+          const d = r.fichas![rgs[j]!];
+          const json = d?.json as Record<string, unknown> | undefined;
+          if (d?.ok && json && ("armas" in json || "municao" in json || "colete" in json)) {
+            const linha = comPadroes(fila[i]!);
+            atualizarLinha(i, { situacao: "aguardando", detalhe: resumirPrevia(lerFichaDireta(json), { arma: linha.arma, lote: linha.lote, colete: linha.colete }) });
+          } else {
+            atualizarLinha(i, { situacao: "erro", detalhe: d?.erro ? `Consulta direta: ${d.erro}` : "O SisMatBel não devolveu a ficha (sessão expirada?)." });
+          }
+        });
       } catch (error) {
-        atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha na consulta." });
+        const motivo = error instanceof Error ? error.message : "Falha na consulta direta.";
+        grupo.forEach((i) => atualizarLinha(i, { situacao: "erro", detalhe: motivo }));
+        toast.error(motivo);
       }
     }
     setConsultando(false);
