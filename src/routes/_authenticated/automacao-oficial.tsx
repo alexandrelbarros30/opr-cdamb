@@ -1,3 +1,4 @@
+import { lerFichaDireta } from "@/lib/sismatbel-direto";
 import { Switch } from "@/components/ui/switch";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -37,7 +38,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.9.3";
+const EXTENSAO_VERSAO = "3.9.4";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -441,8 +442,21 @@ function AutomacaoOficial() {
     setRgsConsulta(rgs.join("\n"));
     setFiltroDe(dataDia); setFiltroAte(dataDia);
     avisoDia(`3/3 — ${guias.length} RG(s) acautelados em ${dataBr}. ${lidos} Consultando cada cautela no SisMatBel...`);
-    const resultado = await consultarMateriais(rgs);
-    const porRg = new Map((resultado?.coletadas ?? []).map((f) => [f.rg.replace(/\D/g, ""), f]));
+    const porRg = new Map<string, Ficha>();
+    let resultado: Awaited<ReturnType<typeof consultarMateriais>> | undefined;
+    try {
+      const r = (await comPrazo(enviar({ type: "SISMATBEL_FICHAS_DIRETAS", rgs }), 300_000, "A consulta direta passou de 5 minutos.")) as unknown as { fichas?: Record<string, { ok: boolean; json?: unknown }> };
+      for (const g of guias) {
+        const d = r.fichas?.[g.rg];
+        if (d?.ok) porRg.set(g.rg, { rg: g.rg, nome: g.nome, gh: g.gh, opm: "", ...lerFichaDireta(d.json) });
+      }
+    } catch { /* extensão antiga: cai na leitura pela tela */ }
+    const faltam = rgs.filter((rg) => !porRg.has(rg));
+    if (faltam.length) {
+      avisoDia(`3/3 — ${porRg.size} ficha(s) lidas direto; consultando ${faltam.length} pela tela...`);
+      resultado = await consultarMateriais(faltam);
+      for (const f of resultado?.coletadas ?? []) porRg.set(f.rg.replace(/\D/g, ""), f);
+    }
     const linhas = guias.map((g, i) => {
       const ficha = porRg.get(g.rg);
       const base = linhaDaFicha(ficha ?? ({ rg: g.rg, nome: g.nome, gh: g.gh } as Ficha));

@@ -1380,6 +1380,35 @@ async function baixarRelatoriosSisMatBel() {
   return r.result;
 }
 
+async function fichasDiretasSisMatBel(rgs) {
+  const aba = (await chrome.tabs.query({})).find((t) => /sismatbel\.pmerj\.rj\.gov\.br/i.test(t.url || ""));
+  if (!aba?.id) throw new Error("Abra o SisMatBel (já logado) em uma aba do Chrome e tente de novo.");
+  const lista = (Array.isArray(rgs) ? rgs : []).map((r) => String(r).replace(/\D/g, "")).filter(Boolean).slice(0, 2000);
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId: aba.id },
+    args: [lista],
+    func: async (lista) => {
+      const url = location.origin + "/sismatbel/controller.php";
+      const saida = {};
+      let i = 0;
+      const trabalhar = async () => {
+        while (i < lista.length) {
+          const rg = lista[i++];
+          try {
+            const resp = await fetch(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "X-Requested-With": "XMLHttpRequest" }, body: new URLSearchParams({ rg, tipo: "listar" }) });
+            const texto = await resp.text();
+            saida[rg] = resp.ok ? { ok: true, json: JSON.parse(texto) } : { ok: false, erro: "HTTP " + resp.status };
+          } catch (e) { saida[rg] = { ok: false, erro: String(e && e.message || e) }; }
+        }
+      };
+      await Promise.all(Array.from({ length: 4 }, trabalhar));
+      return saida;
+    },
+  });
+  if (!r?.result) throw new Error("O SisMatBel não respondeu à consulta direta. Confira se está logado.");
+  return r.result;
+}
+
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
   (async () => {
     if (message?.type === "SISMATBEL_PING") {
@@ -1388,6 +1417,10 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     }
     if (message?.type === "SISMATBEL_RELATORIOS") {
       sendResponse({ ok: true, relatorios: await baixarRelatoriosSisMatBel() });
+      return;
+    }
+    if (message?.type === "SISMATBEL_FICHAS_DIRETAS") {
+      sendResponse({ ok: true, fichas: await fichasDiretasSisMatBel(message.rgs) });
       return;
     }
     if (message?.type === "SISMATBEL_STATUS") {
