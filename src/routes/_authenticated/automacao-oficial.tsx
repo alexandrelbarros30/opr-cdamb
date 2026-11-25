@@ -1,4 +1,3 @@
-import { resumirPrevia } from "@/lib/previa-direta";
 import { lerFichaDireta } from "@/lib/sismatbel-direto";
 import { Switch } from "@/components/ui/switch";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -454,7 +453,7 @@ function AutomacaoOficial() {
     } catch { /* extensão antiga: cai na leitura pela tela */ }
     const faltam = rgs.filter((rg) => !porRg.has(rg));
     if (faltam.length) {
-      avisoDia(`3/3 — ${porRg.size} ficha(s) lidas direto; tentando de novo ${faltam.length} RG(s)...`);
+      avisoDia(`3/3 — ${porRg.size} ficha(s) lidas direto; consultando ${faltam.length} pela tela...`);
       resultado = await consultarMateriais(faltam);
       for (const f of resultado?.coletadas ?? []) porRg.set(f.rg.replace(/\D/g, ""), f);
     }
@@ -1481,36 +1480,17 @@ function AutomacaoOficial() {
       return;
     }
     liberarParada();
-    if (versaoDesatualizada) {
-      toast.error(`Extensão antiga (${versaoInstalada}). Atualize para ${EXTENSAO_VERSAO} para consultar direto.`);
-      return;
-    }
     setConsultando(true);
-    // Leitura direta (controller.php, tipo=listar) em lotes de 25: nenhuma ficha é aberta.
-    const indices = fila.flatMap((l, i) => (l.selecionada ? [i] : []));
-    const LOTE = 25;
-    for (let k = 0; k < indices.length; k += LOTE) {
+    for (let i = 0; i < fila.length; i += 1) {
       if (parar.current) break;
-      const grupo = indices.slice(k, k + LOTE);
-      const rgs = grupo.map((i) => fila[i]!.rg.replace(/\D/g, ""));
-      grupo.forEach((i) => atualizarLinha(i, { situacao: "executando", detalhe: "Lendo a ficha direto..." }));
+      const linha = fila[i]!;
+      if (!linha.selecionada) continue;
+      atualizarLinha(i, { situacao: "executando", detalhe: "Consultando a ficha..." });
       try {
-        const r = (await comPrazo(enviar({ type: "SISMATBEL_FICHAS_DIRETAS", rgs }), 60_000, "O SisMatBel não respondeu em 1 minuto.")) as unknown as { error?: string; fichas?: Record<string, { ok: boolean; json?: unknown; erro?: string }> };
-        if (!r?.fichas) throw new Error(r?.error || "A extensão não respondeu à consulta direta. Confira se o SisMatBel está logado.");
-        grupo.forEach((i, j) => {
-          const d = r.fichas![rgs[j]!];
-          const json = d?.json as Record<string, unknown> | undefined;
-          if (d?.ok && json && ("armas" in json || "municao" in json || "colete" in json)) {
-            const linha = comPadroes(fila[i]!);
-            atualizarLinha(i, { situacao: "aguardando", detalhe: resumirPrevia(lerFichaDireta(json), { arma: linha.arma, lote: linha.lote, colete: linha.colete }) });
-          } else {
-            atualizarLinha(i, { situacao: "erro", detalhe: d?.erro ? `Consulta direta: ${d.erro}` : "O SisMatBel não devolveu a ficha (sessão expirada?)." });
-          }
-        });
+        const final = await rodar({ ...montarPayload(comPadroes(linha), itens, autorizacoesPorRg), somenteConsulta: true });
+        atualizarLinha(i, { situacao: "aguardando", detalhe: final.message });
       } catch (error) {
-        const motivo = error instanceof Error ? error.message : "Falha na consulta direta.";
-        grupo.forEach((i) => atualizarLinha(i, { situacao: "erro", detalhe: motivo }));
-        toast.error(motivo);
+        atualizarLinha(i, { situacao: "erro", detalhe: error instanceof Error ? error.message : "Falha na consulta." });
       }
     }
     setConsultando(false);
@@ -1652,43 +1632,29 @@ function AutomacaoOficial() {
     const falhas: Record<string, string> = lista ? { ...falhasConsulta } : {};
     setFalhasConsulta({ ...falhas });
     iniciarSessao("materiais", alvos, !!lista);
-    // Consulta direta (controller.php, tipo=listar) em lotes: nenhuma tela é aberta ou clicada.
-    const nomePorRg = new Map(fila.map((l) => [l.rg.replace(/\D/g, ""), l.nome ?? ""]));
-    if (versaoDesatualizada) {
-      const motivo = `Extensão antiga (${versaoInstalada}). Atualize para ${EXTENSAO_VERSAO} para consultar direto.`;
-      for (const alvo of alvos) { falhas[alvo] = motivo; atualizarMonitor(alvo, "Erro"); }
-      setFalhasConsulta({ ...falhas });
-      toast.error(motivo);
-    } else {
-      const LOTE = 25;
-      for (let i = 0; i < alvos.length; i += LOTE) {
-        if (parar.current) break;
-        const lote = alvos.slice(i, i + LOTE);
-        lote.forEach((alvo) => atualizarMonitor(alvo, "Executando"));
-        setProgressoConsulta(`Consulta direta: ${Math.min(i + LOTE, alvos.length)} de ${alvos.length} RG(s)...`);
-        try {
-          const r = (await comPrazo(enviar({ type: "SISMATBEL_FICHAS_DIRETAS", rgs: lote }), 60_000, "O SisMatBel não respondeu em 1 minuto.")) as unknown as { ok?: boolean; error?: string; fichas?: Record<string, { ok: boolean; json?: unknown; erro?: string }> };
-          if (!r?.fichas) throw new Error(r?.error || "A extensão não respondeu à consulta direta. Atualize a extensão e confira se o SisMatBel está logado.");
-          for (const alvo of lote) {
-            const d = r.fichas[alvo];
-            const json = d?.json as Record<string, unknown> | undefined;
-            if (d?.ok && json && ("armas" in json || "municao" in json || "colete" in json)) {
-              coletadas.push({ rg: alvo, nome: nomePorRg.get(alvo) ?? "", gh: "", opm: "", ...lerFichaDireta(json) });
-              delete falhas[alvo];
-              marcarFeito(alvo);
-              atualizarMonitor(alvo, "Concluído");
-            } else {
-              falhas[alvo] = d?.erro ? `Consulta direta: ${d.erro}` : "O SisMatBel não devolveu a ficha (sessão expirada?).";
-              atualizarMonitor(alvo, "Erro");
-            }
-          }
-        } catch (error) {
-          const motivo = error instanceof Error ? error.message : "falha na consulta direta.";
-          for (const alvo of lote) { falhas[alvo] = motivo; atualizarMonitor(alvo, "Erro"); }
-          toast.error(motivo);
-        }
-        setFichas([...coletadas]);
+    for (let i = 0; i < alvos.length; i += 1) {
+      if (parar.current) break;
+      const alvo = alvos[i];
+      if (!alvo) continue;
+      atualizarMonitor(alvo, "Executando");
+      setProgressoConsulta(`Consultando RG ${alvo} (${i + 1} de ${alvos.length})...`);
+      try {
+        const final = await rodar({ rg: alvo, arma: null, municao: null, colete: null, detalhes: true });
+        if (final.ficha) {
+          const ficha = { ...final.ficha, rg: final.ficha.rg?.replace(/\D/g, "") || alvo };
+          coletadas.push(ficha);
+          setFichas([...coletadas]);
+          delete falhas[alvo];
+        } else falhas[alvo] = "Ficha não retornada.";
         setFalhasConsulta({ ...falhas });
+        marcarFeito(alvo);
+        atualizarMonitor(alvo, final.ficha ? "Concluído" : "Erro");
+      } catch (error) {
+        const motivo = error instanceof Error ? error.message : "falha na consulta.";
+        falhas[alvo] = motivo;
+        setFalhasConsulta({ ...falhas });
+        atualizarMonitor(alvo, "Erro");
+        toast.error(`RG ${alvo}: ${motivo}`);
       }
     }
     finalizarSessao();
@@ -1926,14 +1892,8 @@ function AutomacaoOficial() {
           autorizacaoAtual = autorizacaoDoCertificado(linha.autorizacao || autorizacoesPorRg[rg] || "");
           if (!autorizacaoAtual) {
             setProgressoConsulta(`Copiando a autorização do RG ${rg} no SisMatBel...`);
-            let fichaDireta: Ficha | undefined;
-            try {
-              const r = (await comPrazo(enviar({ type: "SISMATBEL_FICHAS_DIRETAS", rgs: [rg] }), 30_000, "Sem resposta.")) as unknown as { fichas?: Record<string, { ok: boolean; json?: unknown }> };
-              const d = r.fichas?.[rg];
-              if (d?.ok) fichaDireta = { rg, nome: "", gh: "", opm: "", ...lerFichaDireta(d.json) };
-            } catch { /* extensão antiga: usa a tela */ }
-            const fichaAtual = fichaDireta ?? (await rodar({ rg, arma: null, municao: null, colete: null, detalhes: true })).ficha;
-            autorizacaoAtual = autorizacaoDoCertificado("", fichaAtual);
+            const fichaAtual = await rodar({ rg, arma: null, municao: null, colete: null, detalhes: true });
+            autorizacaoAtual = autorizacaoDoCertificado("", fichaAtual.ficha);
           }
           if (!autorizacaoAtual) throw new Error("Nenhuma autorização encontrada na planilha ou na ficha do SisMatBel.");
           setProgressoConsulta(`Anexando ${arquivo.name} no processo da autorização ${autorizacaoAtual}...`);
