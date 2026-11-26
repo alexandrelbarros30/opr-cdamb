@@ -95,40 +95,40 @@
         aviso("SCautela: cautela gravada, mas não encontrei na tela itens com data de hoje para replicar.\nAbra a aba do material e confira.", "erro");
         return;
       }
-      const porCautela = new Map();
-      novos.forEach((i) => { if (!porCautela.has(i.cautela)) porCautela.set(i.cautela, []); porCautela.get(i.cautela).push(i); });
+      // O SCautela usa uma única guia: todos os materiais de hoje vão juntos, com a cautela da ARMA do SisMatBel.
       const { scautelaFeitos = {} } = await chrome.storage.local.get("scautelaFeitos");
       const msgs = []; let erro = false;
-      for (const [cautela, itens] of porCautela) {
-        const chave = `${rg}|${cautela}`;
-        if (scautelaFeitos[chave]) continue;
-        const arma = itens.find((i) => i.tipo === "arma") || {};
-        const mun = itens.find((i) => i.tipo === "municao") || {};
-        const col = itens.find((i) => i.tipo === "colete") || {};
+      const arma = novos.find((i) => i.tipo === "arma" && i.serie) || {};
+      const mun = novos.find((i) => i.tipo === "municao" && i.lote) || {};
+      const col = novos.find((i) => i.tipo === "colete" && i.serie) || {};
+      const cautela = arma.cautela || col.cautela || mun.cautela || novos[0].cautela;
+      const cautelas = [...new Set(novos.map((i) => i.cautela))].sort();
+      const chave = `${rg}|${cautelas.join("+")}`;
+      if (!arma.serie && !mun.lote && !col.serie) {
+        erro = true; msgs.push(`✗ Cautela ${cautela}: nenhum material (arma, munição ou colete) identificado na tela; nada enviado ao SCautela.`);
+      } else if (!scautelaFeitos[chave]) {
         const dados = {
           ...militar,
           data_doc_rem: hoje,
-          autorizacao: itens[0].autorizacao,
+          autorizacao: arma.autorizacao || col.autorizacao || mun.autorizacao || "",
           cautela_num: cautela,
           numero_doc_completo: cautela,
           nr_arma: arma.serie || "", fabricante_arma: arma.marca || "", modelo_arma: arma.modelo || "", calibre_arma: arma.calibre || "",
           qtd_carregadores: "",
           lote_municao: mun.lote || "", quantidade_municao: mun.quantidade || "", tipo_municao: mun.tipoMun || "",
+          // Série do colete exatamente como no SisMatBel (com ou sem ponto).
           serie_colete: col.serie || "", tamanho_colete: col.tamanho || "", fabricante_colete: col.marca || "",
           arma_temporaria: "0", devolucao_arma: "0", placa_balistica: "0", recebedor_inativo: "0",
         };
-        if (!dados.rg_recebido) { erro = true; msgs.push(`✗ Cautela ${cautela}: RG não identificado na tela.`); continue; }
-        aviso(`SCautela: enviando cautela ${cautela}...`, "info");
-        let r;
-        try { r = await chrome.runtime.sendMessage({ type: "SCAUTELA_SALVAR", dados }); }
-        catch (e) { r = { ok: false, error: `Extensão sem resposta (${e.message}). Atualize a página com F5.` }; }
-        if (r?.ok) {
-          scautelaFeitos[chave] = Date.now();
+        if (!dados.rg_recebido) { erro = true; msgs.push(`✗ Cautela ${cautela}: RG não identificado na tela.`); }
+        else {
+          aviso(`SCautela: enviando cautela ${cautela}...`, "info");
+          let r;
+          try { r = await chrome.runtime.sendMessage({ type: "SCAUTELA_SALVAR", dados }); }
+          catch (e) { r = { ok: false, error: `Extensão sem resposta (${e.message}). Atualize a página com F5.` }; }
           const desc = [arma.serie && `arma ${arma.serie}`, mun.lote && `munição lote ${mun.lote}`, col.serie && `colete ${col.serie}`].filter(Boolean).join(", ");
-          msgs.push(`✓ Cautela ${cautela} (${desc || "itens"}) replicada no SCautela.`);
-        } else {
-          erro = true;
-          msgs.push(`✗ Cautela ${cautela} NÃO replicada no SCautela.\nMotivo: ${r?.error || "erro desconhecido"}`);
+          if (r?.ok) { scautelaFeitos[chave] = Date.now(); msgs.push(`✓ Cautela ${cautela} (${desc}) replicada no SCautela.`); }
+          else { erro = true; msgs.push(`✗ Cautela ${cautela} (${desc}) NÃO replicada no SCautela.\nMotivo: ${r?.error || "erro desconhecido"}`); }
         }
       }
       await chrome.storage.local.set({ scautelaFeitos });
