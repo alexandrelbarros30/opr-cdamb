@@ -1487,25 +1487,71 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 
-// Espelhamento silencioso no SCautela.
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+// Espelhamento silencioso no SCautela, usando a sessão da própria página.
+async function salvarNoScautela(dados) {
+  const origem = "http://10.0.70.98:5000";
+  const abas = await chrome.tabs.query({ url: `${origem}/*` });
+  const aba = abas.find((tab) => {
+    try {
+      const url = new URL(tab.url || "");
+      return url.origin === origem && /^\/cautela-individual\/?$/.test(url.pathname);
+    } catch { return false; }
+  });
+  if (!aba?.id) return { ok: false, error: "Abra a Guia de Cautela Individual do SCautela em outra aba e faça login antes de cadastrar no SisMatBel." };
+  const respostas = await chrome.scripting.executeScript({
+    target: { tabId: aba.id, frameIds: [0] },
+    world: "MAIN",
+    args: [dados],
+    func: async (dados) => {
+      if (location.origin !== "http://10.0.70.98:5000" || !/^\/cautela-individual\/?$/.test(location.pathname)) {
+        return { ok: false, error: "A aba do SCautela mudou de página. Abra a Guia de Cautela Individual e faça login." };
+      }
+      const corpo = new URLSearchParams();
+      for (const [k, v] of Object.entries(dados || {})) corpo.set(k, v ?? "");
+      // Preserva os tokens da página; não remove nem contorna a proteção CSRF.
+      const form = [...document.forms].find((f) => /salvar_guia_individual/.test(f.action)) || document.querySelector('input[name="rg_recebido"]')?.form;
+      for (const input of form?.querySelectorAll('input[type="hidden"]') || []) {
+        if (/csrf|token/i.test(input.name) && input.value) corpo.set(input.name, input.value);
+      }
+      const token = document.querySelector('meta[name="csrf-token"]')?.content || corpo.get("csrf_token") || corpo.get("csrfmiddlewaretoken");
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20000);
+      try {
+        const resp = await fetch("/salvar_guia_individual", {
+          method: "POST", body: corpo, credentials: "same-origin", signal: ctrl.signal,
+          ...(token ? { headers: { "X-CSRFToken": token } } : {}),
+        });
+        const texto = await resp.text();
+        if (/login|entrar|senha/i.test(new URL(resp.url).pathname) || /name=["']?senha/i.test(texto)) {
+          return { ok: false, error: "Sessão do SCautela expirada. Faça login na aba do SCautela e tente novamente." };
+        }
+        if (!resp.ok) return { ok: false, error: `SCautela respondeu ${resp.status}: ${texto.replace(/<[^>]+>/g, " ").trim().slice(0, 200)}` };
+        if (!texto.trim()) return { ok: false, error: "SCautela devolveu uma resposta vazia; a gravação não foi confirmada. Confira a guia antes de tentar novamente." };
+        let resultado;
+        try { resultado = JSON.parse(texto); } catch {}
+        if (resultado && (resultado.ok === false || resultado.success === false || resultado.erro || resultado.error)) {
+          return { ok: false, error: `SCautela recusou: ${resultado.erro || resultado.error || resultado.mensagem || resultado.message || "gravação recusada"}` };
+        }
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: e.name === "AbortError" ? "SCautela não respondeu em 20s. Confira a guia antes de tentar novamente; a gravação não foi confirmada." : `Sem conexão com o SCautela: ${e.message}` };
+      } finally { clearTimeout(timer); }
+    },
+  });
+  return respostas?.[0]?.result || { ok: false, error: "A aba do SCautela não confirmou a gravação. Confira a guia antes de tentar novamente." };
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type !== "SCAUTELA_SALVAR") return;
   (async () => {
     try {
-      const corpo = new URLSearchParams();
-      for (const [k, v] of Object.entries(message.dados || {})) corpo.append(k, v ?? "");
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 20000);
-      const resp = await fetch("http://10.0.70.98:5000/salvar_guia_individual", {
-        method: "POST", body: corpo, credentials: "include", signal: ctrl.signal,
-      }).finally(() => clearTimeout(t));
-      const texto = (await resp.text()).slice(0, 400);
-      if (!resp.ok) return sendResponse({ ok: false, error: `SCautela respondeu ${resp.status}: ${texto.replace(/<[^>]+>/g, " ").trim().slice(0, 200)}` });
-      if (/login|entrar|senha/i.test(resp.url) || /name=["']?senha/i.test(texto)) return sendResponse({ ok: false, error: "Sessão do SCautela expirada. Abra http://10.0.70.98:5000, faça login e grave a cautela novamente." });
-      try { const j = JSON.parse(texto); if (j && (j.ok === false || j.success === false || j.erro || j.error)) return sendResponse({ ok: false, error: `SCautela recusou: ${j.erro || j.error || j.mensagem || j.message || texto}` }); } catch {}
-      sendResponse({ ok: true });
+      const remetente = new URL(sender.url || sender.tab?.url || "");
+      if (remetente.hostname !== OFFICIAL || !["http:", "https:"].includes(remetente.protocol)) {
+        return sendResponse({ ok: false, error: "Envio permitido somente pela tela do SisMatBel." });
+      }
+      sendResponse(await salvarNoScautela(message.dados || {}));
     } catch (e) {
-      sendResponse({ ok: false, error: e.name === "AbortError" ? "SCautela não respondeu em 20s (servidor 10.0.70.98 fora do ar ou fora da rede)." : `Sem conexão com o SCautela (10.0.70.98:5000): ${e.message}` });
+      sendResponse({ ok: false, error: `Não foi possível enviar pela aba do SCautela: ${e.message}` });
     }
   })();
   return true;

@@ -43,3 +43,4 @@
 - [ ] Liberar tela Cadastro em massa ao login 88876 (aguarda conta criada)
 
 - [x] Espelhamento automático SisMatBel → SCautela (3.10.0) na própria tela rg_cautelas.php, com aviso de erro. SCautela real não testado.
+- [x] Espelhamento 3.10.1 pela aba da Guia de Cautela Individual com sessão e CSRF preservados; 59 testes aprovados, envio simulado no navegador e ZIP íntegro. SisMatBel/SCautela reais ainda não validados na rede da PMERJ.
