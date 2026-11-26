@@ -1486,3 +1486,27 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     .catch((error) => sendResponse({ ok: false, error: error.message }));
   return true;
 });
+
+// Espelhamento silencioso no SCautela.
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type !== "SCAUTELA_SALVAR") return;
+  (async () => {
+    try {
+      const corpo = new URLSearchParams();
+      for (const [k, v] of Object.entries(message.dados || {})) corpo.append(k, v ?? "");
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 20000);
+      const resp = await fetch("http://10.0.70.98:5000/salvar_guia_individual", {
+        method: "POST", body: corpo, credentials: "include", signal: ctrl.signal,
+      }).finally(() => clearTimeout(t));
+      const texto = (await resp.text()).slice(0, 400);
+      if (!resp.ok) return sendResponse({ ok: false, error: `SCautela respondeu ${resp.status}: ${texto.replace(/<[^>]+>/g, " ").trim().slice(0, 200)}` });
+      if (/login|entrar|senha/i.test(resp.url) || /name=["']?senha/i.test(texto)) return sendResponse({ ok: false, error: "Sessão do SCautela expirada. Abra http://10.0.70.98:5000, faça login e grave a cautela novamente." });
+      try { const j = JSON.parse(texto); if (j && (j.ok === false || j.success === false || j.erro || j.error)) return sendResponse({ ok: false, error: `SCautela recusou: ${j.erro || j.error || j.mensagem || j.message || texto}` }); } catch {}
+      sendResponse({ ok: true });
+    } catch (e) {
+      sendResponse({ ok: false, error: e.name === "AbortError" ? "SCautela não respondeu em 20s (servidor 10.0.70.98 fora do ar ou fora da rede)." : `Sem conexão com o SCautela (10.0.70.98:5000): ${e.message}` });
+    }
+  })();
+  return true;
+});

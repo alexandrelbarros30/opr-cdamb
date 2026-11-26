@@ -1,32 +1,70 @@
 {
   "manifest_version": 3,
   "name": "SisMatBel — Cadastro Oficial",
-  "version": "3.9.3",
+  "version": "3.10.0",
   "description": "Executa cautelas no SisMatBel, imprime carteirinhas e anexa certificados PDF por RG nos processos do SEI-RJ.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtTF3ZKVv7mEO94+E05Yk2NW83fI3GnabaZzu67GfO4q9FPAoa8CiQU1ThqzQDExlY8BFoTdJbeVEqbWcGNvJVv+aCh7jXCS8wfXGUKG9PKU8T1FQ/8CAye/sm3Bt7b4VqqkV2gWCjypK2LnA3nKcvjYwBkbZkR/if/I7Tai+7nk/IDNqaUkdcbJMthAwOHQU0dzaKVbXTJ0LTcUImQcQKB2gi6Aj6s6VUpkgSTRSwAjOiGi4ACg+5GWk327okGkBvLoxd8DDi+oIaJEZuYVex7MjfGSpaqv78yd+m4uWK9EsRCfs0czwZlNxhIMbgp0UX2/RZxp4BoN8NdA+e2fWywIDAQAB",
-  "permissions": ["tabs", "storage", "scripting", "webNavigation"],
+  "permissions": [
+    "tabs",
+    "storage",
+    "scripting",
+    "webNavigation"
+  ],
   "host_permissions": [
     "http://sismatbel.pmerj.rj.gov.br/*",
     "https://sismatbel.pmerj.rj.gov.br/*",
-    "https://sei.rj.gov.br/*"
+    "https://sei.rj.gov.br/*",
+    "http://10.0.70.98:5000/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["http://sismatbel.pmerj.rj.gov.br/*", "https://sismatbel.pmerj.rj.gov.br/*"],
-      "js": ["relay.js"],
+      "matches": [
+        "http://sismatbel.pmerj.rj.gov.br/*",
+        "https://sismatbel.pmerj.rj.gov.br/*"
+      ],
+      "js": [
+        "relay.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["http://sismatbel.pmerj.rj.gov.br/*", "https://sismatbel.pmerj.rj.gov.br/*"],
-      "js": ["automation.js"],
+      "matches": [
+        "http://sismatbel.pmerj.rj.gov.br/*",
+        "https://sismatbel.pmerj.rj.gov.br/*"
+      ],
+      "js": [
+        "automation.js"
+      ],
       "run_at": "document_idle",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "http://sismatbel.pmerj.rj.gov.br/*rg_cautelas.php*",
+        "https://sismatbel.pmerj.rj.gov.br/*rg_cautelas.php*"
+      ],
+      "js": [
+        "scautela.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "externally_connectable": {
-    "matches": ["https://*.lovable.app/*", "http://localhost/*"]
+    "matches": [
+      "https://*.lovable.app/*",
+      "http://localhost/*"
+    ]
   },
-  "action": { "default_title": "SisMatBel — Cadastro Oficial", "default_popup": "popup.html" },
-  "icons": { "16": "icon-16.png", "48": "icon-48.png", "128": "icon-128.png" }
+  "action": {
+    "default_title": "SisMatBel — Cadastro Oficial",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icon-16.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  }
 }

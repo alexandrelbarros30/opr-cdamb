@@ -41,3 +41,5 @@
 
 - [x] Relatório SEI de acertos/erros (autorização) com Nº pela posição original na lista, exportar CSV e imprimir.
 - [ ] Liberar tela Cadastro em massa ao login 88876 (aguarda conta criada)
+
+- [x] Espelhamento automático SisMatBel → SCautela (3.10.0) na própria tela rg_cautelas.php, com aviso de erro. SCautela real não testado.
