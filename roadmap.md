@@ -1,5 +1,7 @@
 # Otimização da extensão SEI
 
+- [x] Corrigir espelhamento 3.10.3: preservar guia sequencial, consultar materiais completos e aguardar características nativas; testes e fluxo em navegador simulado aprovados, ZIP entregue. Validação nos sistemas reais depende de acesso à rede da PMERJ.
+
 - [x] Carregar certificados PDF por RG e anexá-los no processo SEI correspondente à autorização, reabrindo o processo quando necessário.
 - [x] Preencher o documento externo como Anexo, com data atual, RG, nato-digital e acesso restrito pelo Art. 26, salvar e registrar o resultado por policial; histórico, monitoramento, retomada e prevenção de duplicidade incluídos.
 - [x] Extensão 3.9.0: 62 testes aprovados, typecheck/build OK, ZIP íntegro e fluxo completo validado no Chrome com SEI simulado usando o pacote extraído. SEI real e tela autenticada não validados porque não havia conta de teste autorizada para a conta solicitante.
