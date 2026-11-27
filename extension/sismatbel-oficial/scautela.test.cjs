@@ -7,7 +7,7 @@ const trecho = source.slice(source.indexOf('async function salvarNoScautela'), s
 
 function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-individual' }], status = 200, texto = '{"success":true}', vazio = false, url = 'http://10.0.70.98:5000/salvar_guia_individual', lookup = true, serie = '461.902' } = {}) {
   const calls = [];
-  const valores = { numero_doc_completo: '9906/2026', csrf_token: 'test-token', rg_recebido: '', posto_grad: '', nome_completo: '', opm_atual: '', cautela_num: '', nr_arma: '', fabricante_arma: '', modelo_arma: '', calibre_arma: '', serie_colete: '', tamanho_colete: '', fabricante_colete: '', lote_municao: '', quantidade_municao: '', tipo_municao: '' };
+  const valores = { numero_doc_completo: '9909/2026', csrf_token: 'test-token', rg_recebido: '', posto_grad: '', nome_completo: '', opm_atual: '', cautela_num: '', nr_arma: '', fabricante_arma: '', modelo_arma: '', calibre_arma: '', serie_colete: '', tamanho_colete: '', fabricante_colete: '', lote_municao: '', quantidade_municao: '', tipo_municao: '' };
   const campos = Object.fromEntries(Object.entries(valores).map(([name, value]) => [name, { name, value, type: 'text', dispatchEvent() {
     if (!lookup) return;
     if (name === 'rg_recebido') { campos.posto_grad.value = 'SD PM'; campos.nome_completo.value = 'TESTE'; }
@@ -70,11 +70,11 @@ test('ausência de resposta da aba nunca confirma gravação', async () => {
 test('resposta HTTP vazia nunca confirma gravação', async () => {
   assert.equal((await ambiente({ texto: '' }).salvar()).ok, false);
 });
-test('guia 9906/2026 permanece nativa; cautela 35884/2026 vai somente ao campo SisMatBel', async () => {
+test('guia 9909/2026 permanece nativa; cautela 35884/2026 vai somente ao campo SisMatBel', async () => {
   const { calls, campos, salvar } = ambiente();
   assert.equal((await salvar()).ok, true);
-  assert.equal(campos.numero_doc_completo.value, '9906/2026');
-  assert.equal(calls[0].options.body.get('numero_doc_completo'), '9906/2026');
+  assert.equal(campos.numero_doc_completo.value, '9909/2026');
+  assert.equal(calls[0].options.body.get('numero_doc_completo'), '9909/2026');
   assert.equal(calls[0].options.body.get('cautela_num'), '35884/2026');
 });
 test('arma BLMY586 envia características carregadas pelo Controle', async () => {
@@ -101,13 +101,17 @@ test('consulta nativa sem características impede qualquer gravação', async ()
 test('HTTP 200 sem confirmação de salvamento nunca é sucesso', async () => {
   assert.equal((await ambiente({ texto: '<html>Guia individual</html>' }).salvar()).ok, false);
 });
-test('leitura completa encontra arma BLMY586, cautela 35884/2026 e 50 munições fora da aba visível', async () => {
+test('leitura das tabelas da ficha encontra arma BLMY586, cautela 35884/2026, 50 munições e colete 461.902', async () => {
   const leitura = source.slice(source.indexOf('async function lerMateriaisScautela'), source.indexOf('async function salvarNoScautela'));
   const row = values => `<tr>${values.map(v => `<td>${v}</td>`).join('')}</tr>`;
   const context = vm.createContext({
     URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
     location: { hostname: 'sismatbel.pmerj.rj.gov.br', href: 'http://sismatbel.pmerj.rj.gov.br/rg_cautelas.php?rg=65202', search: '?rg=65202' },
-    fetch: async () => ({ ok: true, json: async () => ({ armas: row(['35884/2026','BLMY586','000001','26-11-2026']), municao: row(['35885/2026','EOY13','.40','50','DCMUN','26-11-2026']), colete: row(['35886/2026','461.902','000001','26-11-2026']) }) }),
+    document: { querySelectorAll: () => [
+      [['Cautela','Arma','Autorização','Data'], row(['35884/2026','BLMY586','000001','26-11-2026'])],
+      [['Cautela','Lote','Calibre','Quantidade','Tipo','Data'], row(['35885/2026','EOY13','.40','50','DCMUN','26-11-2026'])],
+      [['Cautela','Colete','Autorização','Data'], row(['35886/2026','461.902','000001','26-11-2026'])],
+    ].map(([ths, tr]) => ({ querySelectorAll: () => ths.map(textContent => ({ textContent })), closest: () => null, outerHTML: `<table>${tr}</table>` })) },
     DOMParser: class { parseFromString(html) { return { querySelectorAll: () => html.startsWith('<table>') ? [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map(r => ({ querySelectorAll: () => [...r[1].matchAll(/<td>(.*?)<\/td>/g)].map(c => ({ textContent: c[1] })) })) : [] }; } },
     chrome: { scripting: { executeScript: async o => [{ result: await o.func(...o.args) }] } },
   });
@@ -119,4 +123,19 @@ test('leitura completa encontra arma BLMY586, cautela 35884/2026 e 50 munições
   assert.equal(result.dados.quantidade_municao, '50');
   assert.equal(result.dados.lote_municao, 'EOY13');
   assert.equal(result.dados.serie_colete, '461.902');
+});
+test('guia nativa 9908/2026 ou anterior não é usada: contador deve continuar após 9908/2026', async () => {
+  const amb = ambiente();
+  amb.campos.numero_doc_completo.value = '9908/2026';
+  const r = await amb.salvar();
+  assert.equal(r.ok, false);
+  assert.match(r.error, /9908\/2026/);
+  assert.equal(amb.calls.length, 0);
+});
+test('guia nativa 9909/2026 continua a sequência e não é sobrescrita', async () => {
+  const amb = ambiente();
+  const r = await amb.salvar();
+  assert.equal(r.ok, true);
+  assert.equal(r.guia, '9909/2026');
+  assert.equal(amb.calls[0].options.body.get('numero_doc_completo'), '9909/2026');
 });

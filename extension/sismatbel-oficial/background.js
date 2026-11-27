@@ -1495,15 +1495,17 @@ async function lerMateriaisScautela(tabId, dados) {
       if (location.hostname !== "sismatbel.pmerj.rj.gov.br") return { ok: false, error: "A aba de origem não é o SisMatBel." };
       const rg = String(dados.rg_recebido || "").replace(/\D/g, "");
       if (!rg || new URLSearchParams(location.search).get("rg")?.replace(/\D/g, "") !== rg) return { ok: false, error: "RG da ficha diferente do cadastro. Nada enviado." };
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 20000);
+      const timer = 0;
       try {
-        const resp = await fetch(new URL("controller.php", location.href).href, {
-          method: "POST", credentials: "same-origin", signal: ctrl.signal,
-          body: new URLSearchParams({ rg, tipo: "listar" }),
-        });
-        if (!resp.ok) throw new Error(`Consulta SisMatBel respondeu ${resp.status}`);
-        const json = await resp.json();
+        // Lê as tabelas já exibidas na ficha (rg_cautelas.php); sem controller.php.
+        const json = { armas: "", municao: "", colete: "" };
+        for (const t of document.querySelectorAll("table")) {
+          const cab = [...t.querySelectorAll("th")].map((th) => th.textContent.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()).join(" ");
+          if (!cab.includes("cautela")) continue;
+          const ctx = (t.closest("div[id], section, .tab-pane")?.innerText || "").slice(0, 80).toLowerCase();
+          const k = cab.includes("colete") || ctx.includes("colete") ? "colete" : (cab.includes("lote") || cab.includes("quantidade") || cab.includes("qtd")) ? "municao" : "armas";
+          json[k] += t.outerHTML;
+        }
         const norm = (v) => String(v || "").replace(/\s+/g, " ").trim();
         const linhas = (html) => {
           if (typeof html !== "string") throw new Error("SisMatBel não devolveu a tabela completa dos materiais.");
@@ -1521,14 +1523,14 @@ async function lerMateriaisScautela(tabId, dados) {
         const armas = recentes(json.armas), municoes = recentes(json.municao), coletes = recentes(json.colete);
         if (armas.length > 1 && iso(armas[0]) === iso(armas[1])) throw new Error("Mais de uma arma na mesma data. Confira qual cautela deve ir ao Controle; nada enviado.");
         const arma = armas[0];
-        if (!arma?.[1]) throw new Error("Não encontrei a arma e sua cautela na ficha completa do SisMatBel. Nada enviado ao Controle.");
+        if (!arma?.[1] && !coletes[0]?.[1]) throw new Error("Não encontrei arma nem colete com cautela na ficha do SisMatBel. Nada enviado ao Controle.");
         if (municoes.length > 1 || coletes.length > 1) throw new Error("A ficha contém vários lotes ou coletes. Confira os materiais antes de espelhar; nada enviado.");
         const mun = municoes[0], col = coletes[0];
         const quantidade = mun?.[3] || "";
         if (mun && (!mun[1] || !/^\d+$/.test(quantidade) || Number(quantidade) <= 0)) throw new Error("Lote ou quantidade de munição inválidos no SisMatBel. Nada enviado.");
         return { ok: true, dados: {
-          ...dados, cautela_num: arma[0], autorizacao: arma[2] || dados.autorizacao || "",
-          nr_arma: arma[1], fabricante_arma: "", modelo_arma: "", calibre_arma: "",
+          ...dados, cautela_num: arma?.[0] || coletes[0]?.[0] || "", autorizacao: arma?.[2] || coletes[0]?.[2] || dados.autorizacao || "",
+          nr_arma: arma?.[1] || "", fabricante_arma: "", modelo_arma: "", calibre_arma: "",
           lote_municao: mun?.[1] || "", quantidade_municao: quantidade, tipo_municao: "",
           serie_colete: col?.[1] || "", tamanho_colete: "", fabricante_colete: "",
         } };
@@ -1552,7 +1554,7 @@ async function salvarNoScautela(dados) {
   const respostas = await chrome.scripting.executeScript({
     target: { tabId: aba.id, frameIds: [0] },
     world: "MAIN",
-    args: [dados],
+    args: [{ ...dados, __ultimaGuia: (await chrome.storage?.local?.get("scautelaUltimaGuia"))?.scautelaUltimaGuia || "9908/2026" }],
     func: async (dados) => {
       if (location.origin !== "http://10.0.70.98:5000" || !/^\/cautela-individual\/?$/.test(location.pathname)) {
         return { ok: false, error: "A aba do SCautela mudou de página. Abra a Guia de Cautela Individual e faça login." };
@@ -1580,7 +1582,14 @@ async function salvarNoScautela(dados) {
       // Nunca aplicar a numeração externa no sequencial da guia do Controle.
       const entrada = { ...dados };
       delete entrada.numero_doc_completo;
-      if (!entrada.nr_arma || !entrada.cautela_num) return { ok: false, error: "Arma ou cautela da arma ausente. Nada enviado." };
+      if (!entrada.cautela_num || (!entrada.nr_arma && !entrada.serie_colete)) return { ok: false, error: "Cautela, arma ou colete ausentes. Nada enviado." };
+      // Contador automático do Controle: última guia conhecida 9908/2026; deve continuar.
+      const seq = String(numeroNativo || "").match(/(\d+)\s*\/\s*(\d{4})/);
+      const ult = String(dados.__ultimaGuia || "9908/2026").match(/(\d+)\/(\d{4})/);
+      if (seq && ult && (Number(seq[2]) < Number(ult[2]) || (seq[2] === ult[2] && Number(seq[1]) <= Number(ult[1])))) {
+        return { ok: false, error: `A guia do Controle (${seq[0]}) não continua a sequência após ${ult[0]}. Recarregue a aba do Controle; nada salvo.` };
+      }
+      delete entrada.__ultimaGuia;
       for (const nome of ["rg_recebido", "cautela_num", "nr_arma", "lote_municao", "quantidade_municao", "serie_colete"]) {
         if (!campo(nome)) return { ok: false, error: `Campo ${nome} não encontrado na guia. Nada enviado.` };
       }
@@ -1592,8 +1601,8 @@ async function salvarNoScautela(dados) {
         if (["rg_recebido", "posto_grad", "nome_completo", "nr_arma", "serie_colete", "fabricante_arma", "modelo_arma", "calibre_arma", "tamanho_colete", "fabricante_colete"].includes(nome)) continue;
         definir(nome, valor);
       }
-      definir("nr_arma", entrada.nr_arma);
-      if (!await esperar(["fabricante_arma", "modelo_arma", "calibre_arma"])) return { ok: false, error: `O Controle não carregou as características da arma ${entrada.nr_arma}. Nada salvo.` };
+      if (entrada.nr_arma) definir("nr_arma", entrada.nr_arma);
+      if (entrada.nr_arma && !await esperar(["fabricante_arma", "modelo_arma", "calibre_arma"])) return { ok: false, error: `O Controle não carregou as características da arma ${entrada.nr_arma}. Nada salvo.` };
       definir("serie_colete", entrada.serie_colete);
       if (entrada.serie_colete && !await esperar(["tamanho_colete", "fabricante_colete"])) return { ok: false, error: `O Controle não carregou as características do colete ${entrada.serie_colete}. Confira o estoque; nada salvo.` };
       for (const nome of ["rg_recebido", "cautela_num", "nr_arma", "lote_municao", "quantidade_municao", "serie_colete"]) {
@@ -1633,13 +1642,15 @@ async function salvarNoScautela(dados) {
           return { ok: false, error: `SCautela recusou: ${resultado.erro || resultado.error || resultado.mensagem || resultado.message || "gravação recusada"}` };
         }
         if (!(resultado?.ok === true || resultado?.success === true || /guia.{0,40}(salva|registrada).{0,20}(sucesso)|sucesso.{0,40}(salvar|salva)/i.test(texto))) return { ok: false, error: "O Controle não confirmou o salvamento. Confira a guia antes de repetir." };
-        return { ok: true };
+        return { ok: true, guia: seq ? `${Number(seq[1])}/${seq[2]}` : "" };
       } catch (e) {
         return { ok: false, error: e.name === "AbortError" ? "SCautela não respondeu em 20s. Confira a guia antes de tentar novamente; a gravação não foi confirmada." : `Sem conexão com o SCautela: ${e.message}` };
       } finally { clearTimeout(timer); }
     },
   });
-  return respostas?.[0]?.result || { ok: false, error: "A aba do SCautela não confirmou a gravação. Confira a guia antes de tentar novamente." };
+  const res = respostas?.[0]?.result;
+  if (res?.ok && res.guia) await chrome.storage?.local?.set({ scautelaUltimaGuia: res.guia });
+  return res || { ok: false, error: "A aba do SCautela não confirmou a gravação. Confira a guia antes de tentar novamente." };
 }
 
 const scautelaEmAndamento = new Set();
