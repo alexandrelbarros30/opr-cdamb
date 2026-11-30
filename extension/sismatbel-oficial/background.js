@@ -1488,16 +1488,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // Espelhamento silencioso no SCautela, usando a sessão da própria página.
-async function lerMateriaisScautela(tabId, dados) {
+// Lê a ficha no quadro onde o operador salvou (home.php, rg_cautelas.php ou iframe).
+async function lerMateriaisScautela(tabId, dados, frameId = 0) {
   const respostas = await chrome.scripting.executeScript({
-    target: { tabId, frameIds: [0] }, world: "MAIN", args: [dados],
+    target: { tabId, frameIds: [frameId] }, world: "MAIN", args: [dados],
     func: async (dados) => {
       if (location.hostname !== "sismatbel.pmerj.rj.gov.br") return { ok: false, error: "A aba de origem não é o SisMatBel." };
-      const rg = String(dados.rg_recebido || "").replace(/\D/g, "");
-      if (!rg || new URLSearchParams(location.search).get("rg")?.replace(/\D/g, "") !== rg) return { ok: false, error: "RG da ficha diferente do cadastro. Nada enviado." };
-      const timer = 0;
+      const dig = (v) => String(v || "").replace(/\D/g, "");
+      const rg = dig(dados.rg_recebido);
+      if (!rg) return { ok: false, error: "RG não identificado na tela do SisMatBel. Nada enviado." };
+      const rgUrl = dig(new URLSearchParams(location.search).get("rg"));
+      if (rgUrl && rgUrl !== rg) return { ok: false, error: "RG da ficha diferente do cadastro. Nada enviado." };
+      const etapa = dados.__etapa || null;
       try {
-        // Lê as tabelas já exibidas na ficha (rg_cautelas.php); sem controller.php.
         const json = { armas: "", municao: "", colete: "" };
         for (const t of document.querySelectorAll("table")) {
           const cab = [...t.querySelectorAll("th")].map((th) => th.textContent.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()).join(" ");
@@ -1508,7 +1511,7 @@ async function lerMateriaisScautela(tabId, dados) {
         }
         const norm = (v) => String(v || "").replace(/\s+/g, " ").trim();
         const linhas = (html) => {
-          if (typeof html !== "string") throw new Error("SisMatBel não devolveu a tabela completa dos materiais.");
+          if (!html) return [];
           const tabela = /<table[\s>]/i.test(html) ? html : `<table><tbody>${html}</tbody></table>`;
           return [...new DOMParser().parseFromString(tabela, "text/html").querySelectorAll("tr")]
             .map((tr) => [...tr.querySelectorAll("td")].map((td) => norm(td.textContent)))
@@ -1518,39 +1521,57 @@ async function lerMateriaisScautela(tabId, dados) {
           const m = c.find((v) => /^\d{2}[-/]\d{2}[-/]\d{4}$/.test(v))?.match(/(\d{2})[-/](\d{2})[-/](\d{4})/);
           return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
         };
-        // As tabelas listar representam a ficha atual; preferir a cautela mais recente.
-        const recentes = (html) => linhas(html).sort((a, b) => iso(b).localeCompare(iso(a)) || Number((b[0] || "").split("/")[0]) - Number((a[0] || "").split("/")[0]));
-        const armas = recentes(json.armas), municoes = recentes(json.municao), coletes = recentes(json.colete);
-        if (armas.length > 1 && iso(armas[0]) === iso(armas[1])) throw new Error("Mais de uma arma na mesma data. Confira qual cautela deve ir ao Controle; nada enviado.");
-        const arma = armas[0];
-        if (!arma?.[1] && !coletes[0]?.[1]) throw new Error("Não encontrei arma nem colete com cautela na ficha do SisMatBel. Nada enviado ao Controle.");
-        if (municoes.length > 1 || coletes.length > 1) throw new Error("A ficha contém vários lotes ou coletes. Confira os materiais antes de espelhar; nada enviado.");
-        const mun = municoes[0], col = coletes[0];
-        const quantidade = mun?.[3] || "";
-        if (mun && (!mun[1] || !/^\d+$/.test(quantidade) || Number(quantidade) <= 0)) throw new Error("Lote ou quantidade de munição inválidos no SisMatBel. Nada enviado.");
+        const numero = (c) => Number((c[0] || "").split("/")[0]) || 0;
+        const desc = (rows) => [...rows].sort((a, b) => iso(b).localeCompare(iso(a)) || numero(b) - numero(a));
+        const todas = { armas: linhas(json.armas), municoes: linhas(json.municao), coletes: linhas(json.colete) };
+        const d = new Date();
+        const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const datas = [...todas.armas, ...todas.municoes, ...todas.coletes].map(iso).filter(Boolean).sort();
+        // Com etapa recém-salva, a guia é a de hoje; sem etapa, a data mais recente da ficha.
+        const dataRef = etapa ? hoje : datas[datas.length - 1] || "";
+        const doDia = (rows) => desc(rows.filter((c) => !iso(c) || !dataRef || iso(c) === dataRef));
+        const mesmo = (a, b) => norm(a).toUpperCase() === norm(b).toUpperCase();
+        const casar = (rows, valor, padrao) => {
+          if (!valor) return padrao;
+          const m = desc(rows.filter((c) => mesmo(c[1], valor)));
+          return m.length ? m.slice(0, 1) : padrao;
+        };
+        const armas = casar(todas.armas, etapa?.nr_arma, doDia(todas.armas));
+        const municoes = casar(todas.municoes, etapa?.lote, doDia(todas.municoes));
+        const coletes = casar(todas.coletes, etapa?.serie_colete, doDia(todas.coletes));
+        if (armas.length > 1) throw new Error("Mais de uma arma na mesma data. Confira qual cautela deve ir ao Controle; nada enviado.");
+        if (municoes.length > 1 || coletes.length > 1) throw new Error("A ficha contém vários lotes ou coletes na mesma data. Confira os materiais antes de espelhar; nada enviado.");
+        const arma = armas[0], mun = municoes[0], col = coletes[0];
+        const nrArma = arma?.[1] || etapa?.nr_arma || "";
+        const lote = mun?.[1] || etapa?.lote || "";
+        const serie = col?.[1] || etapa?.serie_colete || "";
+        if (!nrArma && !lote && !serie) throw new Error("Não encontrei arma, munição ou colete salvos na tela do SisMatBel. Nada enviado ao Controle.");
+        let quantidade = lote ? (mun?.[3] || etapa?.quantidade || "50") : "";
+        if (lote && (!/^\d+$/.test(quantidade) || Number(quantidade) <= 0)) throw new Error("Quantidade de munição inválida no SisMatBel. Nada enviado.");
+        const out = { ...dados };
+        delete out.__etapa;
         return { ok: true, dados: {
-          ...dados, cautela_num: arma?.[0] || coletes[0]?.[0] || "", autorizacao: arma?.[2] || coletes[0]?.[2] || dados.autorizacao || "",
-          nr_arma: arma?.[1] || "", fabricante_arma: "", modelo_arma: "", calibre_arma: "",
-          lote_municao: mun?.[1] || "", quantidade_municao: quantidade, tipo_municao: "",
-          serie_colete: col?.[1] || "", tamanho_colete: "", fabricante_colete: "",
+          ...out, cautela_num: arma?.[0] || col?.[0] || mun?.[0] || "", autorizacao: arma?.[2] || col?.[2] || etapa?.autorizacao || dados.autorizacao || "",
+          nr_arma: nrArma, fabricante_arma: "", modelo_arma: "", calibre_arma: "",
+          lote_municao: lote, quantidade_municao: quantidade, tipo_municao: "",
+          serie_colete: serie, tamanho_colete: "", fabricante_colete: "",
         } };
-      } catch (e) { return { ok: false, error: `Leitura completa do SisMatBel: ${e.message}` }; }
-      finally { clearTimeout(timer); }
+      } catch (e) { return { ok: false, error: `Leitura do SisMatBel: ${e.message}` }; }
     },
   });
   return respostas?.[0]?.result || { ok: false, error: "SisMatBel não confirmou a leitura dos materiais; nada enviado." };
 }
 
 async function salvarNoScautela(dados) {
-  const origem = "http://10.0.70.98:5000";
+  const origem = SCAUTELA_ORIGEM;
   const abas = await chrome.tabs.query({ url: `${origem}/*` });
-  const aba = abas.find((tab) => {
-    try {
-      const url = new URL(tab.url || "");
-      return url.origin === origem && /^\/cautela-individual\/?$/.test(url.pathname);
-    } catch { return false; }
-  });
-  if (!aba?.id) return { ok: false, error: "Abra a Guia de Cautela Individual do SCautela em outra aba e faça login antes de cadastrar no SisMatBel." };
+  let aba = abas.find((tab) => ehGuiaScautela(tab.url));
+  if (!aba) {
+    const outra = abas.find((tab) => ehScautela(tab.url));
+    if (outra?.id) aba = await abrirGuiaScautela(outra.id);
+    if (outra?.id && !aba) return { ok: false, error: "Não consegui abrir a Guia Individual no Controle. Confira se o login do Controle está ativo." };
+  }
+  if (!aba?.id) return { ok: false, error: "Abra a Guia de Cautela Individual ou o painel do Controle (10.0.70.98:5000) em outra aba e faça login antes de cadastrar no SisMatBel." };
   const respostas = await chrome.scripting.executeScript({
     target: { tabId: aba.id, frameIds: [0] },
     world: "MAIN",
@@ -1559,7 +1580,9 @@ async function salvarNoScautela(dados) {
       if (location.origin !== "http://10.0.70.98:5000" || !/^\/cautela-individual\/?$/.test(location.pathname)) {
         return { ok: false, error: "A aba do SCautela mudou de página. Abra a Guia de Cautela Individual e faça login." };
       }
-      const form = [...document.forms].find((f) => /salvar_guia_individual/.test(f.action)) || document.querySelector('input[name="rg_recebido"]')?.form;
+      const acharForm = () => [...document.forms].find((f) => /salvar_guia_individual/.test(f.action)) || document.querySelector('input[name="rg_recebido"]')?.form;
+      let form = acharForm();
+      for (let i = 0; !form && i < 50; i++) { await new Promise((r) => setTimeout(r, 200)); form = acharForm(); }
       if (!form) return { ok: false, error: "Formulário da Guia Individual não encontrado. Nada enviado." };
       const campo = (nome) => form.elements.namedItem(nome) || document.getElementById(nome);
       const definir = (nome, valor, eventos = true) => {
@@ -1582,7 +1605,8 @@ async function salvarNoScautela(dados) {
       // Nunca aplicar a numeração externa no sequencial da guia do Controle.
       const entrada = { ...dados };
       delete entrada.numero_doc_completo;
-      if (!entrada.cautela_num || (!entrada.nr_arma && !entrada.serie_colete)) return { ok: false, error: "Cautela, arma ou colete ausentes. Nada enviado." };
+      if (!entrada.rg_recebido || (!entrada.nr_arma && !entrada.serie_colete && !entrada.lote_municao)) return { ok: false, error: "RG ou materiais ausentes. Nada enviado." };
+      if (!entrada.cautela_num && entrada.__salvarAuto === true) return { ok: false, error: "Nº da cautela do SisMatBel não encontrado. Nada salvo." };
       // Contador automático do Controle: última guia conhecida 9908/2026; deve continuar.
       const seq = String(numeroNativo || "").match(/(\d+)\s*\/\s*(\d{4})/);
       const ult = String(dados.__ultimaGuia || "9908/2026").match(/(\d+)\/(\d{4})/);
@@ -1626,7 +1650,7 @@ async function salvarNoScautela(dados) {
       }
       if (numeroNativo !== undefined && campo("numero_doc_completo")?.value !== numeroNativo) return { ok: false, error: "A numeração nativa da guia mudou durante o preenchimento. Nada salvo." };
       // Padrão: deixa a guia preenchida e conferida para o operador clicar em Salvar no Controle.
-      if (!salvarAuto) return { ok: true, pronto: true, guia: seq ? `${Number(seq[1])}/${seq[2]}` : "" };
+      if (!salvarAuto) return { ok: true, pronto: true, semCautela: !entrada.cautela_num, guia: seq ? `${Number(seq[1])}/${seq[2]}` : "" };
       const corpo = new URLSearchParams();
       for (const [nome, valor] of new FormData(form)) if (typeof valor === "string") corpo.set(nome, valor);
       // Campos técnicos podem ser desabilitados e por isso ausentes no FormData.
@@ -1671,35 +1695,87 @@ async function salvarNoScautela(dados) {
   return res || { ok: false, error: "A aba do SCautela não confirmou a gravação. Confira a guia antes de tentar novamente." };
 }
 
-const scautelaEmAndamento = new Set();
+const SCAUTELA_ORIGEM = "http://10.0.70.98:5000";
+const ehGuiaScautela = (u) => { try { const url = new URL(u || ""); return url.origin === SCAUTELA_ORIGEM && /^\/cautela-individual\/?$/.test(url.pathname); } catch { return false; } };
+const ehScautela = (u) => { try { return new URL(u || "").origin === SCAUTELA_ORIGEM; } catch { return false; } };
+
+// Leva uma aba do Controle (ex.: /painel) para a Guia Individual e espera carregar.
+async function abrirGuiaScautela(tabId) {
+  await chrome.tabs.update(tabId, { url: `${SCAUTELA_ORIGEM}/cautela-individual` });
+  const fim = Date.now() + 20000;
+  while (Date.now() < fim) {
+    await new Promise((r) => setTimeout(r, 300));
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) return null;
+    if (t.status === "complete" && ehGuiaScautela(t.url)) return t;
+    if (t.status === "complete" && ehScautela(t.url) && /login|entrar/i.test(new URL(t.url).pathname)) return null;
+  }
+  return null;
+}
+
+// Etapas já espelhadas por RG (arma → munição → colete) para reaproveitar cautela e autorização.
+async function etapasGuardadas(rg) {
+  const area = chrome.storage.session || chrome.storage.local;
+  const { scautelaEtapas = {} } = await area.get("scautelaEtapas");
+  const atual = scautelaEtapas[rg];
+  return { area, todas: scautelaEtapas, atual: atual && Date.now() - atual.ts < 12 * 3600e3 ? atual.dados : null };
+}
+
+let filaScautela = Promise.resolve();
+const recentesScautela = new Map();
+async function processarScautela(message, sender) {
+  const leitura = await lerMateriaisScautela(sender.tab.id, { ...(message.dados || {}), __etapa: message.etapa || null }, sender.frameId || 0);
+  if (!leitura.ok) return leitura;
+  const rg = String(leitura.dados.rg_recebido || "").replace(/\D/g, "");
+  const { area, todas, atual } = await etapasGuardadas(rg);
+  // Nova arma inicia uma nova guia; munição e colete completam a guia da arma.
+  const base = message.etapa?.tipo === "arma" ? {} : atual || {};
+  const d = { ...base };
+  for (const [k, v] of Object.entries(leitura.dados)) if (String(v ?? "").trim() || !(k in d)) d[k] = v;
+  if (base.cautela_num && message.etapa?.tipo !== "arma") { d.cautela_num = base.cautela_num; if (base.autorizacao) d.autorizacao = base.autorizacao; }
+  todas[rg] = { ts: Date.now(), dados: d };
+  await area.set({ scautelaEtapas: todas });
+  const chave = [d.rg_recebido, d.cautela_num, d.nr_arma, d.lote_municao, d.quantidade_municao, d.serie_colete].join("|");
+  const ultima = recentesScautela.get(chave);
+  if (ultima && Date.now() - ultima < 15000) return { ok: true, jaEnviado: true, cautela: d.cautela_num };
+  const { scautelaFeitosV3103 = {} } = await chrome.storage.local.get("scautelaFeitosV3103");
+  if (scautelaFeitosV3103[chave]) return { ok: true, jaEnviado: true, cautela: d.cautela_num };
+  const resultado = await salvarNoScautela(d);
+  if (resultado.ok) recentesScautela.set(chave, Date.now());
+  if (resultado.ok && !resultado.pronto) {
+    scautelaFeitosV3103[chave] = Date.now();
+    await chrome.storage.local.set({ scautelaFeitosV3103 });
+  }
+  return { ...resultado, cautela: d.cautela_num, materiais: { arma: d.nr_arma, lote: d.lote_municao, quantidade: d.quantidade_municao, colete: d.serie_colete } };
+}
+
+const deSisMatBel = (sender) => {
+  try { const u = new URL(sender.url || sender.tab?.url || ""); return u.hostname === OFFICIAL && ["http:", "https:"].includes(u.protocol); } catch { return false; }
+};
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "SCAUTELA_STATUS" || message?.type === "SCAUTELA_ABRIR_GUIA") {
+    if (!deSisMatBel(sender)) return;
+    (async () => {
+      const abas = await chrome.tabs.query({ url: `${SCAUTELA_ORIGEM}/*` });
+      const guia = abas.find((t) => ehGuiaScautela(t.url));
+      const outra = abas.find((t) => ehScautela(t.url));
+      if (message.type === "SCAUTELA_ABRIR_GUIA") {
+        if (guia?.id) await chrome.tabs.update(guia.id, { active: true });
+        else if (outra?.id) await abrirGuiaScautela(outra.id);
+        else await chrome.tabs.create({ url: `${SCAUTELA_ORIGEM}/cautela-individual`, active: false });
+      }
+      const atual = (await chrome.tabs.query({ url: `${SCAUTELA_ORIGEM}/*` }));
+      sendResponse({ estado: atual.some((t) => ehGuiaScautela(t.url)) ? "guia" : atual.length ? "outra" : "ausente" });
+    })().catch(() => sendResponse({ estado: "ausente" }));
+    return true;
+  }
   if (message?.type !== "SCAUTELA_SALVAR") return;
-  (async () => {
-    let bloqueado = false;
-    try {
-      const remetente = new URL(sender.url || sender.tab?.url || "");
-      if (remetente.hostname !== OFFICIAL || !["http:", "https:"].includes(remetente.protocol)) {
-        return sendResponse({ ok: false, error: "Envio permitido somente pela tela do SisMatBel." });
-      }
-      if (!sender.tab?.id) return sendResponse({ ok: false, error: "Aba SisMatBel não identificada. Nada enviado." });
-      if (scautelaEmAndamento.size) return sendResponse({ ok: false, error: "Uma guia está sendo preenchida no Controle. Aguarde sua confirmação antes de cadastrar outro material." });
-      scautelaEmAndamento.add(sender.tab.id);
-      bloqueado = true;
-      const leitura = await lerMateriaisScautela(sender.tab.id, message.dados || {});
-      if (!leitura.ok) return sendResponse(leitura);
-      const d = leitura.dados;
-      const chave = [d.rg_recebido, d.cautela_num, d.nr_arma, d.lote_municao, d.quantidade_municao, d.serie_colete].join("|");
-      const { scautelaFeitosV3103 = {} } = await chrome.storage.local.get("scautelaFeitosV3103");
-      if (scautelaFeitosV3103[chave]) return sendResponse({ ok: true, jaEnviado: true, cautela: d.cautela_num });
-      const resultado = await salvarNoScautela(d);
-      if (resultado.ok && !resultado.pronto) {
-        scautelaFeitosV3103[chave] = Date.now();
-        await chrome.storage.local.set({ scautelaFeitosV3103 });
-      }
-      sendResponse({ ...resultado, cautela: d.cautela_num });
-    } catch (e) {
-      sendResponse({ ok: false, error: `Não foi possível enviar pela aba do SCautela: ${e.message}` });
-    } finally { if (bloqueado) scautelaEmAndamento.delete(sender.tab?.id); }
-  })();
+  if (!deSisMatBel(sender)) { sendResponse({ ok: false, error: "Envio permitido somente pela tela do SisMatBel." }); return; }
+  if (!sender.tab?.id) { sendResponse({ ok: false, error: "Aba SisMatBel não identificada. Nada enviado." }); return; }
+  // Fila: cada etapa espera a anterior terminar no Controle, sem descartar nenhuma.
+  const tarefa = filaScautela.then(() => processarScautela(message, sender));
+  filaScautela = tarefa.catch(() => {});
+  tarefa.then(sendResponse, (e) => sendResponse({ ok: false, error: `Não foi possível enviar pela aba do SCautela: ${e.message}` }));
   return true;
 });

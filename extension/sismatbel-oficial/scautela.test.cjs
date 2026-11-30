@@ -155,3 +155,39 @@ test('padrão: guia fica preenchida e pronta, sem salvar automaticamente', async
   assert.equal(campos.autorizacao_sismatbel.value, '000001');
   assert.equal(campos.numero_doc_completo.value, '9909/2026');
 });
+function leitorEtapa(tabelas, search = '') {
+  const leitura = source.slice(source.indexOf('async function lerMateriaisScautela'), source.indexOf('async function salvarNoScautela'));
+  const row = values => `<tr>${values.map(v => `<td>${v}</td>`).join('')}</tr>`;
+  const context = vm.createContext({
+    URL, URLSearchParams, Date,
+    location: { hostname: 'sismatbel.pmerj.rj.gov.br', search },
+    document: { querySelectorAll: () => tabelas.map(([ths, linhas]) => ({ querySelectorAll: () => ths.map(textContent => ({ textContent })), closest: () => null, outerHTML: `<table>${linhas.map(row).join('')}</table>` })) },
+    DOMParser: class { parseFromString(html) { return { querySelectorAll: () => [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map(r => ({ querySelectorAll: () => [...r[1].matchAll(/<td>(.*?)<\/td>/g)].map(c => ({ textContent: c[1] })) })) }; } },
+    chrome: { scripting: { executeScript: async o => { assert.deepEqual(Array.from(o.target.frameIds), [3]); return [{ result: await o.func(...o.args) }]; } } },
+  });
+  vm.runInContext(leitura, context);
+  return (dados) => context.lerMateriaisScautela(7, dados, 3);
+}
+test('home.php sem ?rg: arma salva pega a cautela da linha da própria arma, no quadro onde foi salva', async () => {
+  const ler = leitorEtapa([[['Cautela','Arma','Autorização','Data'], [['35001/2026','OUTRA1','009','01-01-2026'], ['35884/2026','BLMY586','001','26-11-2026']]]]);
+  const r = await ler({ rg_recebido: '68888', __etapa: { tipo: 'arma', nr_arma: 'BLMY586', autorizacao: '001' } });
+  assert.equal(r.ok, true);
+  assert.equal(r.dados.cautela_num, '35884/2026');
+  assert.equal(r.dados.autorizacao, '001');
+  assert.equal(r.dados.nr_arma, 'BLMY586');
+});
+test('munição sem tabela visível usa o lote do modal e 50 unidades', async () => {
+  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EOY13', quantidade: '' } });
+  assert.equal(r.ok, true);
+  assert.equal(r.dados.lote_municao, 'EOY13');
+  assert.equal(r.dados.quantidade_municao, '50');
+});
+test('colete salvo mantém a série exata 461.902', async () => {
+  const r = await leitorEtapa([[['Cautela','Colete','Autorização','Data'], [['35895/2026','461.902','001','26-11-2026']]]])({ rg_recebido: '68888', __etapa: { tipo: 'colete', serie_colete: '461.902' } });
+  assert.equal(r.dados.serie_colete, '461.902');
+  assert.equal(r.dados.cautela_num, '35895/2026');
+});
+test('RG da URL diferente do RG salvo não envia nada', async () => {
+  const r = await leitorEtapa([], '?rg=11111')({ rg_recebido: '68888', __etapa: { tipo: 'arma', nr_arma: 'X' } });
+  assert.equal(r.ok, false);
+});
