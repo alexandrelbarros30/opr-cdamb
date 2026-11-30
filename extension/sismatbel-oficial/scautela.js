@@ -139,7 +139,8 @@
       const r = await chrome.runtime.sendMessage({ type: "SCAUTELA_SALVAR", dados, etapa: etapa || null });
       const m = r?.materiais || {};
       const lista = [m.arma && `Arma ${m.arma}`, m.lote && `Munição lote ${m.lote} (${m.quantidade})`, m.colete && `Colete ${m.colete}`].filter(Boolean).join("\n• ");
-      if (r?.ok && r.pronto) aviso(`✓ ${nome} espelhada na Guia do Controle${r.guia ? ` (guia ${r.guia})` : ""}.\nCautela SisMatBel: ${r.cautela || "não encontrada — preencha no Controle"}\n• ${lista}\nConfira e clique em Salvar no Controle quando terminar.`, r.semCautela ? "info" : "ok");
+      if (r?.pronto && r.faltas?.length) aviso(`✗ ${nome}: guia do Controle preenchida com FALHAS${r.guia ? ` (guia ${r.guia})` : ""}.\nNÃO LANÇADO:\n• ${r.faltas.join("\n• ")}\n\nLançado: ${lista ? `\n• ${lista}` : "—"}\nCorrija no Controle antes de clicar em Salvar.`, "erro");
+      else if (r?.ok && r.pronto) aviso(`✓ ${nome} espelhada na Guia do Controle${r.guia ? ` (guia ${r.guia})` : ""}.\nCautela SisMatBel: ${r.cautela || "não encontrada — preencha no Controle"}\n• ${lista}\nConfira e clique em Salvar no Controle quando terminar.`, r.semCautela ? "info" : "ok");
       else if (r?.ok) aviso(`✓ ${r.jaEnviado ? "Esta etapa já foi espelhada" : "Guia gravada"} no Controle. Cautela SisMatBel: ${r.cautela || "—"}.`, "ok");
       else aviso(`✗ ${nome} NÃO espelhada no Controle.\nMotivo: ${r?.error || "a extensão não respondeu"}`, "erro");
     } catch (e) {

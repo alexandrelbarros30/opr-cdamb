@@ -31,7 +31,7 @@ function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-indivi
     } } },
   });
   vm.runInContext(trecho, context);
-  return { calls, campos, salvar: (extra = {}) => context.salvarNoScautela({ __salvarAuto: true, ...extra, rg_recebido: '65202', cautela_num: '35884/2026', numero_doc_completo: '35884/2026', nr_arma: 'BLMY586', lote_municao: 'EOY13', quantidade_municao: '50', serie_colete: serie, fabricante_arma: '', modelo_arma: '', calibre_arma: '', tamanho_colete: '', fabricante_colete: '' }) };
+  return { calls, campos, salvar: (extra = {}) => context.salvarNoScautela({ __salvarAuto: true, autorizacao: '000001', ...extra, rg_recebido: '65202', cautela_num: '35884/2026', numero_doc_completo: '35884/2026', nr_arma: 'BLMY586', lote_municao: 'EOY13', quantidade_municao: '50', serie_colete: serie, fabricante_arma: '', modelo_arma: '', calibre_arma: '', tamanho_colete: '', fabricante_colete: '' }) };
 }
 
 test('envia na aba da guia com sessão e token CSRF preservados', async () => {
@@ -230,4 +230,33 @@ test('campos do Controle sem nome técnico são localizados pelo rótulo visíve
   const r = await amb.salvar({ __salvarAuto: false });
   assert.equal(r.ok, true);
   assert.equal(amb.campos.campo_x.value, '35884/2026');
+});
+test('quantidade de munição não vai para QTD CARREGADORES / AVULSOS da arma', async () => {
+  const amb = ambiente({ renomear: { quantidade_municao: 'campo_q' }, rotulos: [
+    { textContent: 'QTD CARREGADORES / AVULSOS', htmlFor: 'carregadores' },
+    { textContent: 'QUANTIDADE', htmlFor: 'campo_q' },
+  ] });
+  const r = await amb.salvar({ __salvarAuto: false, autorizacao: '00000' });
+  assert.equal(r.ok, true);
+  assert.equal(amb.campos.campo_q.value, '50');
+});
+test('o que não for lançado volta listado como falha (arma não cadastrada no Controle)', async () => {
+  const amb = ambiente({ lookup: false });
+  const r = await amb.salvar({ __salvarAuto: false, autorizacao: '00000' });
+  assert.equal(r.ok, false);
+  assert.equal(r.pronto, true);
+  assert.ok(r.faltas.some((f) => /Arma BLMY586/.test(f)));
+});
+test('autorização ausente é avisada como não lançada', async () => {
+  const r = await ambiente().salvar({ __salvarAuto: false, autorizacao: '' });
+  assert.equal(r.ok, false);
+  assert.ok(r.faltas.some((f) => /AUTORIZAÇÃO/.test(f)));
+});
+test('autorização da arma tem preferência sobre a do colete', async () => {
+  const r = await leitorEtapa([
+    [['Cautela','Arma','Autorização','Data'], [['36163/2026','AA0081842B','00000','30-11-2026']]],
+    [['Cautela','Colete','Autorização','Data'], [['36164/2026','461.902','777','30-11-2026']]],
+  ])({ rg_recebido: '88876', __etapa: { tipo: 'colete', serie_colete: '461.902' } });
+  assert.equal(r.dados.autorizacao, '00000');
+  assert.equal(r.dados.autorizacao_arma, '00000');
 });

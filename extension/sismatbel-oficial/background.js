@@ -1551,7 +1551,8 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
         const out = { ...dados };
         delete out.__etapa;
         return { ok: true, dados: {
-          ...out, cautela_num: arma?.[0] || col?.[0] || mun?.[0] || "", autorizacao: arma?.[2] || col?.[2] || etapa?.autorizacao || dados.autorizacao || "",
+          ...out, cautela_num: arma?.[0] || col?.[0] || mun?.[0] || "", autorizacao: arma?.[2] || (etapa?.tipo === "arma" ? etapa.autorizacao : "") || col?.[2] || etapa?.autorizacao || dados.autorizacao || "",
+          autorizacao_arma: arma?.[2] || (etapa?.tipo === "arma" ? etapa.autorizacao || "" : ""),
           nr_arma: nrArma, fabricante_arma: "", modelo_arma: "", calibre_arma: "",
           lote_municao: lote, quantidade_municao: quantidade, tipo_municao: "",
           serie_colete: serie, tamanho_colete: "", fabricante_colete: "",
@@ -1587,24 +1588,56 @@ async function salvarNoScautela(dados) {
       // Campos sem o nome técnico esperado: localiza pelo rótulo visível do Controle.
       const ROTULOS = {
         rg_recebido: /^rg\b|rg do (recebedor|policial|militar)/,
-        cautela_num: /(n[ºo°.]*|numero)\s*(da\s*)?cautela|cautela.*sismatbel/,
+        cautela_num: /(n[ºo°.]*|numero)\s*(da\s*)?cautela|cautela.*sismat/,
+        autorizacao: /autoriza/,
         nr_arma: /(n[ºo°.]*|numero|serie)\s*(da\s*)?arma|^arma$/,
-        lote_municao: /lote/,
-        quantidade_municao: /quant|qtd/,
+        lote_municao: /^lote\b|lote.*munic/,
+        // "QTD CARREGADORES / AVULSOS" da arma não é a quantidade de munição.
+        quantidade_municao: /^(quantidade|qtde?|quant)\b(?!.*carregador)|(quantidade|qtde?).*munic/,
         serie_colete: /(n[ºo°.]*|numero|serie)\s*(do\s*)?colete|^colete$/,
       };
-      const porRotulo = (nome) => {
-        const re = ROTULOS[nome];
-        if (!re || typeof form.querySelectorAll !== "function") return null;
-        for (const l of form.querySelectorAll("label")) {
-          const t = String(l.textContent || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-          if (!t || !re.test(t)) continue;
-          const el = l.htmlFor ? document.getElementById(l.htmlFor) : (l.querySelector?.("input,select,textarea") || l.parentElement?.querySelector?.("input,select,textarea"));
-          if (el && "value" in el) return el;
+      const NOMES = {
+        cautela_num: ["cautela_num", "num_cautela", "nr_cautela", "numero_cautela", "cautela_sismatbel"],
+        autorizacao: ["autorizacao_sismatbel", "autorizacao_sismatebel", "autorizacao", "num_autorizacao", "numero_autorizacao", "nr_autorizacao", "autorizacao_num"],
+        lote_municao: ["lote_municao", "lote"],
+        quantidade_municao: ["quantidade_municao", "qtd_municao", "qtde_municao", "quant_municao", "municao_quantidade", "quantidade"],
+        serie_colete: ["serie_colete", "nr_colete", "num_colete"],
+        nr_arma: ["nr_arma", "num_arma", "serie_arma", "numero_arma"],
+      };
+      const textoNorm = (el) => String(el?.textContent || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const entrada0 = (el) => el && "value" in el && el.type !== "hidden" ? el : null;
+      const alvoDoRotulo = (l) => {
+        if (l.htmlFor) return entrada0(document.getElementById(l.htmlFor));
+        const dentro = entrada0(l.querySelector?.("input,select,textarea"));
+        if (dentro) return dentro;
+        let p = l.parentElement;
+        for (let i = 0; p && i < 3; i++, p = p.parentElement) {
+          const lista = [...(p.querySelectorAll?.("input,select,textarea") || [])].filter((el) => entrada0(el) && (!l.compareDocumentPosition || l.compareDocumentPosition(el) & 4));
+          if (lista.length) return lista[0];
         }
         return null;
       };
-      const campo = (nome) => form.elements.namedItem(nome) || document.getElementById(nome) || porRotulo(nome);
+      const porRotulo = (nome) => {
+        const re = ROTULOS[nome];
+        if (!re) return null;
+        for (const raiz of [form, document]) {
+          if (typeof raiz.querySelectorAll !== "function") continue;
+          for (const seletor of ["label", "span,div,p,small,strong,b,th,td,h5,h6"]) {
+            for (const l of raiz.querySelectorAll(seletor)) {
+              if (seletor !== "label" && l.childElementCount > 0) continue;
+              const t = textoNorm(l);
+              if (!t || t.length > 60 || !re.test(t)) continue;
+              const el = alvoDoRotulo(l);
+              if (el) return el;
+            }
+          }
+        }
+        return null;
+      };
+      const campo = (nome) => {
+        for (const n of NOMES[nome] || [nome]) { const el = form.elements.namedItem(n) || document.getElementById(n); if (el) return el; }
+        return porRotulo(nome);
+      };
       const definir = (nome, valor, eventos = true) => {
         const el = campo(nome);
         if (!el || !("value" in el)) return false;
@@ -1636,41 +1669,52 @@ async function salvarNoScautela(dados) {
       delete entrada.__ultimaGuia;
       const salvarAuto = entrada.__salvarAuto === true;
       delete entrada.__salvarAuto;
-      for (const nome of ["rg_recebido", "cautela_num", "nr_arma", "lote_municao", "quantidade_municao", "serie_colete"]) {
-        if (!campo(nome)) return { ok: false, error: `Campo ${nome} não encontrado na guia do Controle (nem pelo nome nem pelo rótulo). Nada enviado.` };
-      }
+      // Tudo que não for lançado vai para a lista de faltas, exibida em vermelho no SisMatBel.
+      const NOME_MSG = { rg_recebido: "RG", cautela_num: "Nº CAUTELA (SISMATBEL)", autorizacao: "AUTORIZAÇÃO (SISMATBEL)", nr_arma: "Nº SÉRIE ARMA", lote_municao: "LOTE da munição", quantidade_municao: "QUANTIDADE de munição", serie_colete: "SÉRIE COLETE" };
+      const faltas = [];
+      const esperados = {};
+      for (const k of Object.keys(NOME_MSG)) if (String(entrada[k] ?? "").trim()) esperados[k] = String(entrada[k]).trim();
+      for (const k of Object.keys(esperados)) if (!campo(k)) faltas.push(`${NOME_MSG[k]}: campo não encontrado na guia do Controle (valor ${esperados[k]})`);
+      if (!esperados.autorizacao) faltas.push("AUTORIZAÇÃO (SISMATBEL): autorização da arma não encontrada no SisMatBel");
+      if (!esperados.cautela_num) faltas.push("Nº CAUTELA (SISMATBEL): número da cautela não encontrado no SisMatBel");
       // Limpa características antigas antes de solicitar as consultas nativas.
       for (const nome of ["posto_grad", "nome_completo", "fabricante_arma", "modelo_arma", "calibre_arma", "tamanho_colete", "fabricante_colete"]) definir(nome, "", false);
       definir("rg_recebido", entrada.rg_recebido);
-      if (!await esperar(["posto_grad", "nome_completo"])) return { ok: false, error: "O Controle não carregou a identificação do RG. Nada salvo." };
+      if (!await esperar(["posto_grad", "nome_completo"])) faltas.push(`POSTO/GRAD e NOME: o Controle não carregou a identificação do RG ${entrada.rg_recebido}`);
       for (const [nome, valor] of Object.entries(entrada)) {
-        if (["rg_recebido", "posto_grad", "nome_completo", "nr_arma", "serie_colete", "fabricante_arma", "modelo_arma", "calibre_arma", "tamanho_colete", "fabricante_colete"].includes(nome)) continue;
+        if (nome in NOME_MSG || ["posto_grad", "nome_completo", "fabricante_arma", "modelo_arma", "calibre_arma", "tamanho_colete", "fabricante_colete"].includes(nome)) continue;
         definir(nome, valor);
       }
-      // Campo único AUTORIZAÇÃO (SISMATBEL): recebe a autorização da arma (ou do colete se não houver arma).
-      const autorizacao = String(entrada.autorizacao || "").trim();
-      if (autorizacao) {
-        let elAut = ["autorizacao_sismatbel", "autorizacao", "num_autorizacao", "numero_autorizacao", "nr_autorizacao", "autorizacao_num"].map(campo).find((el) => el && "value" in el);
-        if (!elAut) {
-          const rotulo = [...document.querySelectorAll("label")].find((l) => /autoriza/i.test(l.textContent || ""));
-          const alvo = rotulo?.htmlFor ? document.getElementById(rotulo.htmlFor) : rotulo?.querySelector("input") || rotulo?.parentElement?.querySelector("input");
-          if (alvo && "value" in alvo) elAut = alvo;
+      // Campos do documento e da munição: reaplicados porque as consultas nativas do Controle podem limpá-los.
+      const aplicarDoc = () => {
+        for (const k of ["cautela_num", "autorizacao", "lote_municao", "quantidade_municao"]) {
+          const el = campo(k);
+          if (esperados[k] && el && String(el.value ?? "").trim() !== esperados[k]) definir(k, esperados[k]);
         }
-        if (!elAut) return { ok: false, error: "Campo AUTORIZAÇÃO (SISMATBEL) não encontrado na guia do Controle. Nada salvo." };
-        elAut.value = autorizacao;
-        for (const tipo of ["input", "change", "blur"]) elAut.dispatchEvent(new Event(tipo, { bubbles: true }));
-        if (elAut.name) entrada[elAut.name] = autorizacao;
+      };
+      aplicarDoc();
+      if (esperados.nr_arma) {
+        definir("nr_arma", esperados.nr_arma);
+        if (!await esperar(["fabricante_arma", "modelo_arma", "calibre_arma"])) faltas.push(`Arma ${esperados.nr_arma}: o Controle não carregou fabricante/modelo/calibre — confira se a arma está cadastrada no Controle`);
       }
-      if (entrada.nr_arma) definir("nr_arma", entrada.nr_arma);
-      if (entrada.nr_arma && !await esperar(["fabricante_arma", "modelo_arma", "calibre_arma"])) return { ok: false, error: `O Controle não carregou as características da arma ${entrada.nr_arma}. Nada salvo.` };
-      definir("serie_colete", entrada.serie_colete);
-      if (entrada.serie_colete && !await esperar(["tamanho_colete", "fabricante_colete"])) return { ok: false, error: `O Controle não carregou as características do colete ${entrada.serie_colete}. Confira o estoque; nada salvo.` };
-      for (const nome of ["rg_recebido", "cautela_num", "nr_arma", "lote_municao", "quantidade_municao", "serie_colete"]) {
-        if (String(campo(nome)?.value || "") !== String(entrada[nome] || "")) return { ok: false, error: `O Controle alterou o campo ${nome}; confira a guia. Nada salvo.` };
+      if (esperados.serie_colete) {
+        definir("serie_colete", esperados.serie_colete);
+        if (!await esperar(["tamanho_colete", "fabricante_colete"])) faltas.push(`Colete ${esperados.serie_colete}: o Controle não carregou tamanho/fabricante — confira se o colete está cadastrado no Controle`);
+      }
+      aplicarDoc();
+      await new Promise((r) => setTimeout(r, 600));
+      aplicarDoc();
+      for (const [k, v] of Object.entries(esperados)) {
+        const el = campo(k);
+        if (!el) continue;
+        const atual = String(el.value ?? "").trim();
+        if (atual !== v) faltas.push(`${NOME_MSG[k]}: não lançado (deveria ser ${v}, ficou ${atual ? `"${atual}"` : "vazio"})`);
+        else if (el.name && el.name !== k) entrada[el.name] = atual;
       }
       if (numeroNativo !== undefined && campo("numero_doc_completo")?.value !== numeroNativo) return { ok: false, error: "A numeração nativa da guia mudou durante o preenchimento. Nada salvo." };
-      // Padrão: deixa a guia preenchida e conferida para o operador clicar em Salvar no Controle.
-      if (!salvarAuto) return { ok: true, pronto: true, semCautela: !entrada.cautela_num, guia: seq ? `${Number(seq[1])}/${seq[2]}` : "" };
+      // Padrão: deixa a guia preenchida para o operador conferir e clicar em Salvar no Controle.
+      if (!salvarAuto) return { ok: faltas.length === 0, pronto: true, faltas, semCautela: !entrada.cautela_num, guia: seq ? `${Number(seq[1])}/${seq[2]}` : "", ...(faltas.length ? { error: `Não lançado no Controle:\n• ${faltas.join("\n• ")}` } : {}) };
+      if (faltas.length) return { ok: false, faltas, error: `Nada salvo. Não lançado no Controle:\n• ${faltas.join("\n• ")}` };
       const corpo = new URLSearchParams();
       for (const [nome, valor] of new FormData(form)) if (typeof valor === "string") corpo.set(nome, valor);
       // Campos técnicos podem ser desabilitados e por isso ausentes no FormData.
@@ -1753,6 +1797,9 @@ async function processarScautela(message, sender) {
   const d = { ...base };
   for (const [k, v] of Object.entries(leitura.dados)) if (String(v ?? "").trim() || !(k in d)) d[k] = v;
   if (base.cautela_num && message.etapa?.tipo !== "arma") { d.cautela_num = base.cautela_num; if (base.autorizacao) d.autorizacao = base.autorizacao; }
+  // AUTORIZAÇÃO (SISMATBEL): sempre a da arma; a do colete só vale quando não há arma.
+  const autArma = leitura.dados.autorizacao_arma || (base.nr_arma ? base.autorizacao_arma || base.autorizacao : "");
+  if (autArma) { d.autorizacao = autArma; d.autorizacao_arma = autArma; }
   todas[rg] = { ts: Date.now(), dados: d };
   await area.set({ scautelaEtapas: todas });
   const chave = [d.rg_recebido, d.cautela_num, d.nr_arma, d.lote_municao, d.quantidade_municao, d.serie_colete].join("|");
@@ -1760,7 +1807,8 @@ async function processarScautela(message, sender) {
   if (ultima && Date.now() - ultima < 15000) return { ok: true, jaEnviado: true, cautela: d.cautela_num };
   const { scautelaFeitosV3103 = {} } = await chrome.storage.local.get("scautelaFeitosV3103");
   if (scautelaFeitosV3103[chave]) return { ok: true, jaEnviado: true, cautela: d.cautela_num };
-  const resultado = await salvarNoScautela(d);
+  const { autorizacao_arma: _autArma, ...envio } = d;
+  const resultado = await salvarNoScautela(envio);
   if (resultado.ok) recentesScautela.set(chave, Date.now());
   if (resultado.ok && !resultado.pronto) {
     scautelaFeitosV3103[chave] = Date.now();
