@@ -155,9 +155,15 @@
   let vigia = 0;
   function vigiar() {
     clearInterval(vigia);
+    const inicial = lerPendente();
     vigia = setInterval(() => {
       const p = lerPendente();
-      if (!p) { clearInterval(vigia); return; }
+      if (!p) {
+        clearInterval(vigia);
+        // Salvar percebido, mas o SisMatBel não confirmou: nada foi lançado no Controle.
+        if (inicial && !executando) aviso(`✗ ${rotulo[inicial.tipo]} NÃO espelhada no Controle.\nMotivo: o SisMatBel não mostrou a mensagem de sucesso em 90 segundos. Confira o cadastro e lance no Controle manualmente.`, "erro");
+        return;
+      }
       if (contarSucesso() > p.sucessosAntes) {
         clearInterval(vigia);
         gravarPendente(null);
