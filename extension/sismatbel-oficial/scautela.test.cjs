@@ -30,7 +30,7 @@ function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-indivi
     } } },
   });
   vm.runInContext(trecho, context);
-  return { calls, campos, salvar: (extra = {}) => context.salvarNoScautela({ ...extra, rg_recebido: '65202', cautela_num: '35884/2026', numero_doc_completo: '35884/2026', nr_arma: 'BLMY586', lote_municao: 'EOY13', quantidade_municao: '50', serie_colete: serie, fabricante_arma: '', modelo_arma: '', calibre_arma: '', tamanho_colete: '', fabricante_colete: '' }) };
+  return { calls, campos, salvar: (extra = {}) => context.salvarNoScautela({ __salvarAuto: true, ...extra, rg_recebido: '65202', cautela_num: '35884/2026', numero_doc_completo: '35884/2026', nr_arma: 'BLMY586', lote_municao: 'EOY13', quantidade_municao: '50', serie_colete: serie, fabricante_arma: '', modelo_arma: '', calibre_arma: '', tamanho_colete: '', fabricante_colete: '' }) };
 }
 
 test('envia na aba da guia com sessão e token CSRF preservados', async () => {
@@ -143,4 +143,15 @@ test('autorização da arma vai ao campo único AUTORIZAÇÃO (SISMATBEL)', asyn
   const { calls, salvar } = ambiente();
   assert.equal((await salvar({ autorizacao: '000001' })).ok, true);
   assert.equal(calls[0].options.body.get('autorizacao_sismatbel'), '000001');
+});
+test('padrão: guia fica preenchida e pronta, sem salvar automaticamente', async () => {
+  const { calls, campos, salvar } = ambiente();
+  const r = await salvar({ __salvarAuto: false, autorizacao: '000001' });
+  assert.equal(r.ok, true); assert.equal(r.pronto, true);
+  assert.equal(calls.length, 0);
+  assert.equal(campos.cautela_num.value, '35884/2026');
+  assert.equal(campos.quantidade_municao.value, '50');
+  assert.equal(campos.serie_colete.value, '461.902');
+  assert.equal(campos.autorizacao_sismatbel.value, '000001');
+  assert.equal(campos.numero_doc_completo.value, '9909/2026');
 });

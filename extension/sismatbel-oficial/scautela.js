@@ -90,10 +90,11 @@
         opm_atual: campoCabecalho("OPM"),
       };
       if (!rg) throw new Error("RG não identificado na ficha.");
-      aviso("SCautela: consultando a ficha completa e preenchendo a guia...", "info");
+      aviso("Controle: preenchendo RG, autorização, cautela e materiais na guia...", "info");
       const dados = { ...militar, data_doc_rem: hojeIso(), arma_temporaria: "0", devolucao_arma: "0", placa_balistica: "0", recebedor_inativo: "0" };
       const r = await chrome.runtime.sendMessage({ type: "SCAUTELA_SALVAR", dados });
-      if (r?.ok) aviso(`✓ ${r.jaEnviado ? "Guia já replicada" : "Guia replicada"} no SCautela. Cautela SisMatBel: ${r.cautela || "confirmada"}.`, "ok");
+      if (r?.ok && r.pronto) aviso(`✓ Guia preenchida e conferida no Controle (guia ${r.guia || "automática"}). Cautela SisMatBel: ${r.cautela || "confirmada"}.\nConfira e clique em Salvar no Controle.`, "ok");
+      else if (r?.ok) aviso(`✓ ${r.jaEnviado ? "Guia já replicada" : "Guia replicada"} no SCautela. Cautela SisMatBel: ${r.cautela || "confirmada"}.`, "ok");
       else aviso(`✗ Guia NÃO confirmada no SCautela.\nMotivo: ${r?.error || "a extensão não respondeu"}`, "erro");
     } catch (e) {
       aviso(`✗ Erro ao replicar no SCautela: ${e.message}`, "erro");

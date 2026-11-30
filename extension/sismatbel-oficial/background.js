@@ -1590,6 +1590,8 @@ async function salvarNoScautela(dados) {
         return { ok: false, error: `A guia do Controle (${seq[0]}) não continua a sequência após ${ult[0]}. Recarregue a aba do Controle; nada salvo.` };
       }
       delete entrada.__ultimaGuia;
+      const salvarAuto = entrada.__salvarAuto === true;
+      delete entrada.__salvarAuto;
       for (const nome of ["rg_recebido", "cautela_num", "nr_arma", "lote_municao", "quantidade_municao", "serie_colete"]) {
         if (!campo(nome)) return { ok: false, error: `Campo ${nome} não encontrado na guia. Nada enviado.` };
       }
@@ -1623,6 +1625,8 @@ async function salvarNoScautela(dados) {
         if (String(campo(nome)?.value || "") !== String(entrada[nome] || "")) return { ok: false, error: `O Controle alterou o campo ${nome}; confira a guia. Nada salvo.` };
       }
       if (numeroNativo !== undefined && campo("numero_doc_completo")?.value !== numeroNativo) return { ok: false, error: "A numeração nativa da guia mudou durante o preenchimento. Nada salvo." };
+      // Padrão: deixa a guia preenchida e conferida para o operador clicar em Salvar no Controle.
+      if (!salvarAuto) return { ok: true, pronto: true, guia: seq ? `${Number(seq[1])}/${seq[2]}` : "" };
       const corpo = new URLSearchParams();
       for (const [nome, valor] of new FormData(form)) if (typeof valor === "string") corpo.set(nome, valor);
       // Campos técnicos podem ser desabilitados e por isso ausentes no FormData.
@@ -1663,7 +1667,7 @@ async function salvarNoScautela(dados) {
     },
   });
   const res = respostas?.[0]?.result;
-  if (res?.ok && res.guia) await chrome.storage?.local?.set({ scautelaUltimaGuia: res.guia });
+  if (res?.ok && !res.pronto && res.guia) await chrome.storage?.local?.set({ scautelaUltimaGuia: res.guia });
   return res || { ok: false, error: "A aba do SCautela não confirmou a gravação. Confira a guia antes de tentar novamente." };
 }
 
@@ -1688,7 +1692,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const { scautelaFeitosV3103 = {} } = await chrome.storage.local.get("scautelaFeitosV3103");
       if (scautelaFeitosV3103[chave]) return sendResponse({ ok: true, jaEnviado: true, cautela: d.cautela_num });
       const resultado = await salvarNoScautela(d);
-      if (resultado.ok) {
+      if (resultado.ok && !resultado.pronto) {
         scautelaFeitosV3103[chave] = Date.now();
         await chrome.storage.local.set({ scautelaFeitosV3103 });
       }
