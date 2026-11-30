@@ -7,7 +7,7 @@ const trecho = source.slice(source.indexOf('async function salvarNoScautela'), s
 
 function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-individual' }], status = 200, texto = '{"success":true}', vazio = false, url = 'http://10.0.70.98:5000/salvar_guia_individual', lookup = true, serie = '461.902' } = {}) {
   const calls = [];
-  const valores = { numero_doc_completo: '9909/2026', csrf_token: 'test-token', rg_recebido: '', posto_grad: '', nome_completo: '', opm_atual: '', cautela_num: '', nr_arma: '', fabricante_arma: '', modelo_arma: '', calibre_arma: '', serie_colete: '', tamanho_colete: '', fabricante_colete: '', lote_municao: '', quantidade_municao: '', tipo_municao: '' };
+  const valores = { numero_doc_completo: '9909/2026', csrf_token: 'test-token', rg_recebido: '', posto_grad: '', nome_completo: '', opm_atual: '', cautela_num: '', nr_arma: '', fabricante_arma: '', modelo_arma: '', calibre_arma: '', serie_colete: '', tamanho_colete: '', fabricante_colete: '', lote_municao: '', quantidade_municao: '', tipo_municao: '', autorizacao_sismatbel: '' };
   const campos = Object.fromEntries(Object.entries(valores).map(([name, value]) => [name, { name, value, type: 'text', dispatchEvent() {
     if (!lookup) return;
     if (name === 'rg_recebido') { campos.posto_grad.value = 'SD PM'; campos.nome_completo.value = 'TESTE'; }
@@ -20,7 +20,7 @@ function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-indivi
     Date: lookup ? Date : { now: (() => { let t = 0; return () => (t += 16000); })() },
     FormData: class { *[Symbol.iterator]() { for (const c of Object.values(campos)) yield [c.name, c.value]; } },
     location: { origin: 'http://10.0.70.98:5000', pathname: '/cautela-individual' },
-    document: { forms: [form], querySelector: () => null, getElementById: name => campos[name] },
+    document: { forms: [form], querySelector: () => null, querySelectorAll: () => [], getElementById: name => campos[name] },
     fetch: async (path, options) => { calls.push({ path, options }); return { ok: status === 200, status, url, text: async () => texto }; },
     chrome: { tabs: { query: async () => tabs }, scripting: { executeScript: async (options) => {
       assert.equal(options.world, 'MAIN');
@@ -30,7 +30,7 @@ function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-indivi
     } } },
   });
   vm.runInContext(trecho, context);
-  return { calls, campos, salvar: () => context.salvarNoScautela({ rg_recebido: '65202', cautela_num: '35884/2026', numero_doc_completo: '35884/2026', nr_arma: 'BLMY586', lote_municao: 'EOY13', quantidade_municao: '50', serie_colete: serie, fabricante_arma: '', modelo_arma: '', calibre_arma: '', tamanho_colete: '', fabricante_colete: '' }) };
+  return { calls, campos, salvar: (extra = {}) => context.salvarNoScautela({ ...extra, rg_recebido: '65202', cautela_num: '35884/2026', numero_doc_completo: '35884/2026', nr_arma: 'BLMY586', lote_municao: 'EOY13', quantidade_municao: '50', serie_colete: serie, fabricante_arma: '', modelo_arma: '', calibre_arma: '', tamanho_colete: '', fabricante_colete: '' }) };
 }
 
 test('envia na aba da guia com sessão e token CSRF preservados', async () => {
@@ -138,4 +138,9 @@ test('guia nativa 9909/2026 continua a sequência e não é sobrescrita', async 
   assert.equal(r.ok, true);
   assert.equal(r.guia, '9909/2026');
   assert.equal(amb.calls[0].options.body.get('numero_doc_completo'), '9909/2026');
+});
+test('autorização da arma vai ao campo único AUTORIZAÇÃO (SISMATBEL)', async () => {
+  const { calls, salvar } = ambiente();
+  assert.equal((await salvar({ autorizacao: '000001' })).ok, true);
+  assert.equal(calls[0].options.body.get('autorizacao_sismatbel'), '000001');
 });

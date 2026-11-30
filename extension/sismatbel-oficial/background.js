@@ -1601,6 +1601,20 @@ async function salvarNoScautela(dados) {
         if (["rg_recebido", "posto_grad", "nome_completo", "nr_arma", "serie_colete", "fabricante_arma", "modelo_arma", "calibre_arma", "tamanho_colete", "fabricante_colete"].includes(nome)) continue;
         definir(nome, valor);
       }
+      // Campo único AUTORIZAÇÃO (SISMATBEL): recebe a autorização da arma (ou do colete se não houver arma).
+      const autorizacao = String(entrada.autorizacao || "").trim();
+      if (autorizacao) {
+        let elAut = ["autorizacao_sismatbel", "autorizacao", "num_autorizacao", "numero_autorizacao", "nr_autorizacao", "autorizacao_num"].map(campo).find((el) => el && "value" in el);
+        if (!elAut) {
+          const rotulo = [...document.querySelectorAll("label")].find((l) => /autoriza/i.test(l.textContent || ""));
+          const alvo = rotulo?.htmlFor ? document.getElementById(rotulo.htmlFor) : rotulo?.querySelector("input") || rotulo?.parentElement?.querySelector("input");
+          if (alvo && "value" in alvo) elAut = alvo;
+        }
+        if (!elAut) return { ok: false, error: "Campo AUTORIZAÇÃO (SISMATBEL) não encontrado na guia do Controle. Nada salvo." };
+        elAut.value = autorizacao;
+        for (const tipo of ["input", "change", "blur"]) elAut.dispatchEvent(new Event(tipo, { bubbles: true }));
+        if (elAut.name) entrada[elAut.name] = autorizacao;
+      }
       if (entrada.nr_arma) definir("nr_arma", entrada.nr_arma);
       if (entrada.nr_arma && !await esperar(["fabricante_arma", "modelo_arma", "calibre_arma"])) return { ok: false, error: `O Controle não carregou as características da arma ${entrada.nr_arma}. Nada salvo.` };
       definir("serie_colete", entrada.serie_colete);
