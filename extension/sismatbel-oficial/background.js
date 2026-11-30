@@ -1584,7 +1584,27 @@ async function salvarNoScautela(dados) {
       let form = acharForm();
       for (let i = 0; !form && i < 50; i++) { await new Promise((r) => setTimeout(r, 200)); form = acharForm(); }
       if (!form) return { ok: false, error: "Formulário da Guia Individual não encontrado. Nada enviado." };
-      const campo = (nome) => form.elements.namedItem(nome) || document.getElementById(nome);
+      // Campos sem o nome técnico esperado: localiza pelo rótulo visível do Controle.
+      const ROTULOS = {
+        rg_recebido: /^rg\b|rg do (recebedor|policial|militar)/,
+        cautela_num: /(n[ºo°.]*|numero)\s*(da\s*)?cautela|cautela.*sismatbel/,
+        nr_arma: /(n[ºo°.]*|numero|serie)\s*(da\s*)?arma|^arma$/,
+        lote_municao: /lote/,
+        quantidade_municao: /quant|qtd/,
+        serie_colete: /(n[ºo°.]*|numero|serie)\s*(do\s*)?colete|^colete$/,
+      };
+      const porRotulo = (nome) => {
+        const re = ROTULOS[nome];
+        if (!re || typeof form.querySelectorAll !== "function") return null;
+        for (const l of form.querySelectorAll("label")) {
+          const t = String(l.textContent || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+          if (!t || !re.test(t)) continue;
+          const el = l.htmlFor ? document.getElementById(l.htmlFor) : (l.querySelector?.("input,select,textarea") || l.parentElement?.querySelector?.("input,select,textarea"));
+          if (el && "value" in el) return el;
+        }
+        return null;
+      };
+      const campo = (nome) => form.elements.namedItem(nome) || document.getElementById(nome) || porRotulo(nome);
       const definir = (nome, valor, eventos = true) => {
         const el = campo(nome);
         if (!el || !("value" in el)) return false;
@@ -1617,7 +1637,7 @@ async function salvarNoScautela(dados) {
       const salvarAuto = entrada.__salvarAuto === true;
       delete entrada.__salvarAuto;
       for (const nome of ["rg_recebido", "cautela_num", "nr_arma", "lote_municao", "quantidade_municao", "serie_colete"]) {
-        if (!campo(nome)) return { ok: false, error: `Campo ${nome} não encontrado na guia. Nada enviado.` };
+        if (!campo(nome)) return { ok: false, error: `Campo ${nome} não encontrado na guia do Controle (nem pelo nome nem pelo rótulo). Nada enviado.` };
       }
       // Limpa características antigas antes de solicitar as consultas nativas.
       for (const nome of ["posto_grad", "nome_completo", "fabricante_arma", "modelo_arma", "calibre_arma", "tamanho_colete", "fabricante_colete"]) definir(nome, "", false);

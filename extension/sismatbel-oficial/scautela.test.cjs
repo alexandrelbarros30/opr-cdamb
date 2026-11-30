@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const source = readFileSync(`${__dirname}/background.js`, 'utf8');
 const trecho = source.slice(source.indexOf('async function salvarNoScautela'), source.indexOf('\nchrome.runtime.onMessage.addListener', source.indexOf('async function salvarNoScautela')));
 
-function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-individual' }], status = 200, texto = '{"success":true}', vazio = false, url = 'http://10.0.70.98:5000/salvar_guia_individual', lookup = true, serie = '461.902' } = {}) {
+function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-individual' }], status = 200, texto = '{"success":true}', vazio = false, url = 'http://10.0.70.98:5000/salvar_guia_individual', lookup = true, serie = '461.902', renomear = {}, rotulos = [] } = {}) {
   const calls = [];
   const valores = { numero_doc_completo: '9909/2026', csrf_token: 'test-token', rg_recebido: '', posto_grad: '', nome_completo: '', opm_atual: '', cautela_num: '', nr_arma: '', fabricante_arma: '', modelo_arma: '', calibre_arma: '', serie_colete: '', tamanho_colete: '', fabricante_colete: '', lote_municao: '', quantidade_municao: '', tipo_municao: '', autorizacao_sismatbel: '' };
   const campos = Object.fromEntries(Object.entries(valores).map(([name, value]) => [name, { name, value, type: 'text', dispatchEvent() {
@@ -14,7 +14,8 @@ function ambiente({ tabs = [{ id: 7, url: 'http://10.0.70.98:5000/cautela-indivi
     if (name === 'nr_arma') { campos.fabricante_arma.value = 'GLOCK'; campos.modelo_arma.value = 'G22'; campos.calibre_arma.value = '.40'; }
     if (name === 'serie_colete') { campos.tamanho_colete.value = 'M'; campos.fabricante_colete.value = 'TESTE'; }
   } }]));
-  const form = { action: 'http://10.0.70.98:5000/salvar_guia_individual', elements: { namedItem: name => campos[name] }, querySelectorAll: () => [campos.csrf_token] };
+  for (const [de, para] of Object.entries(renomear)) { campos[para] = { ...campos[de], name: para }; delete campos[de]; }
+  const form = { action: 'http://10.0.70.98:5000/salvar_guia_individual', elements: { namedItem: name => campos[name] }, querySelectorAll: sel => sel === 'label' ? rotulos : [campos.csrf_token] };
   const context = vm.createContext({
     URL, URLSearchParams, AbortController, setTimeout, clearTimeout, Event,
     Date: lookup ? Date : { now: (() => { let t = 0; return () => (t += 16000); })() },
@@ -190,4 +191,43 @@ test('colete salvo mantém a série exata 461.902', async () => {
 test('RG da URL diferente do RG salvo não envia nada', async () => {
   const r = await leitorEtapa([], '?rg=11111')({ rg_recebido: '68888', __etapa: { tipo: 'arma', nr_arma: 'X' } });
   assert.equal(r.ok, false);
+});
+
+function rodarScautelaJs({ texto, pathname = '/sismatbel/rg_cautelas.php', search = '?rg=88876' }) {
+  const enviados = [];
+  const store = {};
+  const body = { innerText: texto, appendChild() {} };
+  const document = {
+    body, hidden: false, getElementById: () => null, querySelectorAll: () => [], addEventListener() {},
+    createElement: () => ({ style: {}, appendChild() {}, remove() {}, isConnected: true }),
+  };
+  const ctx = {
+    document, location: { pathname, search }, URLSearchParams, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
+    sessionStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
+    MutationObserver: class { observe() {} },
+    chrome: { runtime: { lastError: null, sendMessage: (m, cb) => { enviados.push(m); if (m.type === 'SCAUTELA_SALVAR') return Promise.resolve({ ok: true, pronto: true, materiais: {} }); cb?.({ estado: 'guia' }); } } },
+  };
+  ctx.window = ctx; ctx.window.top = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(readFileSync(`${__dirname}/scautela.js`, 'utf8'), ctx);
+  return enviados;
+}
+test('aviso real "Arma acautelada com sucesso." na ficha dispara o espelhamento da arma', async () => {
+  const enviados = rodarScautelaJs({ texto: 'Arma acautelada com sucesso.\nCautela 36163/2026 AA0081842B 00000 30-11-2026' });
+  await new Promise(r => setTimeout(r, 1000));
+  const m = enviados.find(e => e.type === 'SCAUTELA_SALVAR');
+  assert.ok(m, 'mensagem SCAUTELA_SALVAR não enviada');
+  assert.equal(m.etapa.tipo, 'arma');
+  assert.equal(m.etapa.rg, '88876');
+});
+test('ficha sem aviso de sucesso não espelha nada', async () => {
+  const enviados = rodarScautelaJs({ texto: 'Cautela 36163/2026 AA0081842B' });
+  await new Promise(r => setTimeout(r, 1000));
+  assert.equal(enviados.filter(e => e.type === 'SCAUTELA_SALVAR').length, 0);
+});
+test('campos do Controle sem nome técnico são localizados pelo rótulo visível', async () => {
+  const amb = ambiente({ renomear: { cautela_num: 'campo_x' }, rotulos: [{ textContent: 'Nº da Cautela (SisMatBel)', htmlFor: 'campo_x' }] });
+  const r = await amb.salvar({ __salvarAuto: false });
+  assert.equal(r.ok, true);
+  assert.equal(amb.campos.campo_x.value, '35884/2026');
 });

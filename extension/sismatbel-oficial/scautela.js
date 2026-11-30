@@ -97,6 +97,21 @@
   }
 
   const CHAVE = "__scautelaPendente";
+  // Mensagens reais variam: "Arma acautelada com sucesso", "Cautela realizada com sucesso", "Colete ... com sucesso".
+  const RE_SUCESSO = /(arma|muni[cç][aã]o|colete|cautela|material)[^\n]{0,50}?com\s+sucesso/i;
+  const textoSucesso = () => {
+    for (const d of new Set([document, docTopo()])) { const m = (d.body?.innerText || "").match(RE_SUCESSO); if (m) return norm(m[0]); }
+    return "";
+  };
+  const tipoDoAviso = (t) => { const s = semAcento(t); return s.includes("colete") ? "colete" : s.includes("munic") ? "municao" : s.includes("arma") ? "arma" : ""; };
+  // Evita repetir o mesmo aviso de sucesso a cada recarga da ficha.
+  const chaveAviso = () => {
+    const nums = ((document.body?.innerText || "").match(/\b\d{3,6}\/\d{4}\b/g) || []).map((n) => Number(n.split("/")[0]));
+    return `${rgDaTela(null)}|${textoSucesso()}|${nums.length ? Math.max(...nums) : ""}`;
+  };
+  const FEITOS = "__scautelaAvisosFeitos";
+  const avisoFeito = (k) => { try { return JSON.parse(sessionStorage.getItem(FEITOS) || "[]").includes(k); } catch { return false; } };
+  const marcarAviso = (k) => { try { const l = JSON.parse(sessionStorage.getItem(FEITOS) || "[]"); l.push(k); sessionStorage.setItem(FEITOS, JSON.stringify(l.slice(-30))); } catch { /* sem sessionStorage */ } };
   const contarSucesso = () => {
     let n = 0;
     for (const d of new Set([document, docTopo()])) n += ((d.body?.innerText || "").match(/com\s+sucesso/gi) || []).length;
@@ -110,6 +125,7 @@
   async function replicar(etapa) {
     if (executando) return;
     executando = true;
+    if (textoSucesso()) marcarAviso(chaveAviso());
     try {
       const rg = etapa?.rg || rgDaTela(null);
       if (!rg) throw new Error("RG não identificado na tela do SisMatBel.");
@@ -150,18 +166,27 @@
     }, 400);
   }
 
-  const ehSalvar = (botao) => /salvar|gravar|confirmar|cadastrar|acautelar|incluir|registrar|enviar/.test(semAcento(botao.innerText || botao.value || botao.title || ""));
-  function capturar(alvo) {
-    const modal = alvo?.closest?.(".modal,[role=dialog]");
-    if (!modal || /dev|consum/i.test(modal.id || "")) return;
-    const foto = fotografar(modal);
+  const textoBotao = (b) => semAcento(b.innerText || b.value || b.title || "");
+  const ehSalvar = (botao) => /salvar|gravar|confirmar|cadastrar|acautelar|incluir|registrar|enviar/.test(textoBotao(botao));
+  // "Sim"/"OK" do alerta de confirmação, que fica fora do modal.
+  const ehConfirmacao = (botao) => /^(sim|ok|yes)$/.test(textoBotao(botao));
+  const visivel = (el) => el.getClientRects?.().length > 0;
+  function capturar(alvo, soSeNovo) {
+    if (soSeNovo && lerPendente()) return;
+    let escopo = alvo?.closest?.(".modal,[role=dialog]");
+    if (!escopo) escopo = [...document.querySelectorAll(".modal.show,.modal.in,.modal[style*='block'],[role=dialog]")].find(visivel) || alvo?.closest?.("form");
+    if (!escopo || /dev|consum/i.test(`${escopo.id || ""} ${escopo.getAttribute?.("action") || ""}`)) return;
+    const foto = fotografar(escopo);
     if (!foto) return;
     gravarPendente({ ...foto, desde: Date.now(), sucessosAntes: contarSucesso() });
+    aviso(`Espelhamento: salvar de ${rotulo[foto.tipo].toLowerCase()} detectado${foto.rg ? ` (RG ${foto.rg})` : ""}. Aguardando a confirmação do SisMatBel…`, "info");
     vigiar();
   }
   document.addEventListener("click", (ev) => {
     const botao = ev.target?.closest?.("button,input[type=submit],input[type=button],a");
-    if (botao && ehSalvar(botao)) capturar(botao);
+    if (!botao) return;
+    if (ehSalvar(botao)) capturar(botao);
+    else if (ehConfirmacao(botao)) capturar(botao, true);
   }, true);
   document.addEventListener("submit", (ev) => capturar(ev.target), true);
 
@@ -173,14 +198,18 @@
     else vigiar();
   }
 
-  // Ficha rg_cautelas.php sem clique capturado: usa o aviso "cautela realizada com sucesso".
+  // Ficha rg_cautelas.php sem clique capturado: usa o aviso verde ("Arma acautelada com sucesso" etc.).
   if (/rg_cautelas\.php/i.test(location.pathname)) {
-    const temSucesso = () => /cautela realizada com sucesso/i.test(document.body?.innerText || "");
     let agendado = 0;
     const verificar = () => {
       agendado = 0;
-      const s = temSucesso();
-      if (s && !visto && !lerPendente()) { visto = true; setTimeout(() => replicar(null), 800); }
+      const s = textoSucesso();
+      if (s && !visto && !lerPendente() && !avisoFeito(chaveAviso())) {
+        visto = true;
+        const tipo = tipoDoAviso(s);
+        const rg = rgDaTela(null);
+        setTimeout(() => replicar(tipo ? { tipo, rg } : null), 800);
+      }
       if (!s) visto = false;
     };
     verificar();
