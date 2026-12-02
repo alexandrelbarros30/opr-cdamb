@@ -1564,6 +1564,11 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
         const nrArma = arma?.[1] || etapa?.nr_arma || "";
         const lote = mun?.[1] || etapa?.lote || "";
         const serie = col?.[1] || etapa?.serie_colete || "";
+        // Etapa individual: só o material que o operador acabou de salvar vai ao Controle.
+        const so = etapa?.tipo;
+        const nrArmaFinal = so && so !== "arma" ? "" : nrArma;
+        const loteFinal = so && so !== "municao" ? "" : lote;
+        const serieFinal = so && so !== "colete" ? "" : serie;
         if (!nrArma && !lote && !serie) throw new Error("Não encontrei arma, munição ou colete salvos na tela do SisMatBel. Nada enviado ao Controle.");
         let quantidade = lote ? (mun?.[3] || etapa?.quantidade || "50") : "";
         if (lote && (!/^\d+$/.test(quantidade) || Number(quantidade) <= 0)) throw new Error("Quantidade de munição inválida no SisMatBel. Nada enviado.");
@@ -1572,9 +1577,9 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
         return { ok: true, dados: {
           ...out, cautela_num: arma?.[0] || col?.[0] || mun?.[0] || "", autorizacao: armaAut?.[2] || (etapa?.tipo === "arma" ? etapa.autorizacao : "") || col?.[2] || etapa?.autorizacao || dados.autorizacao || "",
           autorizacao_arma: armaAut?.[2] || (etapa?.tipo === "arma" ? etapa.autorizacao || "" : ""),
-          nr_arma: nrArma, fabricante_arma: "", modelo_arma: "", calibre_arma: "",
-          lote_municao: lote, quantidade_municao: quantidade, tipo_municao: "",
-          serie_colete: serie, tamanho_colete: "", fabricante_colete: "",
+          nr_arma: nrArmaFinal, fabricante_arma: "", modelo_arma: "", calibre_arma: "",
+          lote_municao: loteFinal, quantidade_municao: loteFinal ? quantidade : "", tipo_municao: "",
+          serie_colete: serieFinal, tamanho_colete: "", fabricante_colete: "",
         } };
       } catch (e) { return { ok: false, error: `Leitura do SisMatBel: ${e.message}` }; }
     },

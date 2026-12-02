@@ -253,7 +253,7 @@
         visto = true;
         const tipo = tipoDoAviso(s);
         const rg = rgDaTela(null);
-        setTimeout(() => replicar(tipo ? { tipo, rg } : null), 800);
+        if (tipo) setTimeout(() => replicar({ tipo, rg }), 800);
       }
       if (!s) visto = false;
     };
