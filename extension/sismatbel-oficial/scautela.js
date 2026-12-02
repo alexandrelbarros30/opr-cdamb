@@ -45,12 +45,13 @@
       if (chrome.runtime.lastError) { el.textContent = "Espelhamento: extensão reiniciando…"; return; }
       const estado = r?.estado;
       const cfg = estado === "guia"
-        ? ["✓ Espelhamento ativo — Guia do Controle pronta", "#14532d", "#dcfce7", ""]
+        ? ["✓ Espelhamento ativo — clique para reenviar a ficha ao Controle", "#14532d", "#dcfce7", "pointer"]
         : estado === "outra"
           ? ["Controle aberto fora da Guia — clique para abrir a Guia Individual", "#713f12", "#fef9c3", "pointer"]
           : ["Controle não está aberto — clique para abrir a Guia Individual", "#7f1d1d", "#fee2e2", "pointer"];
       el.textContent = cfg[0]; el.style.color = cfg[1]; el.style.background = cfg[2]; el.style.border = `1px solid ${cfg[1]}`; el.style.cursor = cfg[3];
-      el.onclick = estado === "guia" ? null : () => { el.textContent = "Abrindo a Guia Individual no Controle…"; chrome.runtime.sendMessage({ type: "SCAUTELA_ABRIR_GUIA" }, () => { void chrome.runtime.lastError; selo(); }); };
+      el.title = estado === "guia" ? "Clique para reenviar arma, munição e colete desta ficha ao Controle" : "";
+      el.onclick = estado === "guia" ? () => replicar(null) : () => { el.textContent = "Abrindo a Guia Individual no Controle…"; chrome.runtime.sendMessage({ type: "SCAUTELA_ABRIR_GUIA" }, () => { void chrome.runtime.lastError; selo(); }); };
     });
   }
 

@@ -1556,7 +1556,9 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
         const coletes = casar(todas.coletes, etapa?.serie_colete, doDia(todas.coletes));
         if (armas.length > 1) throw new Error("Mais de uma arma na mesma data. Confira qual cautela deve ir ao Controle; nada enviado.");
         if (municoes.length > 1 || coletes.length > 1) throw new Error("A ficha contém vários lotes ou coletes na mesma data. Confira os materiais antes de espelhar; nada enviado.");
-        const arma = armas[0], mun = municoes[0], col = coletes[0];
+        const arma = armas[0], mun = municoes[0];
+        // Colete tem validade longa: sem colete do dia, usa o colete ativo mais recente da ficha.
+        const col = coletes[0] || desc(todas.coletes)[0];
         // Autorização: a da arma do dia ou, se a arma foi cautelada antes, a da arma mais recente da ficha.
         const armaAut = arma || desc(todas.armas)[0];
         const nrArma = arma?.[1] || etapa?.nr_arma || "";
@@ -1618,7 +1620,7 @@ async function salvarNoScautela(dados) {
         autorizacao: ["autorizacao_sismatbel", "autorizacao_sismatebel", "autorizacao", "num_autorizacao", "numero_autorizacao", "nr_autorizacao", "autorizacao_num"],
         lote_municao: ["lote_municao", "lote"],
         quantidade_municao: ["quantidade_municao", "qtd_municao", "qtde_municao", "quant_municao", "municao_quantidade", "quantidade"],
-        serie_colete: ["serie_colete", "nr_colete", "num_colete"],
+        serie_colete: ["serie_colete", "nr_colete", "num_colete", "numero_colete", "colete_serie", "colete"],
         nr_arma: ["nr_arma", "num_arma", "serie_arma", "numero_arma"],
       };
       const textoNorm = (el) => String(el?.textContent || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
