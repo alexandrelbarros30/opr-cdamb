@@ -178,7 +178,7 @@ test('home.php sem ?rg: arma salva pega a cautela da linha da própria arma, no 
   assert.equal(r.dados.nr_arma, 'BLMY586');
 });
 test('munição sem tabela visível usa o lote do modal e 50 unidades', async () => {
-  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EOY13', quantidade: '' } });
+  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EOY13', quantidade: '', autorizacao: '001' } });
   assert.equal(r.ok, true);
   assert.equal(r.dados.lote_municao, 'EOY13');
   assert.equal(r.dados.quantidade_municao, '50');
@@ -259,4 +259,18 @@ test('autorização da arma tem preferência sobre a do colete', async () => {
   ])({ rg_recebido: '88876', __etapa: { tipo: 'colete', serie_colete: '461.902' } });
   assert.equal(r.dados.autorizacao, '00000');
   assert.equal(r.dados.autorizacao_arma, '00000');
+});
+test('munição sem lote digitado no modal não usa lote antigo EWK94 da tabela', async () => {
+  const r = await leitorEtapa([[['Cautela','Lote','Calibre','Quantidade','Tipo','Data'], [['30001/2026','EWK94','.40','50','DCMUN','01-10-2026']]], [['Cautela','Arma','Autorização','Data'], [['30000/2026','AA1','00000','01-10-2026']]]])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: '' } });
+  assert.equal(r.ok, false);
+});
+test('munição sem autorização da arma não é espelhada', async () => {
+  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EOY13' } });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /autorização/);
+});
+test('aviso de sucesso de munição na ficha não dispara espelhamento automático', async () => {
+  const enviados = rodarScautelaJs({ texto: 'Munição acautelada com sucesso.\nCautela 36164/2026 EWK94 50' });
+  await new Promise(r => setTimeout(r, 1000));
+  assert.equal(enviados.filter(e => e.type === 'SCAUTELA_SALVAR').length, 0);
 });

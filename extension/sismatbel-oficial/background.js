@@ -1561,17 +1561,22 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
         const col = coletes[0] || desc(todas.coletes)[0];
         // Autorização: a da arma do dia ou, se a arma foi cautelada antes, a da arma mais recente da ficha.
         const armaAut = arma || desc(todas.armas)[0];
-        const nrArma = arma?.[1] || etapa?.nr_arma || "";
-        const lote = mun?.[1] || etapa?.lote || "";
-        const serie = col?.[1] || etapa?.serie_colete || "";
         // Etapa individual: só o material que o operador acabou de salvar vai ao Controle.
         const so = etapa?.tipo;
+        const nrArma = arma?.[1] || etapa?.nr_arma || "";
+        const lote = so === "municao" ? (etapa?.lote || "") : (mun?.[1] || etapa?.lote || "");
+        const serie = col?.[1] || etapa?.serie_colete || "";
         const nrArmaFinal = so && so !== "arma" ? "" : nrArma;
         const loteFinal = so && so !== "municao" ? "" : lote;
         const serieFinal = so && so !== "colete" ? "" : serie;
         if (!nrArma && !lote && !serie) throw new Error("Não encontrei arma, munição ou colete salvos na tela do SisMatBel. Nada enviado ao Controle.");
         let quantidade = lote ? (mun?.[3] || etapa?.quantidade || "50") : "";
         if (lote && (!/^\d+$/.test(quantidade) || Number(quantidade) <= 0)) throw new Error("Quantidade de munição inválida no SisMatBel. Nada enviado.");
+        // Munição: somente com lote digitado no modal salvo pelo operador e autorização da arma.
+        if (so === "municao") {
+          if (!etapa?.lote) throw new Error("Munição sem lote informado no modal de Acautelar Munição. Nada enviado ao Controle.");
+          if (!(armaAut?.[2] || etapa?.autorizacao)) throw new Error("Munição sem autorização da arma. Nada enviado ao Controle.");
+        }
         const out = { ...dados };
         delete out.__etapa;
         return { ok: true, dados: {

@@ -253,7 +253,8 @@
         visto = true;
         const tipo = tipoDoAviso(s);
         const rg = rgDaTela(null);
-        if (tipo) setTimeout(() => replicar({ tipo, rg }), 800);
+        // Munição só espelha a partir do modal salvo (lote digitado), nunca do aviso/tabela.
+        if (tipo && tipo !== "municao") setTimeout(() => replicar({ tipo, rg }), 800);
       }
       if (!s) visto = false;
     };
