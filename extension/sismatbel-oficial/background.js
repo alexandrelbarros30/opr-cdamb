@@ -1849,12 +1849,13 @@ async function preencherRgScautela(rg) {
   const r = await chrome.scripting.executeScript({
     target: { tabId: aba.id, frameIds: [0] }, world: "MAIN", args: [rg],
     func: async (rg) => {
-      const el = document.querySelector('input[name="rg_recebido"]') || document.getElementById("rg_recebido");
+      const porRotulo = () => { const l = [...document.querySelectorAll("label")].find((x) => /^\s*rg\b/i.test(x.textContent || "")); return l && (l.htmlFor ? document.getElementById(l.htmlFor) : l.parentElement?.querySelector("input")); };
+      const el = document.querySelector('input[name="rg_recebido"]') || document.getElementById("rg_recebido") || document.querySelector('input[name*="rg" i]:not([type=hidden])') || porRotulo();
       if (!el) return { ok: false, error: "Campo RG não encontrado na Guia Individual do Controle." };
       const val = (n) => String((document.querySelector(`[name="${n}"]`) || document.getElementById(n))?.value || "").trim();
       if (String(el.value).replace(/\D/g, "") === rg && val("nome_completo")) return { ok: true, posto: val("posto_grad"), nome: val("nome_completo") };
       el.value = rg;
-      for (const t of ["input", "change", "blur"]) el.dispatchEvent(new Event(t, { bubbles: true }));
+      for (const t of ["input", "keyup", "change", "blur"]) el.dispatchEvent(new Event(t, { bubbles: true }));
       const fim = Date.now() + 15000;
       while (Date.now() < fim) { if (val("nome_completo")) return { ok: true, posto: val("posto_grad"), nome: val("nome_completo") }; await new Promise((x) => setTimeout(x, 150)); }
       return { ok: false, error: `RG ${rg} lançado, mas o Controle não carregou posto/nome — confira se o policial está cadastrado no Controle.` };

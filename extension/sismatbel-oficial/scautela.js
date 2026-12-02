@@ -210,7 +210,7 @@
   function enviarRg(rg) {
     rg = dig(rg);
     if (rg.length < 3) return;
-    try { if (sessionStorage.getItem("__scautelaRgEnviado") === rg) return; sessionStorage.setItem("__scautelaRgEnviado", rg); } catch { /* sem sessionStorage */ }
+    try { const [u, t] = String(sessionStorage.getItem("__scautelaRgEnviado") || "").split("|"); if (u === rg && Date.now() - Number(t) < 20000) return; sessionStorage.setItem("__scautelaRgEnviado", `${rg}|${Date.now()}`); } catch { /* sem sessionStorage */ }
     aviso(`Controle: lançando RG ${rg} na Guia Individual…`, "info");
     chrome.runtime.sendMessage({ type: "SCAUTELA_RG", rg }, (r) => {
       if (chrome.runtime.lastError || !r) return aviso(`✗ RG ${rg} NÃO lançado no Controle.\nMotivo: a extensão não respondeu.`, "erro");
@@ -220,8 +220,11 @@
   }
   // Modal "Digite o RG do Policial Militar" (home.php): Buscar ou Enter.
   const rgDoModalBusca = (alvo) => {
-    const box = alvo?.closest?.(".swal2-popup,.sweet-alert,.modal,[role=dialog],.bootbox") || document;
-    if (!/digite o rg/i.test(box.innerText || "")) return "";
+    let box = alvo?.closest?.(".swal2-popup,.swal2-container,.sweet-alert,.modal,[role=dialog],.bootbox");
+    if (!box) { box = alvo?.parentElement; while (box && !/digite o rg/i.test(box.innerText || "")) box = box.parentElement; }
+    box = box || document.body;
+    if (!/digite o rg/i.test(box?.innerText || "")) return "";
+    if (alvo?.tagName === "INPUT" && dig(alvo.value).length >= 3) return alvo.value;
     const inp = [...box.querySelectorAll("input")].find((i) => i.type !== "hidden" && visivel(i) && dig(i.value).length >= 3);
     return inp ? inp.value : "";
   };
@@ -230,6 +233,14 @@
     if (b && /^buscar$/.test(textoBotao(b))) enviarRg(rgDoModalBusca(b));
   }, true);
   document.addEventListener("keydown", (ev) => { if (ev.key === "Enter") enviarRg(rgDoModalBusca(ev.target)); }, true);
+  // Digitação no campo do modal: envia após uma pausa curta, mesmo que a tela navegue em seguida.
+  let tDigita = 0;
+  document.addEventListener("input", (ev) => {
+    const alvo = ev.target;
+    if (alvo?.tagName !== "INPUT") return;
+    clearTimeout(tDigita);
+    tDigita = setTimeout(() => { const rg = rgDoModalBusca(alvo); if (dig(rg).length >= 4) enviarRg(rg); }, 350);
+  }, true);
   if (topo && /rg_cautelas\.php/i.test(location.pathname) && !lerPendente() && !textoSucesso()) enviarRg(new URLSearchParams(location.search).get("rg"));
 
   // Ficha rg_cautelas.php sem clique capturado: usa o aviso verde ("Arma acautelada com sucesso" etc.).
