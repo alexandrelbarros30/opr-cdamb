@@ -1840,7 +1840,39 @@ const deSisMatBel = (sender) => {
   try { const u = new URL(sender.url || sender.tab?.url || ""); return u.hostname === OFFICIAL && ["http:", "https:"].includes(u.protocol); } catch { return false; }
 };
 
+// Preenchimento inicial: RG digitado em "Cautelas por RG" vai ao campo RG da guia do Controle.
+async function preencherRgScautela(rg) {
+  const abas = await chrome.tabs.query({ url: `${SCAUTELA_ORIGEM}/*` });
+  let aba = abas.find((t) => ehGuiaScautela(t.url));
+  if (!aba) { const outra = abas.find((t) => ehScautela(t.url)); if (outra?.id) aba = await abrirGuiaScautela(outra.id); }
+  if (!aba?.id) return { ok: false, error: "Abra a Guia Individual do Controle (10.0.70.98:5000) e faça login." };
+  const r = await chrome.scripting.executeScript({
+    target: { tabId: aba.id, frameIds: [0] }, world: "MAIN", args: [rg],
+    func: async (rg) => {
+      const el = document.querySelector('input[name="rg_recebido"]') || document.getElementById("rg_recebido");
+      if (!el) return { ok: false, error: "Campo RG não encontrado na Guia Individual do Controle." };
+      const val = (n) => String((document.querySelector(`[name="${n}"]`) || document.getElementById(n))?.value || "").trim();
+      if (String(el.value).replace(/\D/g, "") === rg && val("nome_completo")) return { ok: true, posto: val("posto_grad"), nome: val("nome_completo") };
+      el.value = rg;
+      for (const t of ["input", "change", "blur"]) el.dispatchEvent(new Event(t, { bubbles: true }));
+      const fim = Date.now() + 15000;
+      while (Date.now() < fim) { if (val("nome_completo")) return { ok: true, posto: val("posto_grad"), nome: val("nome_completo") }; await new Promise((x) => setTimeout(x, 150)); }
+      return { ok: false, error: `RG ${rg} lançado, mas o Controle não carregou posto/nome — confira se o policial está cadastrado no Controle.` };
+    },
+  });
+  return r?.[0]?.result || { ok: false, error: "O Controle não respondeu." };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "SCAUTELA_RG") {
+    if (!deSisMatBel(sender)) return;
+    const rg = String(message.rg || "").replace(/\D/g, "");
+    if (rg.length < 3) { sendResponse({ ok: false, error: "RG inválido." }); return; }
+    const tarefa = filaScautela.then(() => preencherRgScautela(rg));
+    filaScautela = tarefa.catch(() => {});
+    tarefa.then(sendResponse, (e) => sendResponse({ ok: false, error: e.message }));
+    return true;
+  }
   if (message?.type === "SCAUTELA_STATUS" || message?.type === "SCAUTELA_ABRIR_GUIA") {
     if (!deSisMatBel(sender)) return;
     (async () => {

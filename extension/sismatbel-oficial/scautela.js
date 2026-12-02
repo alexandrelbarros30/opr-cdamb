@@ -206,6 +206,32 @@
     else vigiar();
   }
 
+  // Preenchimento inicial do Controle ao abrir "Cautelas por RG" (somente o RG; materiais vêm depois).
+  function enviarRg(rg) {
+    rg = dig(rg);
+    if (rg.length < 3) return;
+    try { if (sessionStorage.getItem("__scautelaRgEnviado") === rg) return; sessionStorage.setItem("__scautelaRgEnviado", rg); } catch { /* sem sessionStorage */ }
+    aviso(`Controle: lançando RG ${rg} na Guia Individual…`, "info");
+    chrome.runtime.sendMessage({ type: "SCAUTELA_RG", rg }, (r) => {
+      if (chrome.runtime.lastError || !r) return aviso(`✗ RG ${rg} NÃO lançado no Controle.\nMotivo: a extensão não respondeu.`, "erro");
+      if (r.ok) aviso(`✓ Controle: RG ${rg} identificado na Guia Individual${r.nome ? ` (${[r.posto, r.nome].filter(Boolean).join(" ")})` : ""}.`, "ok");
+      else aviso(`✗ RG ${rg} NÃO lançado no Controle.\nMotivo: ${r.error}`, "erro");
+    });
+  }
+  // Modal "Digite o RG do Policial Militar" (home.php): Buscar ou Enter.
+  const rgDoModalBusca = (alvo) => {
+    const box = alvo?.closest?.(".swal2-popup,.sweet-alert,.modal,[role=dialog],.bootbox") || document;
+    if (!/digite o rg/i.test(box.innerText || "")) return "";
+    const inp = [...box.querySelectorAll("input")].find((i) => i.type !== "hidden" && visivel(i) && dig(i.value).length >= 3);
+    return inp ? inp.value : "";
+  };
+  document.addEventListener("click", (ev) => {
+    const b = ev.target?.closest?.("button,input[type=button],input[type=submit],a");
+    if (b && /^buscar$/.test(textoBotao(b))) enviarRg(rgDoModalBusca(b));
+  }, true);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Enter") enviarRg(rgDoModalBusca(ev.target)); }, true);
+  if (topo && /rg_cautelas\.php/i.test(location.pathname) && !lerPendente() && !textoSucesso()) enviarRg(new URLSearchParams(location.search).get("rg"));
+
   // Ficha rg_cautelas.php sem clique capturado: usa o aviso verde ("Arma acautelada com sucesso" etc.).
   if (/rg_cautelas\.php/i.test(location.pathname)) {
     let agendado = 0;
