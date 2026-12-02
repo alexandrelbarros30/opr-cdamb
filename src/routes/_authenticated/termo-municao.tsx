@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { FileText } from "lucide-react";
 import { toast } from "sonner";
@@ -41,12 +41,34 @@ function TermoMunicao() {
   const [d, setD] = useState<DadosTermo>(EXEMPLO);
   const [gerando, setGerando] = useState(false);
   const faltando = camposFaltando(d);
+  const automatico = useRef(false);
 
-  async function gerar() {
+  // Dados vindos da extensão (clique em "Imprimir Carteirinha" no SisMatBel).
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    if (!p.get("rg")) return;
+    const lido: DadosTermo = {
+      nome: p.get("nome") ?? "",
+      posto: p.get("posto") ?? "",
+      rg: p.get("rg") ?? "",
+      lotacao: p.get("lotacao") ?? "",
+      loteAntigo: p.get("loteAntigo") ?? "",
+      quantidadeAntiga: Number(p.get("quantidadeAntiga")) || 0,
+      loteNovo: p.get("loteNovo") ?? "",
+      quantidadeNova: Number(p.get("quantidadeNova")) || 50,
+    };
+    setD(lido);
+    if (p.get("auto") === "1" && !automatico.current && camposFaltando(lido).length === 0) {
+      automatico.current = true;
+      void gerar(lido);
+    }
+  }, []);
+
+  async function gerar(dados: DadosTermo = d) {
     setGerando(true);
     try {
-      const blob = await gerarTermoMunicao(d);
-      baixarArquivo(blob, `Termo_Entrega_Municao_RG_${d.rg.replace(/\D/g, "")}.docx`, blob.type);
+      const blob = await gerarTermoMunicao(dados);
+      baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar o termo.");
     } finally {
@@ -80,7 +102,7 @@ function TermoMunicao() {
             Falta preencher: {faltando.join(", ")}.
           </p>
         )}
-        <Button onClick={gerar} disabled={gerando || faltando.length > 0} className="gap-2">
+        <Button onClick={() => gerar()} disabled={gerando || faltando.length > 0} className="gap-2">
           <FileText className="size-4" /> {gerando ? "Gerando..." : "Gerar termo (.docx)"}
         </Button>
       </section>

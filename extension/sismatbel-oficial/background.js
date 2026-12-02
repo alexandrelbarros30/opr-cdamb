@@ -1479,6 +1479,21 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
   return true;
 });
 
+// Abre a tela do Termo de Munição na plataforma com os dados da carteirinha; ela gera e baixa o .docx.
+const PLATAFORMA = "https://guided-doc-entry.lovable.app";
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type !== "TERMO_MUNICAO") return;
+  const d = message.dados || {};
+  const nomes = { nome: "Nome", posto: "Posto/graduação", lotacao: "Lotação", loteNovo: "Lote novo", loteAntigo: "Lote devolvido", quantidadeAntiga: "Quantidade devolvida" };
+  const faltas = Object.entries(nomes).filter(([k]) => !d[k]).map(([, v]) => v);
+  const q = new URLSearchParams({ auto: faltas.length ? "0" : "1" });
+  for (const k of ["nome", "posto", "rg", "lotacao", "loteAntigo", "quantidadeAntiga", "loteNovo", "quantidadeNova"]) q.set(k, String(d[k] ?? ""));
+  chrome.tabs.create({ url: `${PLATAFORMA}/termo-municao?${q}`, active: false })
+    .then(() => sendResponse({ ok: true, faltas }))
+    .catch((e) => sendResponse({ ok: false, error: e.message }));
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "SISMATBEL_PROGRESS") return;
   saveStatus(message.operationId, message.status)
@@ -1506,7 +1521,7 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
           const cab = [...t.querySelectorAll("th")].map((th) => th.textContent.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()).join(" ");
           if (!cab.includes("cautela")) continue;
           const ctx = (t.closest("div[id], section, .tab-pane")?.innerText || "").slice(0, 80).toLowerCase();
-          const k = cab.includes("colete") || ctx.includes("colete") ? "colete" : (cab.includes("lote") || cab.includes("quantidade") || cab.includes("qtd")) ? "municao" : "armas";
+          const k = cab.includes("colete") || /tamanho|nivel|placa/.test(cab) || (ctx.includes("colete") && !cab.includes("arma")) ? "colete" : (cab.includes("lote") || cab.includes("quantidade") || cab.includes("qtd")) ? "municao" : "armas";
           json[k] += t.outerHTML;
         }
         const norm = (v) => String(v || "").replace(/\s+/g, " ").trim();
@@ -1542,6 +1557,8 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
         if (armas.length > 1) throw new Error("Mais de uma arma na mesma data. Confira qual cautela deve ir ao Controle; nada enviado.");
         if (municoes.length > 1 || coletes.length > 1) throw new Error("A ficha contém vários lotes ou coletes na mesma data. Confira os materiais antes de espelhar; nada enviado.");
         const arma = armas[0], mun = municoes[0], col = coletes[0];
+        // Autorização: a da arma do dia ou, se a arma foi cautelada antes, a da arma mais recente da ficha.
+        const armaAut = arma || desc(todas.armas)[0];
         const nrArma = arma?.[1] || etapa?.nr_arma || "";
         const lote = mun?.[1] || etapa?.lote || "";
         const serie = col?.[1] || etapa?.serie_colete || "";
@@ -1551,8 +1568,8 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
         const out = { ...dados };
         delete out.__etapa;
         return { ok: true, dados: {
-          ...out, cautela_num: arma?.[0] || col?.[0] || mun?.[0] || "", autorizacao: arma?.[2] || (etapa?.tipo === "arma" ? etapa.autorizacao : "") || col?.[2] || etapa?.autorizacao || dados.autorizacao || "",
-          autorizacao_arma: arma?.[2] || (etapa?.tipo === "arma" ? etapa.autorizacao || "" : ""),
+          ...out, cautela_num: arma?.[0] || col?.[0] || mun?.[0] || "", autorizacao: armaAut?.[2] || (etapa?.tipo === "arma" ? etapa.autorizacao : "") || col?.[2] || etapa?.autorizacao || dados.autorizacao || "",
+          autorizacao_arma: armaAut?.[2] || (etapa?.tipo === "arma" ? etapa.autorizacao || "" : ""),
           nr_arma: nrArma, fabricante_arma: "", modelo_arma: "", calibre_arma: "",
           lote_municao: lote, quantidade_municao: quantidade, tipo_municao: "",
           serie_colete: serie, tamanho_colete: "", fabricante_colete: "",

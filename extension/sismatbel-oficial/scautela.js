@@ -83,16 +83,16 @@
       .filter((c) => c.valor);
     const pega = (...res) => { for (const re of res) { const c = campos.find((x) => re.test(x.chave)); if (c) return c.valor; } return ""; };
     let tipo = id.includes("colete") ? "colete" : id.includes("munic") ? "municao" : id.includes("arma") ? "arma" : "";
-    if (!tipo) tipo = pega(/nr_arma/) ? "arma" : pega(/lote/) ? "municao" : pega(/colete/) ? "colete" : "";
+    if (!tipo) tipo = pega(/colet/) ? "colete" : pega(/nr_arma/) ? "arma" : pega(/lote/) ? "municao" : "";
     if (!tipo) return null;
     return {
       tipo,
       rg: rgDaTela(modal),
       autorizacao: pega(/autoriza/, /oficio/),
       nr_arma: tipo === "arma" ? primeiro(pega(/nr_arma/, /n_arma|num_arma|arma/, /serie/)) : "",
-      lote: tipo === "municao" ? primeiro(pega(/lote/)) : "",
+      lote: tipo === "municao" ? primeiro(pega(/^(?!.*col).*lote/)) : "",
       quantidade: tipo === "municao" ? dig(pega(/quant/, /qtd/)) : "",
-      serie_colete: tipo === "colete" ? primeiro(pega(/nr_colete|n_colete|serie_colete|num_colete/, /serie/, /colete(?!.*tamanho)/)) : "",
+      serie_colete: tipo === "colete" ? primeiro(pega(/nr_colete|n_colete|serie_colete|num_colete|id_colet|lotecol/, /serie/, /colet(?!.*(tamanho|fabric|nivel|autoriz))/)) : "",
     };
   }
 
@@ -223,6 +223,55 @@
     new MutationObserver(() => { if (!agendado) agendado = setTimeout(verificar, 400); })
       .observe(document.body, { childList: true, subtree: true, characterData: true });
   }
+
+  // Termo de entrega de munição (.docx): gerado ao clicar em "Imprimir Carteirinha".
+  const dataIso = (c) => { const m = c.find((v) => /^\d{2}[-/]\d{2}[-/]\d{4}$/.test(v))?.match(/(\d{2})[-/](\d{2})[-/](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+  function linhasMunicao() {
+    const out = [];
+    for (const d of new Set([document, docTopo()])) for (const t of d.querySelectorAll("table")) {
+      const cab = semAcento([...t.querySelectorAll("th")].map((th) => th.textContent).join(" "));
+      if (!cab.includes("lote") || cab.includes("colete")) continue;
+      const ths = [...t.querySelectorAll("th")].map((th) => semAcento(th.textContent));
+      const iLote = ths.findIndex((h) => h.includes("lote"));
+      const iQtd = ths.findIndex((h) => /quant|qtd/.test(h));
+      for (const tr of t.querySelectorAll("tr")) {
+        const c = [...tr.querySelectorAll("td")].map((td) => norm(td.textContent));
+        if (!/\d+\/\d{4}/.test(c[0] || "")) continue;
+        out.push({ num: Number(c[0].split("/")[0]) || 0, data: dataIso(c), lote: c[iLote >= 0 ? iLote : 1] || "", qtd: Number(dig(c[iQtd >= 0 ? iQtd : 3])) || 0 });
+      }
+    }
+    return out.filter((l) => l.lote).sort((a, b) => b.data.localeCompare(a.data) || b.num - a.num);
+  }
+  const CHAVE_INICIAL = "__termoLoteInicial";
+  // Lote presente quando a ficha foi aberta (antes da nova cautela): vira o lote devolvido.
+  if (topo) {
+    const rg0 = rgDaTela(null), l0 = linhasMunicao()[0];
+    try { const m = JSON.parse(sessionStorage.getItem(CHAVE_INICIAL) || "{}"); if (rg0 && l0 && !m[rg0]) { m[rg0] = l0; sessionStorage.setItem(CHAVE_INICIAL, JSON.stringify(m)); } } catch { /* sem sessionStorage */ }
+  }
+  function dadosTermo() {
+    const rg = rgDaTela(null);
+    const linhas = linhasMunicao();
+    const nova = linhas[0];
+    let antiga = linhas.find((l) => nova && l.lote.toUpperCase() !== nova.lote.toUpperCase()) || linhas[1];
+    try { const ini = JSON.parse(sessionStorage.getItem(CHAVE_INICIAL) || "{}")[rg]; if (ini && nova && ini.lote.toUpperCase() !== nova.lote.toUpperCase()) antiga = ini; } catch { /* idem */ }
+    return { rg, nome: campoCabecalho("Nome"), posto: campoCabecalho("GH") || campoCabecalho("Gradua[cç][aã]o"), lotacao: campoCabecalho("OPM") || campoCabecalho("Lota[cç][aã]o"),
+      loteNovo: nova?.lote || "", quantidadeNova: nova?.qtd || 50, loteAntigo: antiga?.lote || "", quantidadeAntiga: antiga?.qtd || 0 };
+  }
+  let ultimoTermo = 0;
+  document.addEventListener("click", (ev) => {
+    const b = ev.target?.closest?.("button,input[type=button],input[type=submit],a,[onclick]");
+    if (!b) return;
+    const txt = semAcento(`${b.innerText || b.value || ""} ${b.getAttribute("onclick") || ""} ${b.getAttribute("href") || ""}`);
+    if (!/cart[a-z]{0,4}inha/.test(txt) || Date.now() - ultimoTermo < 5000) return;
+    ultimoTermo = Date.now();
+    const d = dadosTermo();
+    if (!d.rg) return;
+    chrome.runtime.sendMessage({ type: "TERMO_MUNICAO", dados: d }, (r) => {
+      if (chrome.runtime.lastError || !r?.ok) aviso(`✗ Termo de munição não gerado: ${r?.error || "extensão não respondeu"}`, "erro");
+      else if (r.faltas?.length) aviso(`Termo de munição aberto, mas FALTOU ler: ${r.faltas.join(", ")}. Complete na tela antes de gerar.`, "erro");
+      else aviso("✓ Termo de munição (.docx) sendo gerado — confira a pasta Downloads.", "ok");
+    });
+  }, true);
 
   if (topo) {
     selo();
