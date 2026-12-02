@@ -20,6 +20,7 @@ import { Route as AuthenticatedHistoricoRouteImport } from './routes/_authentica
 import { Route as AuthenticatedIntegracaoRouteImport } from './routes/_authenticated/integracao'
 import { Route as AuthenticatedMonitoramentoRouteImport } from './routes/_authenticated/monitoramento'
 import { Route as AuthenticatedPainelRouteImport } from './routes/_authenticated/painel'
+import { Route as AuthenticatedTermoMunicaoRouteImport } from './routes/_authenticated/termo-municao'
 import { Route as ApiPublicV1CautelasRouteImport } from './routes/api/public/v1/cautelas'
 import { Route as ApiPublicV1DevolucoesRouteImport } from './routes/api/public/v1/devolucoes'
 import { Route as ApiPublicV1EstoqueRouteImport } from './routes/api/public/v1/estoque'
@@ -83,6 +84,12 @@ const AuthenticatedPainelRoute = AuthenticatedPainelRouteImport.update({
   path: '/painel',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedTermoMunicaoRoute =
+  AuthenticatedTermoMunicaoRouteImport.update({
+    id: '/termo-municao',
+    path: '/termo-municao',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const ApiPublicV1CautelasRoute = ApiPublicV1CautelasRouteImport.update({
   id: '/api/public/v1/cautelas',
   path: '/api/public/v1/cautelas',
@@ -115,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/integracao': typeof AuthenticatedIntegracaoRoute
   '/monitoramento': typeof AuthenticatedMonitoramentoRoute
   '/painel': typeof AuthenticatedPainelRoute
+  '/termo-municao': typeof AuthenticatedTermoMunicaoRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
   '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
@@ -131,6 +139,7 @@ export interface FileRoutesByTo {
   '/integracao': typeof AuthenticatedIntegracaoRoute
   '/monitoramento': typeof AuthenticatedMonitoramentoRoute
   '/painel': typeof AuthenticatedPainelRoute
+  '/termo-municao': typeof AuthenticatedTermoMunicaoRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
   '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
@@ -149,6 +158,7 @@ export interface FileRoutesById {
   '/_authenticated/integracao': typeof AuthenticatedIntegracaoRoute
   '/_authenticated/monitoramento': typeof AuthenticatedMonitoramentoRoute
   '/_authenticated/painel': typeof AuthenticatedPainelRoute
+  '/_authenticated/termo-municao': typeof AuthenticatedTermoMunicaoRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
   '/api/public/v1/devolucoes': typeof ApiPublicV1DevolucoesRoute
   '/api/public/v1/estoque': typeof ApiPublicV1EstoqueRoute
@@ -167,6 +177,7 @@ export interface FileRouteTypes {
     | '/integracao'
     | '/monitoramento'
     | '/painel'
+    | '/termo-municao'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
     | '/api/public/v1/estoque'
@@ -183,6 +194,7 @@ export interface FileRouteTypes {
     | '/integracao'
     | '/monitoramento'
     | '/painel'
+    | '/termo-municao'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
     | '/api/public/v1/estoque'
@@ -200,6 +212,7 @@ export interface FileRouteTypes {
     | '/_authenticated/integracao'
     | '/_authenticated/monitoramento'
     | '/_authenticated/painel'
+    | '/_authenticated/termo-municao'
     | '/api/public/v1/cautelas'
     | '/api/public/v1/devolucoes'
     | '/api/public/v1/estoque'
@@ -295,6 +308,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPainelRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/termo-municao': {
+      id: '/_authenticated/termo-municao'
+      path: '/termo-municao'
+      fullPath: '/termo-municao'
+      preLoaderRoute: typeof AuthenticatedTermoMunicaoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/public/v1/cautelas': {
       id: '/api/public/v1/cautelas'
       path: '/api/public/v1/cautelas'
@@ -335,6 +355,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedIntegracaoRoute: typeof AuthenticatedIntegracaoRoute
   AuthenticatedMonitoramentoRoute: typeof AuthenticatedMonitoramentoRoute
   AuthenticatedPainelRoute: typeof AuthenticatedPainelRoute
+  AuthenticatedTermoMunicaoRoute: typeof AuthenticatedTermoMunicaoRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -346,6 +367,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedIntegracaoRoute: AuthenticatedIntegracaoRoute,
   AuthenticatedMonitoramentoRoute: AuthenticatedMonitoramentoRoute,
   AuthenticatedPainelRoute: AuthenticatedPainelRoute,
+  AuthenticatedTermoMunicaoRoute: AuthenticatedTermoMunicaoRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
