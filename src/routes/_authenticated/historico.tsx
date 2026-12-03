@@ -1,3 +1,4 @@
+import { exigirAdmin } from "@/lib/admin-guard";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -12,6 +13,7 @@ import { tabelaHistorico, consolidarHistorico } from "@/lib/historico-detalhes";
 import { baixarArquivo } from "@/lib/baixar-arquivo";
 
 export const Route = createFileRoute("/_authenticated/historico")({
+  beforeLoad: exigirAdmin,
   head: () => ({
     meta: [
       { title: "Histórico de automações — SisMatBel" },

@@ -1,3 +1,4 @@
+import { exigirAdmin } from "@/lib/admin-guard";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Radio, Search } from "lucide-react";
@@ -9,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { contarQuadroMonitor } from "@/lib/monitoramento";
 
 export const Route = createFileRoute("/_authenticated/monitoramento")({
+  beforeLoad: exigirAdmin,
   head: () => ({
     meta: [
       { title: "Monitoramento ao vivo — SisMatBel" },

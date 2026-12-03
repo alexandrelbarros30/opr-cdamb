@@ -1,3 +1,4 @@
+import { exigirAdmin } from "@/lib/admin-guard";
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -10,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { criarOperador } from "@/lib/operadores.functions";
 
 export const Route = createFileRoute("/_authenticated/operadores")({
+  beforeLoad: exigirAdmin,
   head: () => ({ meta: [{ title: "Operadores — SisMatBel" }] }),
   component: Operadores,
 });

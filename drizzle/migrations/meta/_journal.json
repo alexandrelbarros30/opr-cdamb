@@ -43,6 +43,13 @@
       "when": 1796313491326,
       "tag": "0005_operadores_perfil",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796317174018,
+      "tag": "0006_restrict_admin_tables",
+      "breakpoints": true
     }
   ]
 }

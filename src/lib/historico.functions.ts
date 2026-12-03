@@ -70,6 +70,8 @@ export const listarHistorico = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((dados: z.infer<typeof consulta>) => consulta.parse(dados))
   .handler(async ({ data, context }) => {
+    const { data: admin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    if (!admin) throw new Error("Acesso restrito ao administrador.");
     let q = context.supabase
       .from("historico_automacoes")
       .select("id, criado_em, tipo, automacao, usuario, total, acertos, erros, resumo, detalhes")

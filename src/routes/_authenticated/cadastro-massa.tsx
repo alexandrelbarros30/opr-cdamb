@@ -1,3 +1,4 @@
+import { exigirAdmin } from "@/lib/admin-guard";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -13,6 +14,7 @@ import { matrizHtml, lerArmas, lerColetes, lerMunicoes, montarGuias, type Guia, 
 import { cadastrarGuiasMassa, verificarAcessoMassa } from "@/lib/cadastro-massa.functions";
 
 export const Route = createFileRoute("/_authenticated/cadastro-massa")({
+  beforeLoad: exigirAdmin,
   head: () => ({
     meta: [
       { title: "Cadastro em massa — Material Bélico" },

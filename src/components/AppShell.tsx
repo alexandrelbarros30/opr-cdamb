@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { souAdmin } from "@/lib/admin-guard";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileText, History, Home, Layers, ListChecks, LogOut, Plug, PlugZap, Radio, Users, Wand2 } from "lucide-react";
@@ -6,16 +7,16 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
 const itens = [
-  { to: "/painel", label: "Início", icon: Home },
-  { to: "/cautela-guiada", label: "Cadastro guiado", icon: Wand2 },
-  { to: "/automacao-oficial", label: "Automação oficial", icon: PlugZap },
-  { to: "/monitoramento", label: "Monitoramento ao vivo", icon: Radio },
-  { to: "/cadastro-massa", label: "Cadastro em massa", icon: Layers },
-  { to: "/historico", label: "Histórico", icon: History },
-  { to: "/cautelas", label: "Cautelas", icon: ListChecks },
-  { to: "/termo-municao", label: "Termo de munição", icon: FileText },
-  { to: "/operadores", label: "Operadores", icon: Users },
-  { to: "/integracao", label: "Integração (API)", icon: Plug },
+  { to: "/painel", label: "Início", icon: Home, admin: false },
+  { to: "/cautela-guiada", label: "Cadastro guiado", icon: Wand2, admin: false },
+  { to: "/automacao-oficial", label: "Automação oficial", icon: PlugZap, admin: true },
+  { to: "/monitoramento", label: "Monitoramento ao vivo", icon: Radio, admin: true },
+  { to: "/cadastro-massa", label: "Cadastro em massa", icon: Layers, admin: true },
+  { to: "/historico", label: "Histórico", icon: History, admin: true },
+  { to: "/cautelas", label: "Cautelas", icon: ListChecks, admin: false },
+  { to: "/termo-municao", label: "Termo de munição", icon: FileText, admin: false },
+  { to: "/operadores", label: "Operadores", icon: Users, admin: true },
+  { to: "/integracao", label: "Integração (API)", icon: Plug, admin: false },
 ] as const;
 
 export function AppShell({
@@ -29,6 +30,9 @@ export function AppShell({
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => { souAdmin().then(setAdmin); }, []);
+  const visiveis = itens.filter((i) => admin || !i.admin);
 
   async function sair() {
     await queryClient.cancelQueries();
@@ -47,7 +51,7 @@ export function AppShell({
           <p className="text-xs text-muted-foreground">SisMatBel</p>
         </div>
         <nav className="flex-1 py-3">
-          {itens.map(({ to, label, icon: Icon }) => (
+          {visiveis.map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
@@ -75,7 +79,7 @@ export function AppShell({
             </span>
           )}
           <div className="ml-auto flex gap-2 md:hidden">
-            {itens.map(({ to, label }) => (
+            {visiveis.map(({ to, label }) => (
               <Link key={to} to={to} className="text-xs text-muted-foreground underline">
                 {label}
               </Link>

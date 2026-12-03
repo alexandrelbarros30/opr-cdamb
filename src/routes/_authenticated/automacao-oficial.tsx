@@ -1,3 +1,4 @@
+import { exigirAdmin } from "@/lib/admin-guard";
 import { lerFichaDireta } from "@/lib/sismatbel-direto";
 import { Switch } from "@/components/ui/switch";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -24,6 +25,7 @@ import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConfere
 import { autorizacaoDoCertificado, certificadoEmBase64, indexarNomesCertificados, rgDoNomeCertificado } from "@/lib/certificados-sei";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
+  beforeLoad: exigirAdmin,
   head: () => ({
     meta: [
       { title: "Automação do SisMatBel oficial" },
