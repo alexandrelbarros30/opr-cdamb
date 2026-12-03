@@ -6,12 +6,13 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { baixarArquivo } from "@/lib/baixar-arquivo";
 import { supabase } from "@/integrations/supabase/client";
 import { camposFaltando, gerarTermoMunicao, type DadosTermo, type OperadorTermo } from "@/lib/termo-municao";
 
 export const Route = createFileRoute("/_authenticated/termo-municao")({
-  head: () => ({ meta: [{ title: "Termo de entrega de munição — teste" }] }),
+  head: () => ({ meta: [{ title: "Termo de entrega de munição — CDAMB" }] }),
   component: TermoMunicao,
 });
 
@@ -27,13 +28,18 @@ const EXEMPLO: DadosTermo = {
   loteNovo: "EWK60",
 };
 
-const CAMPOS: { chave: keyof DadosTermo; rotulo: string; numero?: boolean }[] = [
+// Campos que o operador confere/digita: devolução da munição.
+const CAMPOS_DEVOLUCAO: { chave: keyof DadosTermo; rotulo: string; numero?: boolean }[] = [
+  { chave: "quantidadeAntiga", rotulo: "Quantidade devolvida", numero: true },
+  { chave: "loteAntigo", rotulo: "Lote devolvido" },
+];
+
+// Dados espelhados do SisMatBel: o operador não mexe neles.
+const CAMPOS_ESPELHADOS: { chave: keyof DadosTermo; rotulo: string; numero?: boolean }[] = [
   { chave: "nome", rotulo: "Nome completo" },
   { chave: "posto", rotulo: "Posto/graduação" },
   { chave: "rg", rotulo: "RG" },
   { chave: "lotacao", rotulo: "Lotação (OPM)" },
-  { chave: "quantidadeAntiga", rotulo: "Quantidade devolvida", numero: true },
-  { chave: "loteAntigo", rotulo: "Lote devolvido (antigo)" },
   { chave: "quantidadeNova", rotulo: "Quantidade nova", numero: true },
   { chave: "loteNovo", rotulo: "Lote novo (carteirinha)" },
 ];
@@ -41,6 +47,7 @@ const CAMPOS: { chave: keyof DadosTermo; rotulo: string; numero?: boolean }[] = 
 function TermoMunicao() {
   const [d, setD] = useState<DadosTermo>(EXEMPLO);
   const [gerando, setGerando] = useState(false);
+  const [viaExtensao, setViaExtensao] = useState(false);
   const faltando = camposFaltando(d);
   const automatico = useRef(false);
 
@@ -59,6 +66,7 @@ function TermoMunicao() {
       quantidadeNova: Number(p.get("quantidadeNova")) || 50,
     };
     setD(lido);
+    setViaExtensao(true);
     if (p.get("auto") === "1" && !automatico.current && camposFaltando(lido).length === 0) {
       automatico.current = true;
       void gerar(lido);
@@ -87,26 +95,73 @@ function TermoMunicao() {
   }
 
   return (
-    <AppShell titulo="Termo de Munição" subtitulo="Teste do documento Word">
+    <AppShell titulo="Termo de Munição" subtitulo="Documento Word do CDAMB">
       <section className="surface-panel max-w-3xl space-y-5 p-8">
         <p className="text-sm text-muted-foreground">
           Gera o termo no modelo original (brasão, fonte e parágrafos) trocando só os dados em negrito.
         </p>
-        <div className="grid gap-4 md:grid-cols-2">
-          {CAMPOS.map(({ chave, rotulo, numero }) => (
-            <div key={chave} className="space-y-2">
-              <Label htmlFor={chave}>{rotulo}</Label>
-              <Input
-                id={chave}
-                type={numero ? "number" : "text"}
-                value={String(d[chave])}
-                onChange={(e) =>
-                  setD((a) => ({ ...a, [chave]: numero ? Number(e.target.value) : e.target.value }))
-                }
-              />
-            </div>
-          ))}
+
+        <div className="rounded-lg border-2 border-accent/70 bg-accent/10 p-5">
+          <p className="text-base font-bold uppercase tracking-wide text-accent">
+            Conferência da devolução
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Preencha somente estes dois campos. O restante vem do SisMatBel.
+          </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {CAMPOS_DEVOLUCAO.map(({ chave, rotulo, numero }) => (
+              <div key={chave} className="space-y-2">
+                <Label htmlFor={chave} className="text-base font-semibold">
+                  {rotulo}
+                </Label>
+                <Input
+                  id={chave}
+                  type={numero ? "number" : "text"}
+                  value={String(d[chave])}
+                  onChange={(e) =>
+                    setD((a) => ({ ...a, [chave]: numero ? Number(e.target.value) : e.target.value }))
+                  }
+                  className={cn(
+                    "h-14 border-accent/70 bg-background px-4 text-2xl font-bold tracking-wide",
+                    numero && "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
+                  )}
+                />
+              </div>
+            ))}
+          </div>
         </div>
+
+        <div className="space-y-3">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+            Dados espelhados do SisMatBel
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            {CAMPOS_ESPELHADOS.map(({ chave, rotulo, numero }) => (
+              <div key={chave} className="space-y-1">
+                <Label htmlFor={chave} className="text-xs text-muted-foreground">
+                  {rotulo}
+                </Label>
+                <Input
+                  id={chave}
+                  type={numero ? "number" : "text"}
+                  value={String(d[chave])}
+                  readOnly={viaExtensao}
+                  aria-readonly={viaExtensao}
+                  onChange={(e) =>
+                    setD((a) => ({ ...a, [chave]: numero ? Number(e.target.value) : e.target.value }))
+                  }
+                  className={cn("text-sm", viaExtensao && "cursor-default opacity-70")}
+                />
+              </div>
+            ))}
+          </div>
+          {viaExtensao && (
+            <p className="text-xs text-muted-foreground">
+              Estes campos são espelhados automaticamente e não devem ser alterados aqui.
+            </p>
+          )}
+        </div>
+
         {faltando.length > 0 && (
           <p className="rounded-md border border-destructive/60 bg-destructive/10 p-3 text-sm text-destructive">
             Falta preencher: {faltando.join(", ")}.
