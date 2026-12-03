@@ -19,6 +19,7 @@ import { Route as AuthenticatedCautelasRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedHistoricoRouteImport } from './routes/_authenticated/historico'
 import { Route as AuthenticatedIntegracaoRouteImport } from './routes/_authenticated/integracao'
 import { Route as AuthenticatedMonitoramentoRouteImport } from './routes/_authenticated/monitoramento'
+import { Route as AuthenticatedOperadoresRouteImport } from './routes/_authenticated/operadores'
 import { Route as AuthenticatedPainelRouteImport } from './routes/_authenticated/painel'
 import { Route as AuthenticatedTermoMunicaoRouteImport } from './routes/_authenticated/termo-municao'
 import { Route as ApiPublicV1CautelasRouteImport } from './routes/api/public/v1/cautelas'
@@ -79,6 +80,11 @@ const AuthenticatedMonitoramentoRoute =
     path: '/monitoramento',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedOperadoresRoute = AuthenticatedOperadoresRouteImport.update({
+  id: '/operadores',
+  path: '/operadores',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPainelRoute = AuthenticatedPainelRouteImport.update({
   id: '/painel',
   path: '/painel',
@@ -121,6 +127,7 @@ export interface FileRoutesByFullPath {
   '/historico': typeof AuthenticatedHistoricoRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
   '/monitoramento': typeof AuthenticatedMonitoramentoRoute
+  '/operadores': typeof AuthenticatedOperadoresRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/termo-municao': typeof AuthenticatedTermoMunicaoRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
@@ -138,6 +145,7 @@ export interface FileRoutesByTo {
   '/historico': typeof AuthenticatedHistoricoRoute
   '/integracao': typeof AuthenticatedIntegracaoRoute
   '/monitoramento': typeof AuthenticatedMonitoramentoRoute
+  '/operadores': typeof AuthenticatedOperadoresRoute
   '/painel': typeof AuthenticatedPainelRoute
   '/termo-municao': typeof AuthenticatedTermoMunicaoRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
@@ -157,6 +165,7 @@ export interface FileRoutesById {
   '/_authenticated/historico': typeof AuthenticatedHistoricoRoute
   '/_authenticated/integracao': typeof AuthenticatedIntegracaoRoute
   '/_authenticated/monitoramento': typeof AuthenticatedMonitoramentoRoute
+  '/_authenticated/operadores': typeof AuthenticatedOperadoresRoute
   '/_authenticated/painel': typeof AuthenticatedPainelRoute
   '/_authenticated/termo-municao': typeof AuthenticatedTermoMunicaoRoute
   '/api/public/v1/cautelas': typeof ApiPublicV1CautelasRoute
@@ -176,6 +185,7 @@ export interface FileRouteTypes {
     | '/historico'
     | '/integracao'
     | '/monitoramento'
+    | '/operadores'
     | '/painel'
     | '/termo-municao'
     | '/api/public/v1/cautelas'
@@ -193,6 +203,7 @@ export interface FileRouteTypes {
     | '/historico'
     | '/integracao'
     | '/monitoramento'
+    | '/operadores'
     | '/painel'
     | '/termo-municao'
     | '/api/public/v1/cautelas'
@@ -211,6 +222,7 @@ export interface FileRouteTypes {
     | '/_authenticated/historico'
     | '/_authenticated/integracao'
     | '/_authenticated/monitoramento'
+    | '/_authenticated/operadores'
     | '/_authenticated/painel'
     | '/_authenticated/termo-municao'
     | '/api/public/v1/cautelas'
@@ -301,6 +313,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMonitoramentoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/operadores': {
+      id: '/_authenticated/operadores'
+      path: '/operadores'
+      fullPath: '/operadores'
+      preLoaderRoute: typeof AuthenticatedOperadoresRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/painel': {
       id: '/_authenticated/painel'
       path: '/painel'
@@ -354,6 +373,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedHistoricoRoute: typeof AuthenticatedHistoricoRoute
   AuthenticatedIntegracaoRoute: typeof AuthenticatedIntegracaoRoute
   AuthenticatedMonitoramentoRoute: typeof AuthenticatedMonitoramentoRoute
+  AuthenticatedOperadoresRoute: typeof AuthenticatedOperadoresRoute
   AuthenticatedPainelRoute: typeof AuthenticatedPainelRoute
   AuthenticatedTermoMunicaoRoute: typeof AuthenticatedTermoMunicaoRoute
 }
@@ -366,6 +386,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedHistoricoRoute: AuthenticatedHistoricoRoute,
   AuthenticatedIntegracaoRoute: AuthenticatedIntegracaoRoute,
   AuthenticatedMonitoramentoRoute: AuthenticatedMonitoramentoRoute,
+  AuthenticatedOperadoresRoute: AuthenticatedOperadoresRoute,
   AuthenticatedPainelRoute: AuthenticatedPainelRoute,
   AuthenticatedTermoMunicaoRoute: AuthenticatedTermoMunicaoRoute,
 }

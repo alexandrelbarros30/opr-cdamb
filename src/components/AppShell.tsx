@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileText, History, Home, Layers, ListChecks, LogOut, Plug, PlugZap, Radio, Wand2 } from "lucide-react";
+import { FileText, History, Home, Layers, ListChecks, LogOut, Plug, PlugZap, Radio, Users, Wand2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
@@ -14,6 +14,7 @@ const itens = [
   { to: "/historico", label: "Histórico", icon: History },
   { to: "/cautelas", label: "Cautelas", icon: ListChecks },
   { to: "/termo-municao", label: "Termo de munição", icon: FileText },
+  { to: "/operadores", label: "Operadores", icon: Users },
   { to: "/integracao", label: "Integração (API)", icon: Plug },
 ] as const;
 

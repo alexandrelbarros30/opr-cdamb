@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { baixarArquivo } from "@/lib/baixar-arquivo";
-import { camposFaltando, gerarTermoMunicao, type DadosTermo } from "@/lib/termo-municao";
+import { supabase } from "@/integrations/supabase/client";
+import { camposFaltando, gerarTermoMunicao, type DadosTermo, type OperadorTermo } from "@/lib/termo-municao";
 
 export const Route = createFileRoute("/_authenticated/termo-municao")({
   head: () => ({ meta: [{ title: "Termo de entrega de munição — teste" }] }),
@@ -64,10 +65,19 @@ function TermoMunicao() {
     }
   }, []);
 
+  // Operador logado: assina "Homologado por" no rodapé do termo.
+  async function operadorLogado(): Promise<OperadorTermo> {
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) throw new Error("Entre novamente para gerar o termo.");
+    const { data: p } = await supabase.from("profiles").select("nome,posto,rg,id_funcional,funcao").eq("id", u.user.id).maybeSingle();
+    if (!p?.nome || !p.posto || !p.rg) throw new Error("Complete seu nome, posto e RG em Operadores antes de gerar o termo.");
+    return { nome: p.nome, posto: p.posto, rg: p.rg, idFuncional: p.id_funcional, funcao: p.funcao };
+  }
+
   async function gerar(dados: DadosTermo = d) {
     setGerando(true);
     try {
-      const blob = await gerarTermoMunicao(dados);
+      const blob = await gerarTermoMunicao(dados, await operadorLogado());
       baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar o termo.");

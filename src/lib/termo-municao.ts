@@ -11,6 +11,9 @@ export type DadosTermo = {
   loteNovo: string;
 };
 
+/** Operador logado que homologa o termo (rodapé "Homologado por"). */
+export type OperadorTermo = { nome: string; posto: string; rg: string; idFuncional: string; funcao: string };
+
 const UNID = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"];
 const DEZ = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
 const CEM = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
@@ -29,7 +32,7 @@ function xml(s: string) {
 }
 
 /** Substitui os campos do modelo; nada fica com {{...}} pendente. */
-export function preencherModelo(documento: string, d: DadosTermo): string {
+export function preencherModelo(documento: string, d: DadosTermo, op?: OperadorTermo): string {
   const valores: Record<string, string> = {
     NOME: d.nome.trim().toUpperCase(),
     POSTO: d.posto.trim().toUpperCase(),
@@ -41,6 +44,11 @@ export function preencherModelo(documento: string, d: DadosTermo): string {
     LOTE_NOVO: d.loteNovo.trim().toUpperCase(),
     NOME_ASSINATURA: d.nome.trim().toUpperCase(),
     POSTO_ASSINATURA: d.posto.trim().toUpperCase(),
+    OP_NOME: op?.nome.trim() ?? "",
+    OP_POSTO: op?.posto.trim() ?? "",
+    OP_RG: op?.rg.trim() ?? "",
+    OP_ID: op?.idFuncional.trim() ?? "",
+    OP_FUNCAO: op?.funcao.trim() || "Operador do CDAMB",
   };
   return documento.replace(/\{\{([A-Z_]+)\}\}/g, (_, k: string) => xml(valores[k] ?? ""));
 }
@@ -59,14 +67,22 @@ export function camposFaltando(d: DadosTermo): string[] {
 }
 
 /** Gera o .docx a partir do modelo original (brasão, fonte e parágrafos preservados). */
-export async function gerarTermoMunicao(d: DadosTermo): Promise<Blob> {
+export async function gerarTermoMunicao(d: DadosTermo, op?: OperadorTermo): Promise<Blob> {
   const resp = await fetch("/modelos/termo-municao.docx");
   if (!resp.ok) throw new Error("Modelo do termo não encontrado.");
   const zip = await JSZip.loadAsync(await resp.arrayBuffer());
   const doc = await zip.file("word/document.xml")!.async("string");
-  zip.file("word/document.xml", preencherModelo(doc, d));
+  zip.file("word/document.xml", preencherModelo(doc, d, op));
   return zip.generateAsync({
     type: "blob",
     mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   });
+}
+
+/** Login numérico (RG) de operador vira e-mail interno; 88876 é o administrador. */
+export function emailDoLogin(login: string): string {
+  const l = login.trim();
+  if (l === "88876") return "admin@sismatbel.com.br";
+  const rg = l.replace(/\D/g, "");
+  return /^[\d.\-\s]+$/.test(l) && rg ? `${rg}@operador.sismatbel.local` : l;
 }

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { emailDoLogin } from "@/lib/termo-municao";
 
 export function TelaLogin() {
   const navigate = useNavigate();
@@ -18,7 +19,7 @@ export function TelaLogin() {
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     const login = email.trim();
-    const emailReal = login === "88876" ? "admin@sismatbel.com.br" : login;
+    const emailReal = emailDoLogin(login);
     setCarregando(true);
     try {
       if (modo === "entrar") {

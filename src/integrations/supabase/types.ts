@@ -23,6 +23,7 @@ export type Database = {
           situacao: string
           tipo: string
         }
+        ComputedFields: never
         Insert: {
           calibre: string
           created_at?: string
@@ -52,6 +53,7 @@ export type Database = {
           utilizada: boolean
           validade: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -76,7 +78,7 @@ export type Database = {
       }
       cautelas: {
         Row: {
-          acessorios: Json
+          acessorios: NonNullable<Json>
           arma_id: string | null
           autorizacao_numero: string | null
           colete_id: string | null
@@ -94,8 +96,9 @@ export type Database = {
           tipo: string
           validade: string
         }
+        ComputedFields: never
         Insert: {
-          acessorios?: Json
+          acessorios?: NonNullable<Json>
           arma_id?: string | null
           autorizacao_numero?: string | null
           colete_id?: string | null
@@ -114,7 +117,7 @@ export type Database = {
           validade: string
         }
         Update: {
-          acessorios?: Json
+          acessorios?: NonNullable<Json>
           arma_id?: string | null
           autorizacao_numero?: string | null
           colete_id?: string | null
@@ -171,6 +174,7 @@ export type Database = {
           situacao: string
           unidade: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -193,7 +197,7 @@ export type Database = {
           automacao: string
           created_by: string | null
           criado_em: string
-          detalhes: Json
+          detalhes: NonNullable<Json>
           erros: number
           id: string
           resumo: string
@@ -201,12 +205,13 @@ export type Database = {
           total: number
           usuario: string
         }
+        ComputedFields: never
         Insert: {
           acertos?: number
           automacao: string
           created_by?: string | null
           criado_em?: string
-          detalhes?: Json
+          detalhes?: NonNullable<Json>
           erros?: number
           id?: string
           resumo?: string
@@ -219,7 +224,7 @@ export type Database = {
           automacao?: string
           created_by?: string | null
           criado_em?: string
-          detalhes?: Json
+          detalhes?: NonNullable<Json>
           erros?: number
           id?: string
           resumo?: string
@@ -238,6 +243,7 @@ export type Database = {
           quantidade_disponivel: number
           unidade: string
         }
+        ComputedFields: never
         Insert: {
           calibre: string
           created_at?: string
@@ -264,12 +270,13 @@ export type Database = {
           created_by: string
           feitos: number
           id: string
-          linhas: Json
+          linhas: NonNullable<Json>
           maquina: string
           progresso: string
           total: number
           usuario: string
         }
+        ComputedFields: never
         Insert: {
           ativa?: boolean
           atualizado_em?: string
@@ -277,7 +284,7 @@ export type Database = {
           created_by?: string
           feitos?: number
           id: string
-          linhas?: Json
+          linhas?: NonNullable<Json>
           maquina?: string
           progresso?: string
           total?: number
@@ -290,7 +297,7 @@ export type Database = {
           created_by?: string
           feitos?: number
           id?: string
-          linhas?: Json
+          linhas?: NonNullable<Json>
           maquina?: string
           progresso?: string
           total?: number
@@ -310,6 +317,7 @@ export type Database = {
           rg: string
           sit_sanitaria: string
         }
+        ComputedFields: never
         Insert: {
           comportamento?: string
           condicao_avaliada?: boolean
@@ -337,21 +345,31 @@ export type Database = {
       profiles: {
         Row: {
           created_at: string
+          funcao: string
           id: string
+          id_funcional: string
           nome: string
           posto: string
+          rg: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
+          funcao?: string
           id: string
+          id_funcional?: string
           nome?: string
           posto?: string
+          rg?: string
         }
         Update: {
           created_at?: string
+          funcao?: string
           id?: string
+          id_funcional?: string
           nome?: string
           posto?: string
+          rg?: string
         }
         Relationships: []
       }
@@ -361,6 +379,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -385,7 +404,10 @@ export type Database = {
         }
         Returns: boolean
       }
-      proximo_numero_cautela: { Args: never; Returns: string }
+      proximo_numero_cautela: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
     }
     Enums: {
       app_role: "admin" | "user"
