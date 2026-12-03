@@ -6,7 +6,7 @@ import { FileText, History, Home, Layers, ListChecks, LogOut, Plug, PlugZap, Rad
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
-const itens = [
+export const itens = [
   { to: "/painel", label: "Início", icon: Home, admin: false },
   { to: "/cautela-guiada", label: "Cadastro guiado", icon: Wand2, admin: false },
   { to: "/automacao-oficial", label: "Automação oficial", icon: PlugZap, admin: true },
@@ -16,7 +16,7 @@ const itens = [
   { to: "/cautelas", label: "Cautelas", icon: ListChecks, admin: false },
   { to: "/termo-municao", label: "Termo de munição", icon: FileText, admin: false },
   { to: "/operadores", label: "Operadores", icon: Users, admin: true },
-  { to: "/integracao", label: "Integração (API)", icon: Plug, admin: false },
+  { to: "/integracao", label: "Integração (API)", icon: Plug, admin: true },
 ] as const;
 
 export function AppShell({

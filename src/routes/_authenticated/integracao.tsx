@@ -1,9 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { exigirAdmin } from "@/lib/admin-guard";
 import { PlugZap } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/integracao")({
+  beforeLoad: exigirAdmin,
   head: () => ({
     meta: [
       { title: "Integração por API — SisMatBel" },
