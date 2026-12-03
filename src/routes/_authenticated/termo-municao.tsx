@@ -132,13 +132,13 @@ function TermoMunicao() {
         </div>
 
         <div className="space-y-3">
-          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+          <p className="text-sm uppercase tracking-wide text-muted-foreground">
             Dados espelhados do SisMatBel
           </p>
           <div className="grid gap-4 md:grid-cols-2">
             {CAMPOS_ESPELHADOS.map(({ chave, rotulo, numero }) => (
               <div key={chave} className="space-y-1">
-                <Label htmlFor={chave} className="text-xs text-muted-foreground">
+                <Label htmlFor={chave} className="text-sm text-muted-foreground">
                   {rotulo}
                 </Label>
                 <Input
@@ -150,13 +150,13 @@ function TermoMunicao() {
                   onChange={(e) =>
                     setD((a) => ({ ...a, [chave]: numero ? Number(e.target.value) : e.target.value }))
                   }
-                  className={cn("text-sm", viaExtensao && "cursor-default opacity-70")}
+                  className={cn("text-sm", viaExtensao && "cursor-default opacity-90")}
                 />
               </div>
             ))}
           </div>
           {viaExtensao && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               Estes campos são espelhados automaticamente e não devem ser alterados aqui.
             </p>
           )}
