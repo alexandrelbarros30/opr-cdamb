@@ -76,12 +76,18 @@
   const primeiro = (v) => norm(String(v || "").split(/\s+-\s+|\s{2,}|\t/)[0]);
   // Valor realmente editado nesta tela, não preenchimento inicial do modal.
   const lotesDigitados = new WeakMap();
-  document.addEventListener("input", (ev) => {
-    const el = ev.target;
-    if (!el || !/lote/i.test(`${el.name || ""} ${el.id || ""}`) || /col/i.test(`${el.name || ""} ${el.id || ""}`)) return;
-    lotesDigitados.set(el, primeiro(valorDe(el)));
-  }, true);
-
+  const lotesIniciais = new WeakMap();
+  const ehLote = (el) => el && /lote/i.test(`${el.name || ""} ${el.id || ""}`) && !/col/i.test(`${el.name || ""} ${el.id || ""}`);
+  const lotesDoModal = (alvo) => {
+    const m = alvo?.closest?.(".modal, [role=dialog], form");
+    return m ? [...m.querySelectorAll("input,select,textarea")].filter(ehLote) : [];
+  };
+  // Guarda o lote que já estava no modal antes de qualquer interação (pré-carregado).
+  const guardaInicial = (ev) => { for (const el of lotesDoModal(ev.target)) if (!lotesIniciais.has(el)) lotesIniciais.set(el, primeiro(valorDe(el))); };
+  document.addEventListener("focusin", guardaInicial, true);
+  document.addEventListener("mousedown", guardaInicial, true);
+  const marcaDigitado = (ev) => { const el = ev.target; if (ehLote(el)) lotesDigitados.set(el, primeiro(valorDe(el))); };
+  for (const t of ["input", "change", "keyup", "paste"]) document.addEventListener(t, marcaDigitado, true);
   // Fotografa os campos do modal no clique em Salvar (Arma, Munição ou Colete).
   function fotografar(modal) {
     const id = semAcento(modal.id || "");
@@ -96,7 +102,7 @@
     const campoLote = [...modal.querySelectorAll("input,select,textarea")].find((el) => /^(?!.*col).*lote/.test(semAcento(`${el.name || ""} ${el.id || ""}`)));
     return {
       tipo,
-      loteDigitado: tipo === "municao" && Boolean(campoLote && lotesDigitados.get(campoLote) && lotesDigitados.get(campoLote) === primeiro(valorDe(campoLote))),
+      loteDigitado: tipo === "municao" && Boolean(campoLote && primeiro(valorDe(campoLote)) && (lotesDigitados.get(campoLote) === primeiro(valorDe(campoLote)) || (lotesIniciais.has(campoLote) && lotesIniciais.get(campoLote) !== primeiro(valorDe(campoLote))))),
       rg: rgDaTela(modal),
       autorizacao: pega(/autoriza/, /oficio/),
       nr_arma: tipo === "arma" ? primeiro(pega(/nr_arma/, /n_arma|num_arma|arma/, /serie/)) : "",
