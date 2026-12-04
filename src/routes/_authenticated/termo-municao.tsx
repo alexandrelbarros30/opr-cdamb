@@ -74,7 +74,7 @@ function TermoMunicao() {
       rg: p.get("rg") ?? "",
       lotacao: p.get("lotacao") ?? "",
       loteAntigo: p.get("loteAntigo") ?? "",
-      quantidadeAntiga: Number(p.get("quantidadeAntiga")) || 0,
+      quantidadeAntiga: Number(p.get("quantidadeAntiga")) || 50,
       loteNovo: p.get("loteNovo") ?? "",
       quantidadeNova: Number(p.get("quantidadeNova")) || 50,
     };
