@@ -43,7 +43,8 @@ export async function imprimirTermo(d: DadosTermo, op: OperadorTermo | undefined
 body{margin:0;font-family:"Times New Roman",Times,serif;font-size:12pt;line-height:1.15;color:#000}
 p{margin:0}.c{text-align:center}.j{text-align:justify;text-indent:2.7cm}.r{text-align:left;padding-left:2.7cm}
 .t{font-weight:bold;font-size:14pt}img{width:62pt;height:73pt}
-</style></head><body>${htmlTermo(d, op)}</body></html>`);
+.via{break-after:page;page-break-after:always}.via:last-child{break-after:auto;page-break-after:auto}
+</style></head><body><div class="via">${htmlTermo(d, op)}</div><div class="via">${htmlTermo(d, op)}</div></body></html>`);
   doc.close();
   await Promise.all(Array.from(doc.images).map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
   iframe.contentWindow!.focus();
