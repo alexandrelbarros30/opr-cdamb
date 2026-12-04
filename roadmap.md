@@ -48,3 +48,5 @@
 - [x] Espelhamento 3.10.1 pela aba da Guia de Cautela Individual com sessão e CSRF preservados; 59 testes aprovados, envio simulado no navegador e ZIP íntegro. SisMatBel/SCautela reais ainda não validados na rede da PMERJ.
 
 - [x] Impedir lote anterior no espelhamento: digitação obrigatória e lote guardado excluído das outras etapas; extensão 3.10.16, 89 testes e navegador simulado aprovados. Sistemas reais não validados.
+
+- [x] Atualizar abertura do termo para opr-cdamb.lovable.app e distribuir extensão 3.10.17 com teste do endereço e dos dados enviados.

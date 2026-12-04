@@ -1480,7 +1480,7 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
 });
 
 // Abre a tela do Termo de Munição na plataforma com os dados da carteirinha; ela gera e baixa o .docx.
-const PLATAFORMA = "https://guided-doc-entry.lovable.app";
+const PLATAFORMA = "https://opr-cdamb.lovable.app";
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "TERMO_MUNICAO") return;
   const d = message.dados || {};
