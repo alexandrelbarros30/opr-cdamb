@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { baixarArquivo } from "@/lib/baixar-arquivo";
+import { imprimirDocx } from "@/lib/imprimir-docx";
 import { supabase } from "@/integrations/supabase/client";
 import { camposFaltando, gerarTermoMunicao, type DadosTermo, type OperadorTermo } from "@/lib/termo-municao";
 import { chaveTermo, criarGeracaoUnica } from "@/lib/termo-geracao";
@@ -103,6 +104,7 @@ function TermoMunicao() {
         const blob = await gerarTermoMunicao(dados, await operadorLogado());
         baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
         setUltimaGeracao(chaveTermo(dados));
+        void imprimirDocx(blob, "Termo de Entrega de Munição").catch(() => toast.error("Termo salvo em Downloads, mas a impressão não abriu."));
       }, forcar);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar o termo.");
@@ -187,7 +189,7 @@ function TermoMunicao() {
           </p>
         )}
         <Button onClick={() => gerar(d, true)} disabled={gerando || faltando.length > 0} className="gap-2">
-          <FileText className="size-4" /> {gerando ? "Gerando..." : jaGerado ? "Baixar termo novamente (.docx)" : "Gerar termo (.docx)"}
+          <FileText className="size-4" /> {gerando ? "Gerando..." : jaGerado ? "Baixar e imprimir novamente" : "Gerar e imprimir termo"}
         </Button>
       </section>
     </AppShell>
