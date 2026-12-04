@@ -5,6 +5,7 @@ import { Wand2 } from "lucide-react";
 import { resumoPainel } from "@/lib/sismatbel.functions";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { BaixarExtensaoCard } from "@/components/BaixarExtensao";
 
 export const Route = createFileRoute("/_authenticated/painel")({
   head: () => ({
@@ -43,6 +44,8 @@ function Painel() {
           </Link>
         </Button>
       </div>
+
+      <BaixarExtensaoCard />
 
       {isLoading ? (
         <p className="text-muted-foreground">Carregando indicadores...</p>
