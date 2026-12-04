@@ -12,7 +12,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { camposFaltando, gerarTermoMunicao, type DadosTermo, type OperadorTermo } from "@/lib/termo-municao";
 
 export const Route = createFileRoute("/_authenticated/termo-municao")({
-  head: () => ({ meta: [{ title: "Termo de entrega de munição — CDAMB" }] }),
+  head: () => ({ meta: [
+    { title: "Termo de entrega de munição — CDAMB" },
+    { name: "description", content: "Emissão do termo de entrega e devolução de munição do CDAMB." },
+    { property: "og:title", content: "Termo de entrega de munição — CDAMB" },
+    { property: "og:description", content: "Emissão do termo de entrega e devolução de munição do CDAMB." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: TermoMunicao,
 });
 

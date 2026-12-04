@@ -12,7 +12,14 @@ import { criarOperador } from "@/lib/operadores.functions";
 
 export const Route = createFileRoute("/_authenticated/operadores")({
   beforeLoad: exigirAdmin,
-  head: () => ({ meta: [{ title: "Operadores — SisMatBel" }] }),
+  head: () => ({ meta: [
+    { title: "Operadores — SisMatBel" },
+    { name: "description", content: "Administração de operadores e perfis do SisMatBel." },
+    { property: "og:title", content: "Operadores — SisMatBel" },
+    { property: "og:description", content: "Administração de operadores e perfis do SisMatBel." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: Operadores,
 });
 

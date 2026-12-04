@@ -1552,7 +1552,8 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
           return m.length ? m.slice(0, 1) : padrao;
         };
         const armas = casar(todas.armas, etapa?.nr_arma, doDia(todas.armas));
-        const municoes = casar(todas.municoes, etapa?.lote, doDia(todas.municoes));
+        const municoes = etapa?.tipo === "municao" && etapa.loteDigitado === true && etapa.lote
+          ? desc(todas.municoes.filter((c) => mesmo(c[1], etapa.lote))).slice(0, 1) : [];
         const coletes = casar(todas.coletes, etapa?.serie_colete, doDia(todas.coletes));
         if (armas.length > 1) throw new Error("Mais de uma arma na mesma data. Confira qual cautela deve ir ao Controle; nada enviado.");
         if (municoes.length > 1 || coletes.length > 1) throw new Error("A ficha contém vários lotes ou coletes na mesma data. Confira os materiais antes de espelhar; nada enviado.");
@@ -1564,17 +1565,17 @@ async function lerMateriaisScautela(tabId, dados, frameId = 0) {
         // Etapa individual: só o material que o operador acabou de salvar vai ao Controle.
         const so = etapa?.tipo;
         const nrArma = arma?.[1] || etapa?.nr_arma || "";
-        const lote = so === "municao" ? (etapa?.lote || "") : (mun?.[1] || etapa?.lote || "");
+        const lote = so === "municao" && etapa.loteDigitado === true ? (etapa.lote || "") : "";
         const serie = col?.[1] || etapa?.serie_colete || "";
         const nrArmaFinal = so && so !== "arma" ? "" : nrArma;
         const loteFinal = so && so !== "municao" ? "" : lote;
         const serieFinal = so && so !== "colete" ? "" : serie;
         if (!nrArma && !lote && !serie) throw new Error("Não encontrei arma, munição ou colete salvos na tela do SisMatBel. Nada enviado ao Controle.");
-        let quantidade = lote ? (mun?.[3] || etapa?.quantidade || "50") : "";
+        let quantidade = lote ? (etapa?.quantidade || mun?.[3] || "50") : "";
         if (lote && (!/^\d+$/.test(quantidade) || Number(quantidade) <= 0)) throw new Error("Quantidade de munição inválida no SisMatBel. Nada enviado.");
         // Munição: somente com lote digitado no modal salvo pelo operador e autorização da arma.
         if (so === "municao") {
-          if (!etapa?.lote) throw new Error("Munição sem lote informado no modal de Acautelar Munição. Nada enviado ao Controle.");
+          if (!etapa?.lote || etapa.loteDigitado !== true) throw new Error("Munição sem lote digitado no modal de Acautelar Munição. Nada enviado ao Controle.");
           if (!(armaAut?.[2] || etapa?.autorizacao)) throw new Error("Munição sem autorização da arma. Nada enviado ao Controle.");
         }
         const out = { ...dados };
@@ -1837,13 +1838,19 @@ async function processarScautela(message, sender) {
   const { scautelaFeitosV3103 = {} } = await chrome.storage.local.get("scautelaFeitosV3103");
   if (scautelaFeitosV3103[chave]) return { ok: true, jaEnviado: true, cautela: d.cautela_num };
   const { autorizacao_arma: _autArma, ...envio } = d;
+  // A sessão pode conter munição de etapas anteriores: nunca reenviá-la ao salvar arma/colete ou reenviar a ficha.
+  if (message.etapa?.tipo !== "municao") {
+    delete envio.lote_municao;
+    delete envio.quantidade_municao;
+    delete envio.tipo_municao;
+  }
   const resultado = await salvarNoScautela(envio);
   if (resultado.ok) recentesScautela.set(chave, Date.now());
   if (resultado.ok && !resultado.pronto) {
     scautelaFeitosV3103[chave] = Date.now();
     await chrome.storage.local.set({ scautelaFeitosV3103 });
   }
-  return { ...resultado, cautela: d.cautela_num, materiais: { arma: d.nr_arma, lote: d.lote_municao, quantidade: d.quantidade_municao, colete: d.serie_colete } };
+  return { ...resultado, cautela: d.cautela_num, materiais: { arma: envio.nr_arma, lote: envio.lote_municao, quantidade: envio.quantidade_municao, colete: envio.serie_colete } };
 }
 
 const deSisMatBel = (sender) => {

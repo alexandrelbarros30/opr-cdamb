@@ -46,3 +46,5 @@
 
 - [x] Espelhamento automático SisMatBel → SCautela (3.10.0) na própria tela rg_cautelas.php, com aviso de erro. SCautela real não testado.
 - [x] Espelhamento 3.10.1 pela aba da Guia de Cautela Individual com sessão e CSRF preservados; 59 testes aprovados, envio simulado no navegador e ZIP íntegro. SisMatBel/SCautela reais ainda não validados na rede da PMERJ.
+
+- [x] Impedir lote anterior no espelhamento: digitação obrigatória e lote guardado excluído das outras etapas; extensão 3.10.16, 89 testes e navegador simulado aprovados. Sistemas reais não validados.

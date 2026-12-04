@@ -121,8 +121,8 @@ test('leitura das tabelas da ficha encontra arma BLMY586, cautela 35884/2026, 50
   assert.equal(result.ok, true);
   assert.equal(result.dados.nr_arma, 'BLMY586');
   assert.equal(result.dados.cautela_num, '35884/2026');
-  assert.equal(result.dados.quantidade_municao, '50');
-  assert.equal(result.dados.lote_municao, 'EOY13');
+  assert.equal(result.dados.quantidade_municao, '');
+  assert.equal(result.dados.lote_municao, '');
   assert.equal(result.dados.serie_colete, '461.902');
 });
 test('guia nativa 9908/2026 ou anterior não é usada: contador deve continuar após 9908/2026', async () => {
@@ -178,7 +178,7 @@ test('home.php sem ?rg: arma salva pega a cautela da linha da própria arma, no 
   assert.equal(r.dados.nr_arma, 'BLMY586');
 });
 test('munição sem tabela visível usa o lote do modal e 50 unidades', async () => {
-  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EOY13', quantidade: '', autorizacao: '001' } });
+  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EOY13', loteDigitado: true, quantidade: '', autorizacao: '001' } });
   assert.equal(r.ok, true);
   assert.equal(r.dados.lote_municao, 'EOY13');
   assert.equal(r.dados.quantidade_municao, '50');
@@ -265,7 +265,7 @@ test('munição sem lote digitado no modal não usa lote antigo EWK94 da tabela'
   assert.equal(r.ok, false);
 });
 test('munição sem autorização da arma não é espelhada', async () => {
-  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EOY13' } });
+  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EOY13', loteDigitado: true } });
   assert.equal(r.ok, false);
   assert.match(r.error, /autorização/);
 });
@@ -273,4 +273,36 @@ test('aviso de sucesso de munição na ficha não dispara espelhamento automáti
   const enviados = rodarScautelaJs({ texto: 'Munição acautelada com sucesso.\nCautela 36164/2026 EWK94 50' });
   await new Promise(r => setTimeout(r, 1000));
   assert.equal(enviados.filter(e => e.type === 'SCAUTELA_SALVAR').length, 0);
+});
+
+test('lote EWK94 pré-carregado mas não digitado é bloqueado mesmo ao salvar munição', async () => {
+  const r = await leitorEtapa([])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'EWK94', autorizacao: '001' } });
+  assert.equal(r.ok, false);
+});
+
+test('lote novo digitado não usa quantidade do lote antigo da tabela', async () => {
+  const r = await leitorEtapa([[['Cautela','Lote','Calibre','Quantidade','Data'], [['30001/2026','EWK94','.40','30','01-10-2026']]]])({ rg_recebido: '68888', __etapa: { tipo: 'municao', lote: 'NOVO50', loteDigitado: true, autorizacao: '001' } });
+  assert.equal(r.ok, true);
+  assert.equal(r.dados.lote_municao, 'NOVO50');
+  assert.equal(r.dados.quantidade_municao, '50');
+});
+
+for (const tipo of ['colete', null]) test(`etapa ${tipo || 'reenviar ficha'} não envia lote EWK94 guardado na sessão`, async () => {
+  let enviado;
+  const context = vm.createContext({
+    Date, Map,
+    chrome: { storage: { session: {
+      get: async () => ({ scautelaEtapas: { '68888': { ts: Date.now(), dados: { rg_recebido: '68888', nr_arma: 'AA1', autorizacao: '001', cautela_num: '30000/2026', lote_municao: 'EWK94', quantidade_municao: '50' } } } }),
+      set: async () => {},
+    }, local: { get: async () => ({}), set: async () => {} } } },
+    lerMateriaisScautela: async () => ({ ok: true, dados: { rg_recebido: '68888', serie_colete: 'OC00470570378', lote_municao: '', quantidade_municao: '' } }),
+    salvarNoScautela: async d => { enviado = d; return { ok: true, pronto: true }; },
+  });
+  vm.runInContext(source.slice(source.indexOf('async function etapasGuardadas'), source.indexOf('const deSisMatBel')), context);
+  const r = await context.processarScautela({ etapa: tipo ? { tipo } : null }, { tab: { id: 7 }, frameId: 0 });
+  assert.equal(r.ok, true);
+  assert.equal('lote_municao' in enviado, false);
+  assert.equal('quantidade_municao' in enviado, false);
+  assert.equal(enviado.autorizacao, '001');
+  assert.equal(r.materiais.lote, undefined);
 });

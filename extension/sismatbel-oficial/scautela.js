@@ -74,6 +74,13 @@
 
   const valorDe = (el) => el.tagName === "SELECT" ? norm(el.selectedOptions?.[0]?.textContent || el.value) : norm(el.value);
   const primeiro = (v) => norm(String(v || "").split(/\s+-\s+|\s{2,}|\t/)[0]);
+  // Valor realmente editado nesta tela, não preenchimento inicial do modal.
+  const lotesDigitados = new WeakMap();
+  document.addEventListener("input", (ev) => {
+    const el = ev.target;
+    if (!el || !/lote/i.test(`${el.name || ""} ${el.id || ""}`) || /col/i.test(`${el.name || ""} ${el.id || ""}`)) return;
+    lotesDigitados.set(el, primeiro(valorDe(el)));
+  }, true);
 
   // Fotografa os campos do modal no clique em Salvar (Arma, Munição ou Colete).
   function fotografar(modal) {
@@ -86,8 +93,10 @@
     let tipo = id.includes("colete") ? "colete" : id.includes("munic") ? "municao" : id.includes("arma") ? "arma" : "";
     if (!tipo) tipo = pega(/colet/) ? "colete" : pega(/nr_arma/) ? "arma" : pega(/lote/) ? "municao" : "";
     if (!tipo) return null;
+    const campoLote = [...modal.querySelectorAll("input,select,textarea")].find((el) => /^(?!.*col).*lote/.test(semAcento(`${el.name || ""} ${el.id || ""}`)));
     return {
       tipo,
+      loteDigitado: tipo === "municao" && Boolean(campoLote && lotesDigitados.get(campoLote) && lotesDigitados.get(campoLote) === primeiro(valorDe(campoLote))),
       rg: rgDaTela(modal),
       autorizacao: pega(/autoriza/, /oficio/),
       nr_arma: tipo === "arma" ? primeiro(pega(/nr_arma/, /n_arma|num_arma|arma/, /serie/)) : "",
@@ -186,6 +195,11 @@
     if (!escopo || /dev|consum/i.test(`${escopo.id || ""} ${escopo.getAttribute?.("action") || ""}`)) return;
     const foto = fotografar(escopo);
     if (!foto) return;
+    if (foto.tipo === "municao" && !foto.loteDigitado) {
+      gravarPendente(null);
+      aviso("✗ Munição NÃO espelhada no Controle. Digite o lote no SisMatBel antes de salvar; lote já carregado não será enviado.", "erro");
+      return;
+    }
     gravarPendente({ ...foto, desde: Date.now(), sucessosAntes: contarSucesso() });
     aviso(`Espelhamento: salvar de ${rotulo[foto.tipo].toLowerCase()} detectado${foto.rg ? ` (RG ${foto.rg})` : ""}. Aguardando a confirmação do SisMatBel…`, "info");
     vigiar();
