@@ -96,14 +96,14 @@ function TermoMunicao() {
     return { nome: p.nome, posto: p.posto, rg: p.rg, idFuncional: p.id_funcional, funcao: p.funcao };
   }
 
-  async function gerar(dados: DadosTermo = d) {
+  async function gerar(dados: DadosTermo = d, forcar = false) {
     setGerando(true);
     try {
       await gerarUmaVez.current(dados, async () => {
         const blob = await gerarTermoMunicao(dados, await operadorLogado());
         baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
         setUltimaGeracao(chaveTermo(dados));
-      });
+      }, forcar);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar o termo.");
     } finally {
@@ -186,8 +186,8 @@ function TermoMunicao() {
             Falta preencher: {faltando.join(", ")}.
           </p>
         )}
-        <Button onClick={() => gerar()} disabled={gerando || jaGerado || faltando.length > 0} className="gap-2">
-          <FileText className="size-4" /> {gerando ? "Gerando..." : jaGerado ? "Termo já gerado (.docx)" : "Gerar termo (.docx)"}
+        <Button onClick={() => gerar(d, true)} disabled={gerando || faltando.length > 0} className="gap-2">
+          <FileText className="size-4" /> {gerando ? "Gerando..." : jaGerado ? "Baixar termo novamente (.docx)" : "Gerar termo (.docx)"}
         </Button>
       </section>
     </AppShell>

@@ -9,9 +9,9 @@ export const chaveTermo = (dados: DadosTermo) => JSON.stringify([
 export function criarGeracaoUnica() {
   let ocupado = false;
   let ultimaChave = "";
-  return async (dados: DadosTermo, gerar: () => Promise<void>): Promise<boolean> => {
+  return async (dados: DadosTermo, gerar: () => Promise<void>, forcar = false): Promise<boolean> => {
     const chave = chaveTermo(dados);
-    if (ocupado || chave === ultimaChave) return false;
+    if (ocupado || (!forcar && chave === ultimaChave)) return false;
     ocupado = true;
     try {
       await gerar();
