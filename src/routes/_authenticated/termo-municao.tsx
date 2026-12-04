@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { baixarArquivo } from "@/lib/baixar-arquivo";
 import { supabase } from "@/integrations/supabase/client";
 import { camposFaltando, gerarTermoMunicao, type DadosTermo, type OperadorTermo } from "@/lib/termo-municao";
+import { chaveTermo, criarGeracaoUnica } from "@/lib/termo-geracao";
 
 export const Route = createFileRoute("/_authenticated/termo-municao")({
   head: () => ({ meta: [
@@ -57,6 +58,9 @@ function TermoMunicao() {
   const [viaExtensao, setViaExtensao] = useState(false);
   const faltando = camposFaltando(d);
   const automatico = useRef(false);
+  const gerarUmaVez = useRef(criarGeracaoUnica());
+  const [ultimaGeracao, setUltimaGeracao] = useState("");
+  const jaGerado = ultimaGeracao === chaveTermo(d);
 
   // Dados vindos da extensão (clique em "Imprimir Carteirinha" no SisMatBel).
   useEffect(() => {
@@ -92,8 +96,11 @@ function TermoMunicao() {
   async function gerar(dados: DadosTermo = d) {
     setGerando(true);
     try {
-      const blob = await gerarTermoMunicao(dados, await operadorLogado());
-      baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
+      await gerarUmaVez.current(dados, async () => {
+        const blob = await gerarTermoMunicao(dados, await operadorLogado());
+        baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
+        setUltimaGeracao(chaveTermo(dados));
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar o termo.");
     } finally {
@@ -174,8 +181,8 @@ function TermoMunicao() {
             Falta preencher: {faltando.join(", ")}.
           </p>
         )}
-        <Button onClick={() => gerar()} disabled={gerando || faltando.length > 0} className="gap-2">
-          <FileText className="size-4" /> {gerando ? "Gerando..." : "Gerar termo (.docx)"}
+        <Button onClick={() => gerar()} disabled={gerando || jaGerado || faltando.length > 0} className="gap-2">
+          <FileText className="size-4" /> {gerando ? "Gerando..." : jaGerado ? "Termo já gerado (.docx)" : "Gerar termo (.docx)"}
         </Button>
       </section>
     </AppShell>

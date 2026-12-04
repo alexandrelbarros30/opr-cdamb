@@ -50,3 +50,4 @@
 - [x] Impedir lote anterior no espelhamento: digitação obrigatória e lote guardado excluído das outras etapas; extensão 3.10.16, 89 testes e navegador simulado aprovados. Sistemas reais não validados.
 
 - [x] Atualizar abertura do termo para opr-cdamb.lovable.app e distribuir extensão 3.10.17 com teste do endereço e dos dados enviados.
+- [x] Unificar bloqueio de geração automática/manual do termo de munição, impedindo dois downloads dos mesmos dados na mesma tela e permitindo correções e novas tentativas após falha.
