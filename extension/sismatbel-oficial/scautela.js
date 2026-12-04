@@ -303,16 +303,21 @@
   }
   const CHAVE_INICIAL = "__termoLoteInicial";
   // Lote presente quando a ficha foi aberta (antes da nova cautela): vira o lote devolvido.
-  if (topo) {
-    const rg0 = rgDaTela(null), l0 = linhasMunicao()[0];
-    try { const m = JSON.parse(sessionStorage.getItem(CHAVE_INICIAL) || "{}"); if (rg0 && l0 && !m[rg0]) { m[rg0] = l0; sessionStorage.setItem(CHAVE_INICIAL, JSON.stringify(m)); } } catch { /* sem sessionStorage */ }
-  }
+  // Captura em qualquer frame e também quando a ficha carrega depois (modal/AJAX), gravando na aba principal.
+  const armazemTopo = () => { try { return window.top.sessionStorage; } catch { return sessionStorage; } };
+  const capturarInicial = () => {
+    const rg0 = dig(rgDaTela(null)), l0 = linhasMunicao()[0];
+    if (!rg0 || !l0) return;
+    try { const st = armazemTopo(); const m = JSON.parse(st.getItem(CHAVE_INICIAL) || "{}"); if (!m[rg0]) { m[rg0] = l0; st.setItem(CHAVE_INICIAL, JSON.stringify(m)); } } catch { /* sem sessionStorage */ }
+  };
+  capturarInicial();
+  { let tIni = 0; new MutationObserver(() => { clearTimeout(tIni); tIni = setTimeout(capturarInicial, 300); }).observe(document.documentElement, { childList: true, subtree: true }); }
   function dadosTermo() {
     const rg = rgDaTela(null);
     const linhas = linhasMunicao();
     const nova = linhas[0];
     let antiga = linhas.find((l) => nova && l.lote.toUpperCase() !== nova.lote.toUpperCase()) || linhas[1];
-    try { const ini = JSON.parse(sessionStorage.getItem(CHAVE_INICIAL) || "{}")[rg]; if (ini && nova && ini.lote.toUpperCase() !== nova.lote.toUpperCase()) antiga = ini; } catch { /* idem */ }
+    try { const ini = JSON.parse(armazemTopo().getItem(CHAVE_INICIAL) || "{}")[dig(rg)]; if (ini && nova && ini.lote.toUpperCase() !== nova.lote.toUpperCase()) antiga = ini; } catch { /* idem */ }
     return { rg, nome: campoCabecalho("Nome"), posto: campoCabecalho("GH") || campoCabecalho("Gradua[cç][aã]o"), lotacao: campoCabecalho("OPM") || campoCabecalho("Lota[cç][aã]o"),
       loteNovo: nova?.lote || "", quantidadeNova: nova?.qtd || 50, loteAntigo: antiga?.lote || "", quantidadeAntiga: antiga?.qtd || 0 };
   }
