@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { baixarArquivo } from "@/lib/baixar-arquivo";
-import { imprimirDocx } from "@/lib/imprimir-docx";
+import { imprimirTermo } from "@/lib/imprimir-docx";
 import { supabase } from "@/integrations/supabase/client";
 import { camposFaltando, gerarTermoMunicao, type DadosTermo, type OperadorTermo } from "@/lib/termo-municao";
 import { chaveTermo, criarGeracaoUnica } from "@/lib/termo-geracao";
@@ -101,10 +101,11 @@ function TermoMunicao() {
     setGerando(true);
     try {
       await gerarUmaVez.current(dados, async () => {
-        const blob = await gerarTermoMunicao(dados, await operadorLogado());
+        const op = await operadorLogado();
+        const blob = await gerarTermoMunicao(dados, op);
         baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
         setUltimaGeracao(chaveTermo(dados));
-        void imprimirDocx(blob, "Termo de Entrega de Munição").catch(() => toast.error("Termo salvo em Downloads, mas a impressão não abriu."));
+        void imprimirTermo(dados, op, "Termo de Entrega de Munição").catch(() => toast.error("Termo salvo em Downloads, mas a impressão não abriu."));
       }, forcar);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar o termo.");

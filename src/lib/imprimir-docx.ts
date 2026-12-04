@@ -1,16 +1,49 @@
-/** Abre a caixa de impressão do navegador com o conteúdo do .docx (brasão e negritos preservados). */
-export async function imprimirDocx(blob: Blob, titulo: string) {
-  const mammoth = await import("mammoth");
-  const { value } = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() });
+import brasao from "@/assets/brasao-rj.png.asset.json";
+import { preencherModelo, type DadosTermo, type OperadorTermo } from "./termo-municao";
+
+// Mesma diagramação do modelo Word (Times 12pt, recuos de 1531 twips ≈ 2,7cm, espaçamentos em pt).
+const MODELO_HTML = `
+<p class="c" style="margin-bottom:2pt"><img src="${brasao.url}" alt="Brasão do Estado do Rio de Janeiro"></p>
+<p class="c">Governo do Estado do Rio de Janeiro</p>
+<p class="c">Secretaria de Estado de Polícia Militar</p>
+<p class="c">Centro de Distribuição e Acautelamento de Material Bélico</p>
+<p class="c">&nbsp;</p>
+<p class="c t" style="margin:12pt 0 14pt">TERMO DE ENTREGA DE MUNIÇÃO ACAUTELADA</p>
+<p class="c" style="margin:12pt 0 14pt">&nbsp;</p>
+<p class="j" style="margin-bottom:8pt">Eu,<b>&nbsp;&nbsp;{{NOME}}, {{POSTO}} RG</b> <b>{{RG}}</b>, lotado no (a) <b>{{LOTACAO}}</b>, declaro ter ciência do art. 21, §3º da Resolução SEPM nº 6.021, de 27 de junho de 2024, bem como que as munições serão conferidas quanto ao seu lote em momento posterior e, ratifico que todas as <b>{{QTD_ANTIGA}} </b>munições são do lote <b>{{LOTE_ANTIGO}}.</b></p>
+<p class="j" style="margin-bottom:24pt">Diante do exposto, declaro para os devidos fins estar ciente das sanções previstas e que atendo as condições previstas nos artigos 3º e 4º da supracitada Resolução para manutenção da presente cautela, em razão disto solicito a troca da munição de cautela conforme previsto na publicação do BOL PM nº 161 de 25/11/2026, paginas 196/197, sendo entregue a mim neste momento <b>{{QTD_NOVA}}</b> munições novas do lote <b>{{LOTE_NOVO}}</b>.</p>
+<p class="r" style="margin-bottom:6pt">Respeitosamente,</p>
+<p class="r" style="margin-bottom:6pt">&nbsp;</p>
+<p class="r" style="margin-bottom:6pt">&nbsp;</p>
+<p class="c">&nbsp;</p>
+<p class="c">{{NOME_ASSINATURA}} – {{POSTO_ASSINATURA}}</p>
+<p class="c">RG {{RG}}</p>
+<p class="c" style="margin-bottom:18pt">Detentor da cautela</p>
+<p class="c" style="margin-bottom:18pt">&nbsp;</p>
+<p class="r" style="margin-bottom:22pt">Homologado por,</p>
+<p class="r" style="margin-bottom:22pt">&nbsp;</p>
+<p class="c">{{OP_NOME}} – {{OP_POSTO}}</p>
+<p class="c">RG {{OP_RG}}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ID {{OP_ID}}</p>
+<p class="c">{{OP_FUNCAO}}</p>`;
+
+/** HTML de impressão do termo, fiel ao layout do Word. */
+export function htmlTermo(d: DadosTermo, op?: OperadorTermo): string {
+  return preencherModelo(MODELO_HTML, d, op);
+}
+
+/** Abre a caixa de impressão do navegador com o termo diagramado como no Word. */
+export async function imprimirTermo(d: DadosTermo, op: OperadorTermo | undefined, titulo: string) {
   const iframe = document.createElement("iframe");
   iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(iframe);
   const doc = iframe.contentDocument!;
   doc.open();
-  doc.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${titulo}</title><style>
-@page{size:A4;margin:2cm}body{font-family:Arial,sans-serif;font-size:12pt;line-height:1.5;color:#000;text-align:justify}
-img{display:block;margin:0 auto 8px;max-width:90px;height:auto}p{margin:0 0 10px}table{width:100%;border-collapse:collapse}
-</style></head><body>${value}</body></html>`);
+  doc.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><base href="${location.origin}/"><title>${titulo}</title><style>
+@page{size:A4;margin:2.5cm 3cm 2cm 3cm}
+body{margin:0;font-family:"Times New Roman",Times,serif;font-size:12pt;line-height:1.15;color:#000}
+p{margin:0}.c{text-align:center}.j{text-align:justify;text-indent:2.7cm}.r{text-align:left;padding-left:2.7cm}
+.t{font-weight:bold;font-size:14pt}img{width:62pt;height:73pt}
+</style></head><body>${htmlTermo(d, op)}</body></html>`);
   doc.close();
   await Promise.all(Array.from(doc.images).map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
   iframe.contentWindow!.focus();
