@@ -56,6 +56,8 @@ function TermoMunicao() {
   const [d, setD] = useState<DadosTermo>(EXEMPLO);
   const [gerando, setGerando] = useState(false);
   const [viaExtensao, setViaExtensao] = useState(false);
+  // Só trava campos que a extensão realmente trouxe; os vazios ficam editáveis.
+  const [travados, setTravados] = useState<Set<keyof DadosTermo>>(new Set());
   const faltando = camposFaltando(d);
   const automatico = useRef(false);
   const gerarUmaVez = useRef(criarGeracaoUnica());
@@ -78,6 +80,7 @@ function TermoMunicao() {
     };
     setD(lido);
     setViaExtensao(true);
+    setTravados(new Set(CAMPOS_ESPELHADOS.map((c) => c.chave).filter((k) => { const v = lido[k]; return typeof v === "number" ? v > 0 : v.trim() !== ""; })));
     if (p.get("auto") === "1" && !automatico.current && camposFaltando(lido).length === 0) {
       automatico.current = true;
       void gerar(lido);
@@ -130,10 +133,12 @@ function TermoMunicao() {
                 </Label>
                 <Input
                   id={chave}
-                  type={numero ? "number" : "text"}
-                  value={String(d[chave])}
+                  type="text"
+                  value={numero && !d[chave] ? "" : String(d[chave])}
+                  inputMode={numero ? "numeric" : undefined}
+                  placeholder={numero ? "Ex.: 48" : "Ex.: EWK60"}
                   onChange={(e) =>
-                    setD((a) => ({ ...a, [chave]: numero ? Number(e.target.value) : e.target.value }))
+                    setD((a) => ({ ...a, [chave]: numero ? Number(e.target.value.replace(/\D/g, "")) || 0 : e.target.value }))
                   }
                   className={cn(
                     "h-14 border-accent/70 bg-background px-4 text-2xl font-bold tracking-wide",
@@ -159,7 +164,7 @@ function TermoMunicao() {
                   id={chave}
                   type={numero ? "number" : "text"}
                   value={String(d[chave])}
-                  readOnly={viaExtensao}
+                  readOnly={travados.has(chave)}
                   aria-readonly={viaExtensao}
                   onChange={(e) =>
                     setD((a) => ({ ...a, [chave]: numero ? Number(e.target.value) : e.target.value }))
