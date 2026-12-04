@@ -40,10 +40,11 @@ export async function imprimirTermo(d: DadosTermo, op: OperadorTermo | undefined
   doc.open();
   doc.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><base href="${location.origin}/"><title>${titulo}</title><style>
 @page{size:A4;margin:0}
-body{margin:0;padding:2.5cm 3cm 2cm 3cm;font-family:"Times New Roman",Times,serif;font-size:12pt;line-height:1.15;color:#000}
+body{margin:0}.via{box-sizing:border-box;padding:2.5cm 3cm 2cm 3cm;font-family:"Times New Roman",Times,serif;font-size:12pt;line-height:1.15;color:#000}
 p{margin:0}.c{text-align:center}.j{text-align:justify;text-indent:2.7cm}.r{text-align:left;padding-left:2.7cm}
 .t{font-weight:bold;font-size:14pt}img{width:62pt;height:73pt}
-</style></head><body>${htmlTermo(d, op)}</body></html>`);
+.via+.via{break-before:page;page-break-before:always}
+</style></head><body><div class="via">${htmlTermo(d, op)}</div><div class="via">${htmlTermo(d, op)}</div></body></html>`);
   doc.close();
   await Promise.all(Array.from(doc.images).map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
   iframe.contentWindow!.focus();
