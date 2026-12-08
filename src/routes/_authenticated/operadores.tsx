@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { criarOperador } from "@/lib/operadores.functions";
+import { criarOperador, excluirOperador, salvarOperador } from "@/lib/operadores.functions";
 
 export const Route = createFileRoute("/_authenticated/operadores")({
   beforeLoad: exigirAdmin,
@@ -28,6 +28,8 @@ const VAZIO = { nome: "", posto: "", rg: "", idFuncional: "", funcao: "Operador 
 
 function Operadores() {
   const criar = useServerFn(criarOperador);
+  const salvar = useServerFn(salvarOperador);
+  const excluir = useServerFn(excluirOperador);
   const [admin, setAdmin] = useState<boolean | null>(null);
   const [meuId, setMeuId] = useState("");
   const [lista, setLista] = useState<Perfil[]>([]);
@@ -45,9 +47,32 @@ function Operadores() {
   }
   useEffect(() => { void carregar(); }, []);
 
-  async function salvarPerfil(p: Perfil) {
-    const { error } = await supabase.from("profiles").update({ nome: p.nome, posto: p.posto, rg: p.rg, id_funcional: p.id_funcional, funcao: p.funcao }).eq("id", p.id);
-    if (error) toast.error("Não foi possível salvar."); else toast.success("Dados salvos.");
+  async function salvarPerfil(p: Perfil, senha: string) {
+    try {
+      if (admin) {
+        const r = await salvar({ data: { id: p.id, nome: p.nome, posto: p.posto, rg: p.rg, idFuncional: p.id_funcional, funcao: p.funcao, senha } });
+        toast.success(`Cadastro salvo.${r.senhaAlterada ? " Senha alterada." : ""}${r.loginAlterado ? ` Novo login: ${p.rg.replace(/\D/g, "")}.` : ""}`);
+      } else {
+        const { error } = await supabase.from("profiles").update({ nome: p.nome, posto: p.posto, rg: p.rg, id_funcional: p.id_funcional, funcao: p.funcao }).eq("id", p.id);
+        if (error) throw new Error("Não foi possível salvar.");
+        toast.success("Dados salvos.");
+      }
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Não foi possível salvar.");
+      return false;
+    }
+  }
+
+  async function excluirPerfil(p: Perfil) {
+    if (!window.confirm(`Excluir o operador ${p.nome}? Ele não poderá mais entrar no sistema.`)) return;
+    try {
+      await excluir({ data: { id: p.id } });
+      toast.success("Operador excluído.");
+      await carregar();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Não foi possível excluir.");
+    }
   }
 
   async function novoOperador(e: React.FormEvent) {
@@ -92,16 +117,23 @@ function Operadores() {
           </form>
         )}
         {visiveis.map((p) => (
-          <PerfilCard key={p.id} perfil={p} onSalvar={salvarPerfil} />
+          <PerfilCard key={p.id} perfil={p} podeGerir={Boolean(admin)} proprio={p.id === meuId} onSalvar={salvarPerfil} onExcluir={excluirPerfil} />
         ))}
       </div>
     </AppShell>
   );
 }
 
-function PerfilCard({ perfil, onSalvar }: { perfil: Perfil; onSalvar: (p: Perfil) => void }) {
+function PerfilCard({ perfil, podeGerir, proprio, onSalvar, onExcluir }: { perfil: Perfil; podeGerir: boolean; proprio: boolean; onSalvar: (p: Perfil, senha: string) => Promise<boolean>; onExcluir: (p: Perfil) => void }) {
   const [p, setP] = useState(perfil);
-  const campos = [["nome", "Nome completo"], ["posto", "Posto/graduação"], ["rg", "RG"], ["id_funcional", "ID funcional"], ["funcao", "Função no termo"]] as const;
+  const [senha, setSenha] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const campos = [["nome", "Nome completo"], ["posto", "Posto/graduação"], ["rg", "RG (também é o login)"], ["id_funcional", "ID funcional"], ["funcao", "Função no termo"]] as const;
+  async function salvar() {
+    setSalvando(true);
+    if (await onSalvar(p, senha)) setSenha("");
+    setSalvando(false);
+  }
   return (
     <section className="surface-panel space-y-3 p-6">
       <div className="grid gap-3 md:grid-cols-3">
@@ -111,8 +143,19 @@ function PerfilCard({ perfil, onSalvar }: { perfil: Perfil; onSalvar: (p: Perfil
             <Input id={`${perfil.id}-${k}`} value={p[k]} onChange={(e) => setP((a) => ({ ...a, [k]: e.target.value }))} />
           </div>
         ))}
+        {podeGerir && (
+          <div className="space-y-1">
+            <Label htmlFor={`${perfil.id}-senha`}>Nova senha (deixe vazio para manter)</Label>
+            <Input id={`${perfil.id}-senha`} type="password" autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value)} />
+          </div>
+        )}
       </div>
-      <Button variant="secondary" onClick={() => onSalvar(p)}>Salvar</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={salvando || (senha.length > 0 && senha.length < 6)} onClick={salvar}>{salvando ? "Salvando..." : "Salvar"}</Button>
+        {podeGerir && !proprio && (
+          <Button variant="destructive" onClick={() => onExcluir(p)}>Excluir</Button>
+        )}
+      </div>
     </section>
   );
 }
