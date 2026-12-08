@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import assinaturaAlexandre from "@/assets/assinatura-alexandre.png.asset.json";
 
 export type DadosTermo = {
   nome: string;
@@ -66,13 +67,45 @@ export function camposFaltando(d: DadosTermo): string[] {
   return f;
 }
 
+/** Assinaturas por RG do operador (só dígitos); mesma imagem da impressão. */
+const ASSINATURAS_DOCX: Record<string, string> = { "88876": assinaturaAlexandre.url };
+
+/** Põe a assinatura numa linha própria, logo acima do nome do operador em "Homologado por". */
+function inserirAssinatura(documento: string, op: OperadorTermo): string {
+  const nome = xml(op.nome.trim());
+  const i = documento.lastIndexOf(nome);
+  if (i < 0) return documento;
+  const ini = Math.max(documento.lastIndexOf("<w:p>", i), documento.lastIndexOf("<w:p ", i));
+  if (ini < 0) return documento;
+  const cx = 465180, cy = 720000; // 2 cm de altura, proporção da imagem
+  // Flutuante, sem ocupar espaço: o termo continua em uma página e o traço cai sobre o nome.
+  const run = `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>-620000</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="901" name="Assinatura"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="901" name="assinatura.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdAssinatura" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+  // Entra no começo do parágrafo do nome, logo após suas propriedades.
+  const fimPPr = documento.indexOf("</w:pPr>", ini);
+  const pos = fimPPr >= 0 && fimPPr < i ? fimPPr + 8 : documento.indexOf(">", ini) + 1;
+  return documento.slice(0, pos) + run + documento.slice(pos);
+}
+
 /** Gera o .docx a partir do modelo original (brasão, fonte e parágrafos preservados). */
 export async function gerarTermoMunicao(d: DadosTermo, op?: OperadorTermo): Promise<Blob> {
   const resp = await fetch("/modelos/termo-municao.docx");
   if (!resp.ok) throw new Error("Modelo do termo não encontrado.");
   const zip = await JSZip.loadAsync(await resp.arrayBuffer());
   const doc = await zip.file("word/document.xml")!.async("string");
-  zip.file("word/document.xml", preencherModelo(doc, d, op));
+  let xmlDoc = preencherModelo(doc, d, op);
+  const assinatura = op ? ASSINATURAS_DOCX[op.rg.replace(/\D/g, "")] : undefined;
+  if (assinatura) {
+    const img = await fetch(assinatura);
+    if (img.ok) {
+      xmlDoc = inserirAssinatura(xmlDoc, op!);
+      zip.file("word/media/assinatura.png", await img.arrayBuffer());
+      const rels = await zip.file("word/_rels/document.xml.rels")!.async("string");
+      zip.file("word/_rels/document.xml.rels", rels.replace("</Relationships>", '<Relationship Id="rIdAssinatura" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/assinatura.png"/></Relationships>'));
+      const tipos = await zip.file("[Content_Types].xml")!.async("string");
+      if (!/Extension="png"/i.test(tipos)) zip.file("[Content_Types].xml", tipos.replace("</Types>", '<Default Extension="png" ContentType="image/png"/></Types>'));
+    }
+  }
+  zip.file("word/document.xml", xmlDoc);
   return zip.generateAsync({
     type: "blob",
     mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
