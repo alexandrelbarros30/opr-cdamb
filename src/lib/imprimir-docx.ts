@@ -1,4 +1,8 @@
 import brasao from "@/assets/brasao-rj.png.asset.json";
+import assinaturaAlexandre from "@/assets/assinatura-alexandre.png.asset.json";
+
+/** Assinaturas por RG do operador (só dígitos). */
+const ASSINATURAS: Record<string, string> = { "88876": assinaturaAlexandre.url };
 import { preencherModelo, type DadosTermo, type OperadorTermo } from "./termo-municao";
 
 // Mesma diagramação do modelo Word (Times 12pt, recuos de 1531 twips ≈ 2,7cm, espaçamentos em pt).
@@ -22,13 +26,15 @@ const MODELO_HTML = `
 <p class="c" style="margin-bottom:18pt">&nbsp;</p>
 <p class="r" style="margin-bottom:22pt">Homologado por,</p>
 <p class="r" style="margin-bottom:22pt">&nbsp;</p>
-<p class="c">{{OP_NOME}} – {{OP_POSTO}}</p>
+{{ASSINATURA}}<p class="c">{{OP_NOME}} – {{OP_POSTO}}</p>
 <p class="c">RG {{OP_RG}}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ID {{OP_ID}}</p>
 <p class="c">{{OP_FUNCAO}}</p>`;
 
 /** HTML de impressão do termo, fiel ao layout do Word. */
 export function htmlTermo(d: DadosTermo, op?: OperadorTermo): string {
-  return preencherModelo(MODELO_HTML, d, op);
+  const url = op ? ASSINATURAS[op.rg.replace(/\D/g, "")] : undefined;
+  const ass = url ? `<div class="ass"><img src="${url}" alt="Assinatura do operador"></div>` : "";
+  return preencherModelo(MODELO_HTML.replace("{{ASSINATURA}}", ass), d, op);
 }
 
 /** Abre a caixa de impressão do navegador com o termo diagramado como no Word. */
@@ -42,7 +48,7 @@ export async function imprimirTermo(d: DadosTermo, op: OperadorTermo | undefined
 @page{size:A4;margin:0}
 body{margin:0}.via{box-sizing:border-box;padding:2.5cm 3cm 2cm 3cm;font-family:"Times New Roman",Times,serif;font-size:12pt;line-height:1.15;color:#000}
 p{margin:0}.c{text-align:center}.j{text-align:justify;text-indent:2.7cm}.r{text-align:left;padding-left:2.7cm}
-.t{font-weight:bold;font-size:14pt}img{width:62pt;height:73pt}
+.t{font-weight:bold;font-size:14pt}img{width:62pt;height:73pt}.ass{position:relative;height:0}.ass img{position:absolute;left:50%;bottom:-6pt;transform:translateX(-62%);width:auto;height:2.6cm}
 .via+.via{break-before:page;page-break-before:always}
 </style></head><body><div class="via">${htmlTermo(d, op)}</div><div class="via">${htmlTermo(d, op)}</div></body></html>`);
   doc.close();
