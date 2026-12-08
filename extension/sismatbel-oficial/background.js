@@ -1386,6 +1386,15 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
       sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
       return;
     }
+    if (message?.type === "SISMATBEL_MODO_GET") {
+      sendResponse({ ok: true, modo: await lerModoOperacao(), version: chrome.runtime.getManifest().version });
+      return;
+    }
+    if (message?.type === "SISMATBEL_MODO_SET") {
+      const modo = await definirModoOperacao(message.modo);
+      sendResponse({ ok: true, modo, version: chrome.runtime.getManifest().version });
+      return;
+    }
     if (message?.type === "SISMATBEL_RELATORIOS") {
       sendResponse({ ok: true, relatorios: await baixarRelatoriosSisMatBel() });
       return;
@@ -1479,18 +1488,46 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
   return true;
 });
 
-// Abre a tela do Termo de Munição na plataforma com os dados da carteirinha; ela gera e baixa o .docx.
+// Abre a tela do Termo de Munição somente no processo Troca de Munição.
 const PLATAFORMA = "https://opr-cdamb.lovable.app";
+const CHAVE_MODO_OPERACAO = "modoOperacao";
+const normalizarModoOperacao = (modo) => modo === "individual" ? "individual" : "troca";
+
+async function lerModoOperacao() {
+  const guardado = await chrome.storage.local.get(CHAVE_MODO_OPERACAO);
+  return normalizarModoOperacao(guardado[CHAVE_MODO_OPERACAO]);
+}
+
+async function definirModoOperacao(modo) {
+  if (modo !== "troca" && modo !== "individual") throw new Error("Modo de operação inválido. Escolha Troca de Munição ou Acautelamento Individual.");
+  await chrome.storage.local.set({ [CHAVE_MODO_OPERACAO]: modo });
+  // Atualiza os selos já abertos sem recarregar as telas do SisMatBel.
+  const abas = await chrome.tabs.query({});
+  for (const aba of abas) {
+    try {
+      if (aba.id && new URL(aba.url || "").hostname === OFFICIAL) {
+        chrome.tabs.sendMessage(aba.id, { type: "SCAUTELA_MODO_ATUALIZADO", modo }, () => void chrome.runtime.lastError);
+      }
+    } catch { /* Aba sem URL acessível ou em navegação: o próximo selo lê o modo guardado. */ }
+  }
+  return modo;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "TERMO_MUNICAO") return;
-  const d = message.dados || {};
-  const nomes = { nome: "Nome", posto: "Posto/graduação", lotacao: "Lotação", loteNovo: "Lote novo", loteAntigo: "Lote devolvido", quantidadeAntiga: "Quantidade devolvida" };
-  const faltas = Object.entries(nomes).filter(([k]) => !d[k]).map(([, v]) => v);
-  const q = new URLSearchParams({ auto: faltas.length ? "0" : "1" });
-  for (const k of ["nome", "posto", "rg", "lotacao", "loteAntigo", "quantidadeAntiga", "loteNovo", "quantidadeNova"]) q.set(k, String(d[k] ?? ""));
-  chrome.tabs.create({ url: `${PLATAFORMA}/termo-municao?${q}`, active: false })
-    .then(() => sendResponse({ ok: true, faltas }))
-    .catch((e) => sendResponse({ ok: false, error: e.message }));
+  (async () => {
+    const modo = await lerModoOperacao();
+    // A trava fica no worker: mesmo uma tela antiga não consegue abrir o termo no modo individual.
+    if (modo === "individual") return { ok: true, ignorado: true, modo };
+    const d = message.dados || {};
+    if (!String(d.rg || "").replace(/\D/g, "")) throw new Error("RG não identificado na ficha do SisMatBel.");
+    const nomes = { nome: "Nome", posto: "Posto/graduação", lotacao: "Lotação", loteNovo: "Lote novo", loteAntigo: "Lote devolvido", quantidadeAntiga: "Quantidade devolvida" };
+    const faltas = Object.entries(nomes).filter(([k]) => !d[k]).map(([, v]) => v);
+    const q = new URLSearchParams({ auto: faltas.length ? "0" : "1" });
+    for (const k of ["nome", "posto", "rg", "lotacao", "loteAntigo", "quantidadeAntiga", "loteNovo", "quantidadeNova"]) q.set(k, String(d[k] ?? ""));
+    await chrome.tabs.create({ url: `${PLATAFORMA}/termo-municao?${q}`, active: false });
+    return { ok: true, faltas, modo };
+  })().then(sendResponse).catch((e) => sendResponse({ ok: false, error: e.message }));
   return true;
 });
 
@@ -1903,7 +1940,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         else await chrome.tabs.create({ url: `${SCAUTELA_ORIGEM}/cautela-individual`, active: false });
       }
       const atual = (await chrome.tabs.query({ url: `${SCAUTELA_ORIGEM}/*` }));
-      sendResponse({ estado: atual.some((t) => ehGuiaScautela(t.url)) ? "guia" : atual.length ? "outra" : "ausente" });
+      sendResponse({ estado: atual.some((t) => ehGuiaScautela(t.url)) ? "guia" : atual.length ? "outra" : "ausente", modo: await lerModoOperacao() });
     })().catch(() => sendResponse({ estado: "ausente" }));
     return true;
   }

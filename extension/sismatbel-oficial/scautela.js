@@ -44,16 +44,22 @@
     chrome.runtime.sendMessage({ type: "SCAUTELA_STATUS" }, (r) => {
       if (chrome.runtime.lastError) { el.textContent = "Espelhamento: extensão reiniciando…"; return; }
       const estado = r?.estado;
+      const modo = r?.modo === "individual" ? "Acautelamento Individual" : "Troca de Munição";
       const cfg = estado === "guia"
         ? ["✓ Espelhamento ativo — clique para reenviar a ficha ao Controle", "#14532d", "#dcfce7", "pointer"]
         : estado === "outra"
           ? ["Controle aberto fora da Guia — clique para abrir a Guia Individual", "#713f12", "#fef9c3", "pointer"]
           : ["Controle não está aberto — clique para abrir a Guia Individual", "#7f1d1d", "#fee2e2", "pointer"];
-      el.textContent = cfg[0]; el.style.color = cfg[1]; el.style.background = cfg[2]; el.style.border = `1px solid ${cfg[1]}`; el.style.cursor = cfg[3];
+      el.textContent = `${cfg[0]} | Modo: ${modo}`; el.style.color = cfg[1]; el.style.background = cfg[2]; el.style.border = `1px solid ${cfg[1]}`; el.style.cursor = cfg[3];
       el.title = estado === "guia" ? "Clique para reenviar arma, munição e colete desta ficha ao Controle" : "";
       el.onclick = estado === "guia" ? () => replicar(null) : () => { el.textContent = "Abrindo a Guia Individual no Controle…"; chrome.runtime.sendMessage({ type: "SCAUTELA_ABRIR_GUIA" }, () => { void chrome.runtime.lastError; selo(); }); };
     });
   }
+
+  // A troca feita no Painel aparece imediatamente no selo, sem recarregar o SisMatBel.
+  chrome.runtime.onMessage?.addListener((message) => {
+    if (message?.type === "SCAUTELA_MODO_ATUALIZADO") selo();
+  });
 
   function campoCabecalho(rot) {
     const m = (document.body?.innerText || "").match(new RegExp(rot + "\\s*:\\s*([^\\n]+)", "i"));
@@ -329,9 +335,9 @@
     if (!/cart[a-z]{0,4}inha/.test(txt) || Date.now() - ultimoTermo < 5000) return;
     ultimoTermo = Date.now();
     const d = dadosTermo();
-    if (!d.rg) return;
     chrome.runtime.sendMessage({ type: "TERMO_MUNICAO", dados: d }, (r) => {
-      if (chrome.runtime.lastError || !r?.ok) aviso(`✗ Termo de munição não gerado: ${r?.error || "extensão não respondeu"}`, "erro");
+      if (r?.ok && r.ignorado && r.modo === "individual") aviso("✓ Acautelamento Individual: termo de munição NÃO gerado nem impresso. O espelhamento no Controle continua ativo.", "ok");
+      else if (chrome.runtime.lastError || !r?.ok) aviso(`✗ Termo de munição não gerado: ${r?.error || chrome.runtime.lastError?.message || "extensão não respondeu"}`, "erro");
       else if (r.faltas?.length) aviso(`Termo de munição aberto, mas FALTOU ler: ${r.faltas.join(", ")}. Complete na tela antes de gerar.`, "erro");
       else aviso("✓ Termo de munição (.docx) sendo gerado — confira a pasta Downloads.", "ok");
     });

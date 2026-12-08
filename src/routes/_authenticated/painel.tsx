@@ -6,6 +6,7 @@ import { resumoPainel } from "@/lib/sismatbel.functions";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { BaixarExtensaoCard } from "@/components/BaixarExtensao";
+import { ModoOperacaoCard } from "@/components/ModoOperacao";
 
 export const Route = createFileRoute("/_authenticated/painel")({
   head: () => ({
@@ -37,6 +38,8 @@ function Painel() {
 
   return (
     <AppShell titulo="Sistema de Material Bélico" subtitulo="Material Bélico em Uso">
+      <ModoOperacaoCard />
+
       <div className="mb-6">
         <Button asChild size="lg" className="gap-2">
           <Link to="/cautela-guiada">

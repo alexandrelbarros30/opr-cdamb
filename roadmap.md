@@ -1,5 +1,7 @@
 # Otimização da extensão SEI
 
+- [ ] Criar escolha entre Troca de Munição (com termo) e Acautelamento Individual (sem termo), mantendo o espelhamento; sincronizar Painel, extensão e selo do SisMatBel, testar e distribuir a versão 3.10.20.
+
 - [x] Corrigir espelhamento 3.10.3: preservar guia sequencial, consultar materiais completos e aguardar características nativas; testes e fluxo em navegador simulado aprovados, ZIP entregue. Validação nos sistemas reais depende de acesso à rede da PMERJ.
 
 - [x] Carregar certificados PDF por RG e anexá-los no processo SEI correspondente à autorização, reabrindo o processo quando necessário.
