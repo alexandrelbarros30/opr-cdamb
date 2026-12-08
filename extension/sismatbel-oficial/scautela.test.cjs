@@ -193,23 +193,25 @@ test('RG da URL diferente do RG salvo não envia nada', async () => {
   assert.equal(r.ok, false);
 });
 
-function rodarScautelaJs({ texto, pathname = '/sismatbel/rg_cautelas.php', search = '?rg=88876' }) {
+function rodarScautelaJs({ texto, pathname = '/sismatbel/rg_cautelas.php', search = '?rg=88876', status = { estado: 'guia' } }) {
   const enviados = [];
+  const criados = [];
   const store = {};
   const body = { innerText: texto, appendChild() {} };
   const document = {
     body, hidden: false, getElementById: () => null, querySelectorAll: () => [], addEventListener() {},
-    createElement: () => ({ style: {}, appendChild() {}, remove() {}, isConnected: true }),
+    createElement: () => { const el = { style: {}, appendChild() {}, remove() {}, isConnected: true }; criados.push(el); return el; },
   };
   const ctx = {
     document, location: { pathname, search }, URLSearchParams, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
     sessionStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
     MutationObserver: class { observe() {} },
-    chrome: { runtime: { lastError: null, sendMessage: (m, cb) => { enviados.push(m); if (m.type === 'SCAUTELA_SALVAR') return Promise.resolve({ ok: true, pronto: true, materiais: {} }); cb?.({ estado: 'guia' }); } } },
+    chrome: { runtime: { lastError: null, sendMessage: (m, cb) => { enviados.push(m); if (m.type === 'SCAUTELA_SALVAR') return Promise.resolve({ ok: true, pronto: true, materiais: {} }); cb?.(status); } } },
   };
   ctx.window = ctx; ctx.window.top = ctx;
   vm.createContext(ctx);
   vm.runInContext(readFileSync(`${__dirname}/scautela.js`, 'utf8'), ctx);
+  enviados.criados = criados;
   return enviados;
 }
 test('aviso real "Arma acautelada com sucesso." na ficha dispara o espelhamento da arma', async () => {
@@ -305,4 +307,18 @@ for (const tipo of ['colete', null]) test(`etapa ${tipo || 'reenviar ficha'} nã
   assert.equal('quantidade_municao' in enviado, false);
   assert.equal(enviado.autorizacao, '001');
   assert.equal(r.materiais.lote, undefined);
+});
+
+test('selo do SisMatBel identifica Acautelamento Individual sem alterar o estado do espelhamento', () => {
+  const enviados = rodarScautelaJs({ texto: 'Cautela 36163/2026', status: { estado: 'guia', modo: 'individual' } });
+  const selo = enviados.criados.find(el => el.id === 'scautela-selo');
+  assert.ok(selo);
+  assert.match(selo.textContent, /Espelhamento ativo/);
+  assert.match(selo.textContent, /Modo: Acautelamento Individual/);
+});
+
+test('selo mantém Troca de Munição quando o modo ainda não foi salvo', () => {
+  const enviados = rodarScautelaJs({ texto: 'Cautela 36163/2026', status: { estado: 'guia' } });
+  const selo = enviados.criados.find(el => el.id === 'scautela-selo');
+  assert.match(selo.textContent, /Modo: Troca de Munição/);
 });
