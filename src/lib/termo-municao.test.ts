@@ -42,6 +42,8 @@ test("RG 93410 insere a assinatura do Rafael no Word", async () => {
     assert.ok(zip.file("word/media/assinatura.png"));
     assert.match(documento, /Rafael Gomes de Miranda/);
     assert.match(documento, /rIdAssinatura/);
+    assert.match(documento, /<wp:inline/);
+    assert.doesNotMatch(documento, /<wp:anchor/);
     assert.match(documento, /<w:pgSz w:w="11906" w:h="16838"\/>/);
   } finally {
     globalThis.fetch = fetchOriginal;

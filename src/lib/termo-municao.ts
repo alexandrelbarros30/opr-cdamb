@@ -69,25 +69,22 @@ export function camposFaltando(d: DadosTermo): string[] {
 }
 
 /** Assinaturas por RG do operador (só dígitos); mesma imagem da impressão. */
-const ASSINATURAS_DOCX: Record<string, { url: string; cx: number; cy: number; deslocamentoVertical: number }> = {
-  "88876": { url: assinaturaAlexandre.url, cx: 465180, cy: 720000, deslocamentoVertical: -620000 },
-  "93410": { url: assinaturaRafael.url, cx: 1300000, cy: 573000, deslocamentoVertical: -390000 },
+const ASSINATURAS_DOCX: Record<string, { url: string; cx: number; cy: number }> = {
+  "88876": { url: assinaturaAlexandre.url, cx: 465180, cy: 720000 },
+  "93410": { url: assinaturaRafael.url, cx: 1300000, cy: 573000 },
 };
 
-/** Põe a assinatura numa linha própria, logo acima do nome do operador em "Homologado por". */
-function inserirAssinatura(documento: string, op: OperadorTermo, medidas: { cx: number; cy: number; deslocamentoVertical: number }): string {
+/** Põe a assinatura numa linha centralizada, imediatamente acima do nome do operador. */
+function inserirAssinatura(documento: string, op: OperadorTermo, medidas: { cx: number; cy: number }): string {
   const nome = xml(op.nome.trim());
   const i = documento.lastIndexOf(nome);
   if (i < 0) return documento;
   const ini = Math.max(documento.lastIndexOf("<w:p>", i), documento.lastIndexOf("<w:p ", i));
   if (ini < 0) return documento;
-  const { cx, cy, deslocamentoVertical } = medidas;
-  // Flutuante, sem ocupar espaço: o termo continua em uma página e o traço cai sobre o nome.
-  const run = `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${deslocamentoVertical}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="901" name="Assinatura"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="901" name="assinatura.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdAssinatura" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
-  // Entra no começo do parágrafo do nome, logo após suas propriedades.
-  const fimPPr = documento.indexOf("</w:pPr>", ini);
-  const pos = fimPPr >= 0 && fimPPr < i ? fimPPr + 8 : documento.indexOf(">", ini) + 1;
-  return documento.slice(0, pos) + run + documento.slice(pos);
+  const { cx, cy } = medidas;
+  // Imagem inline: Word, LibreOffice e visualizadores mantêm a mesma posição, sem âncora flutuante.
+  const paragrafo = `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="901" name="Assinatura" descr="Assinatura manuscrita do operador"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="901" name="assinatura.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdAssinatura" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  return documento.slice(0, ini) + paragrafo + documento.slice(ini);
 }
 
 /** Gera o .docx a partir do modelo original (brasão, fonte e parágrafos preservados). */
