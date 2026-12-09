@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emailDoLogin, porExtenso, preencherModelo } from "./termo-municao";
+import { readFileSync } from "node:fs";
+import JSZip from "jszip";
+import { emailDoLogin, gerarTermoMunicao, porExtenso, preencherModelo } from "./termo-municao";
 
 const d = { nome: "Gilberto da Silva Lima", posto: "1º SGT PM", rg: "81.631", lotacao: "BPChq", quantidadeAntiga: 50, loteAntigo: "cux34", quantidadeNova: 50, loteNovo: "EWK60" };
 
@@ -18,4 +20,30 @@ test("login por RG do operador e alias do admin", () => {
   assert.equal(emailDoLogin("90.123"), "90123@operador.sismatbel.local");
   assert.equal(emailDoLogin("88876"), "admin@sismatbel.com.br");
   assert.equal(emailDoLogin("a@b.com"), "a@b.com");
+});
+
+test("RG 93410 insere a assinatura do Rafael no Word", async () => {
+  const fetchOriginal = globalThis.fetch;
+  let carregouAssinatura = false;
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "/modelos/termo-municao.docx") return new Response(readFileSync(new URL("../../public/modelos/termo-municao.docx", import.meta.url)));
+    if (url.includes("assinatura-rafael.png")) {
+      carregouAssinatura = true;
+      return new Response(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    }
+    throw new Error(`Endereço inesperado: ${url}`);
+  };
+  try {
+    const blob = await gerarTermoMunicao(d, { nome: "Rafael Gomes de Miranda", posto: "3º SGT PM", rg: "93.410", idFuncional: "44194390", funcao: "Operador do CDAMB" });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const documento = await zip.file("word/document.xml")!.async("string");
+    assert.equal(carregouAssinatura, true);
+    assert.ok(zip.file("word/media/assinatura.png"));
+    assert.match(documento, /Rafael Gomes de Miranda/);
+    assert.match(documento, /rIdAssinatura/);
+    assert.match(documento, /<w:pgSz w:w="11906" w:h="16838"\/>/);
+  } finally {
+    globalThis.fetch = fetchOriginal;
+  }
 });

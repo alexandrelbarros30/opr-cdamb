@@ -1,8 +1,12 @@
 import brasao from "@/assets/brasao-rj.png.asset.json";
 import assinaturaAlexandre from "@/assets/assinatura-alexandre.png.asset.json";
+import assinaturaRafael from "@/assets/assinatura-rafael.png.asset.json";
 
-/** Assinaturas por RG do operador (só dígitos). */
-const ASSINATURAS: Record<string, string> = { "88876": assinaturaAlexandre.url };
+/** Assinaturas por RG do operador (só dígitos), com tamanho e posição ajustados ao traço. */
+const ASSINATURAS: Record<string, { url: string; altura: string; deslocamento: string }> = {
+  "88876": { url: assinaturaAlexandre.url, altura: "2.6cm", deslocamento: "-62%" },
+  "93410": { url: assinaturaRafael.url, altura: "1.5cm", deslocamento: "-55%" },
+};
 import { preencherModelo, type DadosTermo, type OperadorTermo } from "./termo-municao";
 
 // Mesma diagramação do modelo Word (Times 12pt, recuos de 1531 twips ≈ 2,7cm, espaçamentos em pt).
@@ -32,8 +36,10 @@ const MODELO_HTML = `
 
 /** HTML de impressão do termo, fiel ao layout do Word. */
 export function htmlTermo(d: DadosTermo, op?: OperadorTermo): string {
-  const url = op ? ASSINATURAS[op.rg.replace(/\D/g, "")] : undefined;
-  const ass = url ? `<div class="ass"><img src="${url}" alt="Assinatura do operador"></div>` : "";
+  const assinatura = op ? ASSINATURAS[op.rg.replace(/\D/g, "")] : undefined;
+  const ass = assinatura
+    ? `<div class="ass"><img src="${assinatura.url}" alt="Assinatura do operador" style="height:${assinatura.altura};transform:translateX(${assinatura.deslocamento})"></div>`
+    : "";
   return preencherModelo(MODELO_HTML.replace("{{ASSINATURA}}", ass), d, op);
 }
 
