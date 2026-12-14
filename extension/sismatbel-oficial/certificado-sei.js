@@ -98,6 +98,7 @@ async function certSeiAbrirFormulario(tabId) {
   let reaberturas = 0;
   let inclusoes = 0;
   let ultimoClique = 0;
+  let ultimaAcao = "";
   let inclusaoAberta = false;
   const limite = Date.now() + 60000;
   while (Date.now() < limite) {
@@ -107,8 +108,10 @@ async function certSeiAbrirFormulario(tabId) {
       return null;
     }).catch(() => []);
     if (telas.some((item) => item.ok)) { inclusaoAberta = true; break; }
-    if (Date.now() - ultimoClique > 2500) {
-      const acoes = await certSeiExecutar(tabId, () => {
+    // Ação nova (ex.: Incluir após Reabrir) é imediata; a mesma ação só repete após 2,5 s.
+    if (ultimaAcao !== "pendente" && (ultimaAcao !== "" ? Date.now() - ultimoClique > 2500 : true) || ultimaAcao === "reabrir") {
+      const podeReabrir = ultimaAcao !== "reabrir" || Date.now() - ultimoClique > 2500;
+      const acoes = await certSeiExecutar(tabId, (repetirReabrir) => {
         const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
         const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img,[onclick]")];
         const rotulo = (el) => norm([el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"), el.closest("a")?.title].filter(Boolean).join(" "));
@@ -149,11 +152,12 @@ async function certSeiAbrirFormulario(tabId) {
         const incluir = controles.find((el) => /incluir documento/.test(rotulo(el)) || /documento_escolher_tipo/.test(acao(el)));
         if (incluir) { acionar(incluir); return { ok: true, acao: "incluir" }; }
         const reabrir = controles.find((el) => /reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/.test(acao(el)));
-        if (reabrir) { acionar(reabrir); return { ok: true, acao: "reabrir" }; }
+        if (reabrir && repetirReabrir) { acionar(reabrir); return { ok: true, acao: "reabrir" }; }
         return null;
-      }).catch(() => []);
+      }, [podeReabrir]).catch(() => []);
       const feita = acoes.find((item) => item.acao === "incluir") || acoes.find((item) => item.ok);
-      if (feita) {
+      if (feita && (feita.acao !== ultimaAcao || Date.now() - ultimoClique > 2500)) {
+        ultimaAcao = feita.acao;
         ultimoClique = Date.now();
         if (feita.acao === "incluir") inclusoes += 1; else reaberturas += 1;
       }
