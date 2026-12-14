@@ -291,7 +291,7 @@ const chaveSei = (v: string) => v.replace(/\D/g, "");
 
 /** Extrai SEIs colados (um por linha), sem duplicados, na ordem colada. */
 function seisColados(texto: string) {
-  const achados = texto.toUpperCase().match(/(?:SEI-?)?\d{6}\/\d{6}\/\d{4}/g) ?? [];
+  const achados = texto.toUpperCase().match(/(?:SEI-?)?\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/g) ?? [];
   const vistos = new Set<string>();
   return achados.map((n) => "SEI-" + n.replace(/^SEI-?/, "")).filter((n) => !vistos.has(chaveSei(n)) && vistos.add(chaveSei(n)));
 }
@@ -963,7 +963,7 @@ function AutomacaoOficial() {
 
   /** Usa uma lista de processos colada manualmente em vez da listagem do bloco. */
   function usarListaColada() {
-    const encontrados = (listaColada.toUpperCase().match(/(?:SEI-?)?\d{6}\/\d{6}\/\d{4}/g) ?? []).map((n) => "SEI-" + n.replace(/^SEI-?/, ""));
+    const encontrados = (listaColada.toUpperCase().match(/(?:SEI-?)?\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/g) ?? []).map((n) => "SEI-" + n.replace(/^SEI-?/, ""));
     const unicos = [...new Set(encontrados)];
     if (!unicos.length) {
       toast.error("Nenhum número no formato SEI-350007/018333/2026 foi encontrado.");
@@ -1382,7 +1382,7 @@ function AutomacaoOficial() {
         return obj;
       });
       const inteiro = (v: string) => v.replace(/\.0+$/, "");
-      const seiDe = (v: string) => (v.toUpperCase().match(/\d{6}\/\d{6}\/\d{4}/)?.[0] ?? "");
+      const seiDe = (v: string) => (v.toUpperCase().match(/\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/)?.[0] ?? "");
       const linhas: Linha[] = bruto
         .map((item) => ({
           rg: inteiro(achar(item, "rg")).replace(/\D/g, ""),
@@ -2691,7 +2691,7 @@ function AutomacaoOficial() {
                       const XLSX = await import("xlsx");
                       const wb = XLSX.read(await arquivo.arrayBuffer());
                       const textos = wb.SheetNames.flatMap((n: string) => XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: "" }).flat().map(String));
-                      const achados = textos.join("\n").toUpperCase().match(/(?:SEI-?)?\d{6}\/\d{6}\/\d{4}/g) ?? [];
+                      const achados = textos.join("\n").toUpperCase().match(/(?:SEI-?)?\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/g) ?? [];
                       if (!achados.length) { toast.error("Nenhum número SEI (ex.: 350007/024399/2026) na planilha."); return; }
                       setListaColada([...new Set(achados.map((n: string) => "SEI-" + n.replace(/^SEI-?/, "")))].join("\n"));
                       toast.success(`${achados.length} número(s) lido(s). Clique em Usar lista colada.`);
