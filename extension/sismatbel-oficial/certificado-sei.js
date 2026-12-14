@@ -94,42 +94,77 @@ async function certSeiAnexoExistente(tabId, rg) {
 }
 
 async function certSeiAbrirFormulario(tabId) {
-  let reaberturaAcionada = false;
-  let inclusaoAcionada = false;
-  const limite = Date.now() + 40000;
-  while (Date.now() < limite && !inclusaoAcionada) {
-    const acoes = await certSeiExecutar(tabId, (podeReabrir) => {
-      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-      const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img,[onclick]")];
-      const rotulo = (el) => norm([el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"), el.closest("a")?.title].filter(Boolean).join(" "));
-      const acao = (el) => norm(`${rotulo(el)} ${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""}`);
-      const liberarDialogos = () => {
-        const alertaOriginal = window.alert;
-        const confirmacaoOriginal = window.confirm;
-        window.alert = (mensagem) => { window.__certSeiUltimoAlerta = String(mensagem || ""); };
-        window.confirm = () => true;
-        setTimeout(() => { window.alert = alertaOriginal; window.confirm = confirmacaoOriginal; }, 10000);
-      };
-      const incluir = controles.find((el) => /incluir documento/.test(rotulo(el)) || /documento_escolher_tipo/.test(acao(el)));
-      if (incluir) {
-        liberarDialogos();
-        (incluir.closest("a,button") || incluir).click();
-        return { ok: true, acao: "incluir" };
-      }
-      const reabrir = controles.find((el) => /reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/.test(acao(el)));
-      if (reabrir && podeReabrir) {
-        liberarDialogos();
-        (reabrir.closest("a,button") || reabrir).click();
-        return { ok: true, acao: "reabrir" };
-      }
+  // Repete Reabrir/Incluir até a tela de tipos de documento abrir de verdade.
+  let reaberturas = 0;
+  let inclusoes = 0;
+  let ultimoClique = 0;
+  let inclusaoAberta = false;
+  const limite = Date.now() + 60000;
+  while (Date.now() < limite) {
+    const telas = await certSeiExecutar(tabId, () => {
+      const t = (document.body?.innerText || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      if (/Registrar Documento Externo|Escolha o Tipo do Documento/i.test(t) || /documento_escolher_tipo|documento_receber/i.test(location.href)) return { ok: true };
       return null;
-    }, [!reaberturaAcionada]).catch(() => []);
-    const acao = acoes.find((item) => item.ok);
-    if (acao?.acao === "incluir") inclusaoAcionada = true;
-    if (acao?.acao === "reabrir") reaberturaAcionada = true;
-    if (!inclusaoAcionada) await certSeiEspera(500);
+    }).catch(() => []);
+    if (telas.some((item) => item.ok)) { inclusaoAberta = true; break; }
+    if (Date.now() - ultimoClique > 2500) {
+      const acoes = await certSeiExecutar(tabId, () => {
+        const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+        const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img,[onclick]")];
+        const rotulo = (el) => norm([el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"), el.closest("a")?.title].filter(Boolean).join(" "));
+        const acao = (el) => norm(`${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""}`);
+        const liberar = () => {
+          for (const w of [window, window.parent, window.top]) {
+            try {
+              const a0 = w.alert; const c0 = w.confirm;
+              w.alert = (m) => { w.__certSeiUltimoAlerta = String(m || ""); };
+              w.confirm = () => true;
+              setTimeout(() => { w.alert = a0; w.confirm = c0; }, 10000);
+            } catch (_) {}
+          }
+        };
+        const acionar = (el) => {
+          const alvo = el.closest("a,button") || el;
+          liberar();
+          for (const tipo of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+            try { alvo.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window })); } catch (_) {}
+          }
+          alvo.click();
+          const href = alvo.getAttribute?.("href") || "";
+          if (href && !/^javascript:|^#/i.test(href)) {
+            const destino = alvo.href;
+            const nome = alvo.getAttribute("target");
+            const antes = location.href;
+            setTimeout(() => {
+              try {
+                const frame = nome && window.top.document.querySelector(`iframe[name="${nome}"]`);
+                if (frame) {
+                  const atual = String(frame.contentWindow.location.href);
+                  if (!/documento_escolher_tipo|documento_receber/i.test(atual)) frame.contentWindow.location.href = destino;
+                } else if (location.href === antes && nome !== "_blank") location.href = destino;
+              } catch (_) { location.href = destino; }
+            }, 1500);
+          }
+        };
+        const incluir = controles.find((el) => /incluir documento/.test(rotulo(el)) || /documento_escolher_tipo/.test(acao(el)));
+        if (incluir) { acionar(incluir); return { ok: true, acao: "incluir" }; }
+        const reabrir = controles.find((el) => /reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/.test(acao(el)));
+        if (reabrir) { acionar(reabrir); return { ok: true, acao: "reabrir" }; }
+        return null;
+      }).catch(() => []);
+      const feita = acoes.find((item) => item.acao === "incluir") || acoes.find((item) => item.ok);
+      if (feita) {
+        ultimoClique = Date.now();
+        if (feita.acao === "incluir") inclusoes += 1; else reaberturas += 1;
+      }
+    }
+    await certSeiEspera(500);
   }
-  if (!inclusaoAcionada) throw new Error("O processo não abriu ou não encontrei Incluir Documento/Reabrir Processo.");
+  if (!inclusaoAberta) {
+    if (!inclusoes && reaberturas) throw new Error("Cliquei em Reabrir Processo, mas o SEI não liberou Incluir Documento.");
+    if (inclusoes) throw new Error("Cliquei em Incluir Documento, mas a tela de tipos de documento não abriu.");
+    throw new Error("O processo não abriu ou não encontrei Incluir Documento/Reabrir Processo.");
+  }
 
   // Clica no link "Externo" (não na célula) e repete até o formulário abrir.
   let externoVisto = false;
