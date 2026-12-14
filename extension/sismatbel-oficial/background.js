@@ -222,7 +222,7 @@ async function abrirProcessoEmAbaNova(processo, bloco, anotar = () => {}) {
   const r = await chrome.scripting.executeScript({
     target: { tabId: listagem.id, allFrames: true }, world: "MAIN", args: [alvo],
     func: (p) => {
-      const chave = (v) => (String(v || "").match(/\d{5,7}[-.]?\d{0,7}\/\d{5,7}\/\d{4}/)?.[0] || "").replace(/\D/g, "");
+      const chave = (v) => (String(v || "").match(/\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/)?.[0] || "").replace(/\D/g, "");
       const a = [...document.querySelectorAll("a[href]")].find((x) => chave(x.textContent) === chave(p) && chave(p));
       return a ? a.href : null;
     },

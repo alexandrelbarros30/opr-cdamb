@@ -57,7 +57,7 @@ async function certSeiPesquisar(tabId, autorizacao) {
   while (Date.now() < limite) {
     const abertos = await certSeiExecutar(tabId, () => {
       const texto = document.body?.innerText || "";
-      const processo = texto.match(/SEI-?\s*\d{5,7}[-.]?\d{0,7}\/\d{5,7}\/\d{4}/i)?.[0] || "";
+      const processo = texto.match(/SEI-?\s*\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/i)?.[0] || "";
       if (/procedimento_trabalhar/i.test(location.href) && processo) return { ok: true, processo };
       return null;
     }).catch(() => []);
@@ -331,7 +331,7 @@ async function certSeiSalvar(tabId, rg) {
     const respostas = await certSeiExecutar(tabId, (numeroRg) => {
       const texto = document.body?.innerText || "";
       if (/Registrar Documento Externo/i.test(texto)) return null;
-      const processo = texto.match(/SEI-?\s*\d{5,7}[-.]?\d{0,7}\/\d{5,7}\/\d{4}/i)?.[0] || "";
+      const processo = texto.match(/SEI-?\s*\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/i)?.[0] || "";
       const anexo = [...document.querySelectorAll("a,span")].some((el) => String(el.textContent || "").trim() === numeroRg);
       if (processo && anexo) return { ok: true, processo };
       return null;

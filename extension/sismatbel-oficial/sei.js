@@ -106,7 +106,7 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
     }
     const extrair = (texto) => {
       const semIds = texto
-        .replace(/(?:SEI[-\s]?)?\d{5,7}[-.]?\d{0,7}\/\d{4,7}\/\d{4}/gi, " ")
+        .replace(/(?:SEI[-\s]?)?\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/gi, " ")
         .replace(/\(\d{7,10}\)/g, " ");
       const m = /(?<![\d./])(\d{3}\.\d{3}|\d{6})(?![\d/])/.exec(semIds);
       const rg = m ? m[1].replace(/\D/g, "") : "";
@@ -122,7 +122,7 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
 
   // ---------- Lista de processos (bloco interno / listagens) ----------
 
-  const RE_PROCESSO = /(\d{5,7}[-.]?\d{0,7}\/\d{5,7}\/\d{4})/;
+  const RE_PROCESSO = /(\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4})/;
 
   function linhaDaSequencia(el) {
     const tr = el.closest("tr");

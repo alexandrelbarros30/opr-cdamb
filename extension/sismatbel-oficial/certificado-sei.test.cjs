@@ -71,3 +71,26 @@ test('anexo existente para o RG não abre formulário nem salva duplicado', asyn
   assert.equal(chamadas.length, 3);
   assert.deepEqual(removidas, [99]);
 });
+
+test('reconhece processo no formato antigo SEI-35/063/001223/2019 e reabre', async () => {
+  const antigo = 'SEI-35/063/001223/2019';
+  const respostas = [
+    [{ result: { ok: true } }],
+    [{ result: { ok: true, processo: antigo } }],
+    [],
+    [],
+    [{ result: { ok: true, acao: 'reabrir' } }],
+    [],
+    [{ result: { ok: true, acao: 'incluir' } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true, processo: antigo } }],
+  ];
+  const { chamadas, executar } = harness(respostas);
+  const resultado = await executar(payload);
+  assert.equal(resultado.processo, antigo);
+  assert.match(chamadas[1].func.toString(), /\\d\{2,7\}/);
+});
