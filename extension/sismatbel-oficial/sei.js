@@ -584,11 +584,28 @@ if (window.__SEI_RELAY_READY__ !== __SEI_MARCA__ || !window.__SEI_RELAY_VIVO__?.
     anotar(`despachos existentes: ${[...antes].join(", ") || "nenhum"}`);
 
     if (!docTipo() && !docForm()) {
-      const incluir = botaoIncluirTodos();
-      if (!incluir) throw Object.assign(new Error("Não achei o botão 'Incluir Documento'. Abra o processo e tente de novo."), { log });
-      clicar(incluir);
-      anotar("cliquei em Incluir Documento");
-      for (let i = 0; i < 20 && !docTipo() && !docForm(); i += 1) await espera(500);
+      // Com um documento selecionado na árvore, a barra não mostra Incluir Documento:
+      // seleciona a raiz do processo e repete o clique até a tela de tipos abrir.
+      let cliques = 0;
+      for (let i = 0; i < 60 && !docTipo() && !docForm(); i += 1) {
+        if (i % 5 === 0) {
+          const incluir = botaoIncluirTodos();
+          if (incluir) {
+            const alvo = incluir.closest("a,button") || incluir;
+            for (const tipo of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+              try { alvo.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true })); } catch (_) {}
+            }
+            clicar(incluir);
+            cliques += 1;
+            anotar(`cliquei em Incluir Documento (${cliques})`);
+          } else {
+            const raiz = acharEm("a", (a) => /^SEI-?\s*\d{2,7}[-./]/i.test(limpo(a.textContent)));
+            if (raiz) { raiz.click(); anotar("selecionei a raiz do processo na árvore"); }
+          }
+        }
+        await espera(500);
+      }
+      if (!cliques && !docTipo() && !docForm()) throw Object.assign(new Error("Não achei o botão 'Incluir Documento'. Abra o processo e tente de novo."), { log });
     }
 
     if (docTipo()) {
