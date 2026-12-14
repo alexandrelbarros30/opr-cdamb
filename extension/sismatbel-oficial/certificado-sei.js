@@ -102,11 +102,20 @@ async function certSeiAbrirFormulario(tabId) {
   let inclusaoAberta = false;
   const limite = Date.now() + 60000;
   while (Date.now() < limite) {
-    const telas = await certSeiExecutar(tabId, () => {
+    const telas = await certSeiExecutar(tabId, (selecionarRaiz) => {
       const t = (document.body?.innerText || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       if (/Registrar Documento Externo|Escolha o Tipo do Documento/i.test(t) || /documento_escolher_tipo|documento_receber/i.test(location.href)) return { ok: true };
+      // Na árvore: se um documento (ex.: CI) estiver selecionado, clica na pasta raiz do processo
+      // para a barra mostrar Reabrir Processo / Incluir Documento do processo.
+      if (selecionarRaiz) {
+        const raiz = [...document.querySelectorAll("a")].find((a) => /^SEI-?\s*\d{2,7}[-./]/i.test(String(a.textContent || "").trim()));
+        if (raiz) {
+          const marcado = [raiz, ...raiz.querySelectorAll("*")].some((el) => /Selecionad/i.test(el.className || ""));
+          if (!marcado) { raiz.click(); return { raiz: true }; }
+        }
+      }
       return null;
-    }).catch(() => []);
+    }, [Date.now() - ultimoClique > 2000]).catch(() => []);
     if (telas.some((item) => item.ok)) { inclusaoAberta = true; break; }
     // Ação nova (ex.: Incluir após Reabrir) é imediata; a mesma ação só repete após 2,5 s.
     if (ultimaAcao !== "pendente" && (ultimaAcao !== "" ? Date.now() - ultimoClique > 2500 : true) || ultimaAcao === "reabrir") {
@@ -114,7 +123,7 @@ async function certSeiAbrirFormulario(tabId) {
       const acoes = await certSeiExecutar(tabId, (repetirReabrir) => {
         const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
         const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img,[onclick]")];
-        const rotulo = (el) => norm([el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"), el.closest("a")?.title].filter(Boolean).join(" "));
+        const rotulo = (el) => norm([el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"), el.getAttribute("onmouseover"), el.closest("a")?.title, el.closest("a")?.getAttribute("onmouseover")].filter(Boolean).join(" "));
         const acao = (el) => norm(`${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""}`);
         const liberar = () => {
           for (const w of [window, window.parent, window.top]) {
