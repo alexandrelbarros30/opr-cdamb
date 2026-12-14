@@ -31,3 +31,9 @@ test("sem planilha usa a autorização do colete e, na falta dela, a da arma", (
   assert.equal(autorizacaoDoCertificado("", { coletes: [], armas: [{ autorizacao: "22222222" }] }), "22222222");
   assert.equal(autorizacaoDoCertificado("", { coletes: [], armas: [] }), "");
 });
+
+import { autorizacaoDaArma } from "./certificados-sei";
+test("inclusão de documento usa a autorização da arma, nunca a do colete", () => {
+  expect(autorizacaoDaArma({ armas: [{ autorizacao: "3046845" }], coletes: [{ autorizacao: "9999999" }] })).toBe("3046845");
+  expect(autorizacaoDaArma({ coletes: [{ autorizacao: "9999999" }] })).toBe("");
+});

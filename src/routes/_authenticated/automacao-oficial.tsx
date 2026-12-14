@@ -22,7 +22,7 @@ import { montarQuadroMonitor, type EstadoMonitor } from "@/lib/monitoramento";
 import { lerArmas, lerColetes, lerMunicoes, matrizHtml, montarGuias } from "@/lib/cadastro-massa";
 import { carregarObices, classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
 import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
-import { autorizacaoDoCertificado, certificadoEmBase64, indexarNomesCertificados, rgDoNomeCertificado } from "@/lib/certificados-sei";
+import { autorizacaoDaArma, autorizacaoDoCertificado, certificadoEmBase64, indexarNomesCertificados, rgDoNomeCertificado } from "@/lib/certificados-sei";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
   beforeLoad: exigirAdmin,
@@ -40,7 +40,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.10.20";
+const EXTENSAO_VERSAO = "3.10.21";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -373,6 +373,8 @@ function AutomacaoOficial() {
   const [anexandoCertificados, setAnexandoCertificados] = useState(false);
   const [certificados, setCertificados] = useState<Record<string, File>>({});
   const [rgsCertificados, setRgsCertificados] = useState("");
+  const [autorizacaoArmaSei, setAutorizacaoArmaSei] = useState(true);
+  const [concluirProcessoSei, setConcluirProcessoSei] = useState(true);
   const [problemasCertificados, setProblemasCertificados] = useState<string[]>([]);
   const [resultadosCertificados, setResultadosCertificados] = useState<ResultadoCertificado[]>([]);
   const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
@@ -1891,22 +1893,30 @@ function AutomacaoOficial() {
         setProgressoConsulta(`Certificado do RG ${rg} (${i + 1} de ${alvos.length})...`);
         let autorizacaoAtual = "";
         try {
-          autorizacaoAtual = autorizacaoDoCertificado(linha.autorizacao || autorizacoesPorRg[rg] || "");
-          if (!autorizacaoAtual) {
-            setProgressoConsulta(`Copiando a autorização do RG ${rg} no SisMatBel...`);
+          if (autorizacaoArmaSei) {
+            setProgressoConsulta(`Consultando o RG ${rg} no SisMatBel e copiando a autorização da arma...`);
             const fichaAtual = await rodar({ rg, arma: null, municao: null, colete: null, detalhes: true });
-            autorizacaoAtual = autorizacaoDoCertificado("", fichaAtual.ficha);
+            autorizacaoAtual = autorizacaoDaArma(fichaAtual.ficha);
+            if (!autorizacaoAtual) throw new Error("O SisMatBel não mostrou autorização na aba Armas deste RG.");
+          } else {
+            autorizacaoAtual = autorizacaoDoCertificado(linha.autorizacao || autorizacoesPorRg[rg] || "");
+            if (!autorizacaoAtual) {
+              setProgressoConsulta(`Copiando a autorização do RG ${rg} no SisMatBel...`);
+              const fichaAtual = await rodar({ rg, arma: null, municao: null, colete: null, detalhes: true });
+              autorizacaoAtual = autorizacaoDoCertificado("", fichaAtual.ficha);
+            }
           }
           if (!autorizacaoAtual) throw new Error("Nenhuma autorização encontrada na planilha ou na ficha do SisMatBel.");
           setProgressoConsulta(`Anexando ${arquivo.name} no processo da autorização ${autorizacaoAtual}...`);
           const base64 = await certificadoEmBase64(arquivo);
           const resposta = await enviar({
             type: "SEI_ANEXAR_CERTIFICADO",
-            payload: { rg, autorizacao: autorizacaoAtual, base64 },
+            payload: { rg, autorizacao: autorizacaoAtual, base64, concluir: concluirProcessoSei },
           });
-          const detalhe = resposta.jaIncluido
+          const detalhe = (resposta.jaIncluido
             ? `O Anexo ${rg}.pdf já existia no processo ${resposta.processo ?? "localizado"}; nada foi duplicado.`
-            : `Anexo ${rg}.pdf salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`;
+            : `Anexo ${rg}.pdf salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`)
+            + (concluirProcessoSei ? (resposta.concluido ? " Processo concluído." : " Processo NÃO foi concluído; conclua manualmente.") : "");
           registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: true, detalhe });
           marcarFeito(rg);
           atualizarMonitor(rg, "Concluído");
@@ -2568,6 +2578,10 @@ function AutomacaoOficial() {
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <Button type="button" size="sm" variant="outline" onClick={() => setRgsCertificados(Object.keys(certificados).join("\n"))} disabled={anexandoCertificados || !Object.keys(certificados).length}>Usar RGs dos PDFs carregados</Button>
                   <span>Não depende da planilha: se faltar a autorização, ela é copiada do SisMatBel.</span>
+                </div>
+                <div className="flex flex-col gap-2 pt-1 text-sm">
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={autorizacaoArmaSei} onChange={(e) => setAutorizacaoArmaSei(e.target.checked)} disabled={anexandoCertificados} /> Consultar o RG no SisMatBel e usar a autorização da <strong>arma</strong></label>
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={concluirProcessoSei} onChange={(e) => setConcluirProcessoSei(e.target.checked)} disabled={anexandoCertificados} /> Concluir o processo depois de confirmar o anexo na árvore</label>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">

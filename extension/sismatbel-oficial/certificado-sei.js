@@ -295,6 +295,34 @@ async function certSeiSalvar(tabId, rg) {
   throw new Error("O SEI não confirmou o Anexo com o RG na árvore do processo.");
 }
 
+async function certSeiConcluir(tabId) {
+  const limite = Date.now() + 30000;
+  let clicou = false;
+  while (Date.now() < limite) {
+    const respostas = await certSeiExecutar(tabId, (jaClicou) => {
+      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const texto = norm(document.body?.innerText || "");
+      const controles = [...document.querySelectorAll("a,button,img,[onclick]")];
+      const rotulo = (el) => norm([el.textContent, el.title, el.alt, el.closest("a")?.title].filter(Boolean).join(" "));
+      const acao = (el) => `${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""}`;
+      const reabrir = controles.some((el) => /reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/i.test(acao(el)));
+      if (jaClicou && (reabrir || /nao possui andamentos abertos/.test(texto))) return { ok: true, concluido: true };
+      if (jaClicou) return null;
+      const concluir = controles.find((el) => /concluir processo/.test(rotulo(el)) || /procedimento_concluir/i.test(acao(el)));
+      if (!concluir) return null;
+      const confirmacaoOriginal = window.confirm;
+      window.confirm = () => true;
+      setTimeout(() => { window.confirm = confirmacaoOriginal; }, 10000);
+      (concluir.closest("a,button") || concluir).click();
+      return { ok: true, clicou: true };
+    }, [clicou]).catch(() => []);
+    if (respostas.some((r) => r.concluido)) return true;
+    if (respostas.some((r) => r.clicou)) clicou = true;
+    await certSeiEspera(700);
+  }
+  return false;
+}
+
 async function anexarCertificadoSei(payload) {
   const rg = String(payload?.rg || "").replace(/\D/g, "");
   const autorizacao = String(payload?.autorizacao || "").replace(/\D/g, "");
@@ -325,15 +353,18 @@ async function anexarCertificadoSei(payload) {
     }
     const processoPesquisado = await certSeiPesquisar(tab.id, autorizacao);
     if (await certSeiAnexoExistente(tab.id, rg)) {
-      await chrome.tabs.remove(tab.id).catch(() => {});
-      return { processo: processoPesquisado, jaIncluido: true };
+      const concluido = payload?.concluir ? await certSeiConcluir(tab.id) : false;
+      if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
+      return { processo: processoPesquisado, jaIncluido: true, concluido };
     }
     await certSeiAbrirFormulario(tab.id);
     await certSeiPreencherEAnexar(tab.id, { rg, base64, nomeArquivo });
     await certSeiAguardarAnexo(tab.id, nomeArquivo);
     const processo = await certSeiSalvar(tab.id, rg);
-    await chrome.tabs.remove(tab.id).catch(() => {});
-    return { processo: processo || processoPesquisado, jaIncluido: false };
+    // Conclui somente depois que o Anexo com o RG foi confirmado na árvore.
+    const concluido = payload?.concluir ? await certSeiConcluir(tab.id) : false;
+    if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
+    return { processo: processo || processoPesquisado, jaIncluido: false, concluido };
   } catch (erro) {
     // Em caso de erro a aba fica aberta para o operador conferir a etapa exata.
     throw new Error(erro?.message || "Não foi possível anexar o certificado.");

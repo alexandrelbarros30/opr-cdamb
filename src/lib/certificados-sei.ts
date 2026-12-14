@@ -39,6 +39,11 @@ export function autorizacaoDoCertificado(
   return ficha?.armas?.map((item) => String(item.autorizacao ?? "").replace(/\D/g, "")).find(Boolean) ?? "";
 }
 
+/** Inclusão de documento: usa sempre a autorização da ARMA do SisMatBel; sem arma, não usa a do colete. */
+export function autorizacaoDaArma(ficha?: FichaAutorizacaoCertificado | null): string {
+  return ficha?.armas?.map((item) => String(item.autorizacao ?? "").replace(/\D/g, "")).find(Boolean) ?? "";
+}
+
 /** Converte um PDF por vez para transporte à extensão; o arquivo não é salvo no servidor. */
 export async function certificadoEmBase64(arquivo: Blob): Promise<string> {
   const bytes = new Uint8Array(await arquivo.arrayBuffer());
