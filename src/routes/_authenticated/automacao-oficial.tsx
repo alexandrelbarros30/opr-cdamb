@@ -44,6 +44,7 @@ const EXTENSAO_VERSAO = "3.10.21";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
+  concluido?: boolean;
   ok: boolean;
   version?: string;
   operationId?: string;
