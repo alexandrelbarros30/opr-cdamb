@@ -49,28 +49,47 @@ export function TelaLogin() {
   return (
     <div className="min-h-screen bg-background">
       <div className="mx-auto max-w-6xl px-6 pt-12 md:px-12 md:pt-20">
-        <h1 className="font-display text-4xl font-semibold tracking-tight md:text-6xl">SisMatBel</h1>
-        <p className="mt-2 text-base text-muted-foreground">Sistema de Material Bélico</p>
+        <h1 className="font-display text-4xl font-semibold tracking-tight md:text-6xl">SiGA</h1>
+        <p className="mt-2 text-base text-muted-foreground">Sistema de Gestão e Automação</p>
       </div>
 
       <div className="mx-auto grid max-w-6xl gap-10 px-6 py-12 md:grid-cols-2 md:px-12">
         <div className="space-y-4">
-          <h2 className="font-display text-2xl md:text-3xl">Cadastro guiado de cautelas</h2>
+          <h2 className="font-display text-2xl md:text-3xl">
+            Automação e gestão em um só lugar
+          </h2>
           <p className="text-muted-foreground">
-            Um passo a passo que busca o policial pelo RG, preenche datas e numeração sozinho,
-            bloqueia itens indisponíveis e entrega a carteirinha e o certificado prontos para
-            impressão.
+            O SiGA faz o trabalho repetitivo entre os sistemas da corporação: lê os dados em um,
+            lança no outro e guarda o registro de tudo o que foi feito, com o operador
+            acompanhando cada passo.
           </p>
-          <ul className="space-y-2 text-sm text-muted-foreground">
+          <ul className="space-y-3 text-sm text-muted-foreground">
             {[
-              "Busca automática por RG com dados do militar",
-              "Numeração e validade geradas pelo sistema",
-              "Bloqueio de arma cautelada, estoque baixo e autorização inválida",
-              "Impressão de carteirinha e certificado ao final",
+              {
+                titulo: "Material Bélico",
+                texto:
+                  "Cautelas de arma, munição e colete do SisMatBel espelhadas no Controle, com termo de entrega de munição pronto para imprimir.",
+              },
+              {
+                titulo: "SEI-RJ em todos os módulos",
+                texto:
+                  "Pesquisa, reabertura, inclusão de documentos, anotações e conclusão de processos.",
+              },
+              {
+                titulo: "Gestão e auditoria",
+                texto:
+                  "Histórico por militar, monitoramento ao vivo e relatórios do que foi lançado e do que ficou pendente.",
+              },
+              {
+                titulo: "Próximos módulos",
+                texto: "Portal PMERJ e SISPES.",
+              },
             ].map((item) => (
-              <li key={item} className="flex items-start gap-2">
+              <li key={item.titulo} className="flex items-start gap-2">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-                {item}
+                <span>
+                  <span className="font-medium text-foreground">{item.titulo}.</span> {item.texto}
+                </span>
               </li>
             ))}
           </ul>

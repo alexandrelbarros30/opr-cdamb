@@ -45,8 +45,8 @@ export function AppShell({
     <div className="flex min-h-screen bg-background">
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
         <div className="px-6 pb-4 pt-6">
-          <p className="font-display text-lg text-sidebar-foreground">Material Bélico</p>
-          <p className="text-xs text-muted-foreground">SisMatBel · CDAMB</p>
+          <p className="font-display text-lg text-sidebar-foreground">SiGA</p>
+          <p className="text-xs text-muted-foreground">Material Bélico · CDAMB</p>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
           {visiveis.map(({ to, label, icon: Icon }) => (

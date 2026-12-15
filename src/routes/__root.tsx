@@ -80,15 +80,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "SisMatBel — Sistema de Material Bélico" },
+      { title: "SiGA — Sistema de Gestão e Automação" },
       {
         name: "description",
-        content: "Controle de cautelas de armas, munições e coletes com fluxo guiado.",
+        content: "Sistema de Gestão e Automação: integra SisMatBel, Controle e SEI-RJ, com histórico e monitoramento.",
       },
-      { property: "og:title", content: "SisMatBel — Sistema de Material Bélico" },
+      { property: "og:title", content: "SiGA — Sistema de Gestão e Automação" },
       {
         property: "og:description",
-        content: "Controle de cautelas de armas, munições e coletes com fluxo guiado.",
+        content: "Sistema de Gestão e Automação: integra SisMatBel, Controle e SEI-RJ, com histórico e monitoramento.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

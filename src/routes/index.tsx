@@ -4,17 +4,17 @@ import { TelaLogin } from "@/components/TelaLogin";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "SisMatBel — Cadastro guiado de cautelas" },
+      { title: "SiGA — Sistema de Gestão e Automação" },
       {
         name: "description",
         content:
-          "Fluxo guiado para cautela de armas, munições e coletes com numeração e validações automáticas.",
+          "Sistema de Gestão e Automação: integra SisMatBel, Controle e SEI-RJ, com histórico e monitoramento.",
       },
-      { property: "og:title", content: "SisMatBel — Cadastro guiado de cautelas" },
+      { property: "og:title", content: "SiGA — Sistema de Gestão e Automação" },
       {
         property: "og:description",
         content:
-          "Fluxo guiado para cautela de armas, munições e coletes com numeração e validações automáticas.",
+          "Sistema de Gestão e Automação: integra SisMatBel, Controle e SEI-RJ, com histórico e monitoramento.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
