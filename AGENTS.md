@@ -35,3 +35,4 @@
 - Admin-only screens (Operadores, Histórico, Automação oficial, Monitoramento, Cadastro em massa) are enforced by RLS + server-fn has_role checks + `exigirAdmin` beforeLoad; menu hiding is cosmetic since DevTools bypass client checks.
 - SEI process-number regexes must accept both the old format (SEI-35/063/001223/2019) and the new one (SEI-350034/003342/2022); the old-only 5-digit prefix silently stalled certificate attachment before any click.
 - The SiGA logo is the CDN pointer src/assets/siga-logo.png.asset.json and the tab icon is public/favicon.png cropped from the same artwork; replace both together so the brand never diverges.
+- Munition: aggregate in SQL, export bounded batches, register owner/day/data-unique terms before download; legacy evidence never counts as exchanges.

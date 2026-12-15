@@ -1,3 +1,10 @@
+# Relatório de trocas de munição
+
+- [x] Guardar novos termos sem duplicar reimpressões, com operador e dados da troca; dois downloads e um registro verificados, teste removido.
+- [x] Consolidar 2.323 linhas de histórico e 139 linhas de monitoramento como evidências anteriores, sem inventar confirmações.
+- [x] Criar relatório administrativo com filtros, resumo, detalhes, operadores, Excel e impressão A4 com logo oficial.
+- [x] Verificar regras, acesso, gravação, exportação e aparência no navegador; 18 testes aprovados, Excel completo com 2.462 registros, impressão A4 com logo oficial, filtros e reimpressão sem duplicidade verificados. Impressão física e operação na rede PMERJ não verificadas.
+
 # Otimização da extensão SEI
 
 - [x] Criar escolha entre Troca de Munição (com termo) e Acautelamento Individual (sem termo), mantendo o espelhamento; Painel, extensão e selo do SisMatBel sincronizados, 98 testes da extensão e 2 testes web aprovados, ZIP 3.10.20 baixado e conferido. Sistemas reais da PMERJ não validados neste ambiente.

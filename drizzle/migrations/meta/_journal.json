@@ -50,6 +50,20 @@
       "when": 1796317174018,
       "tag": "0006_restrict_admin_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797370192554,
+      "tag": "0007_relatorio_trocas_municao",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797370336207,
+      "tag": "0008_otimizar_acesso_termos_municao",
+      "breakpoints": true
     }
   ]
 }

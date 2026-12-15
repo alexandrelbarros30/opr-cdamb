@@ -1,0 +1,2 @@
+ALTER POLICY "Dono ou admin consulta termos" ON public.trocas_municao USING (created_by=(SELECT auth.uid()) OR (SELECT public.has_role((SELECT auth.uid()),'admin')));
+ALTER POLICY "Operador registra seu termo" ON public.trocas_municao WITH CHECK (created_by=(SELECT auth.uid()));

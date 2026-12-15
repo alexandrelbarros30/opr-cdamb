@@ -373,6 +373,61 @@ export type Database = {
         }
         Relationships: []
       }
+      trocas_municao: {
+        Row: {
+          chave: string
+          created_by: string
+          criado_em: string
+          id: string
+          lotacao: string
+          lote_antigo: string
+          lote_novo: string
+          nome: string
+          operador_nome: string
+          operador_posto: string
+          operador_rg: string
+          posto: string
+          quantidade_antiga: number
+          quantidade_nova: number
+          rg: string
+        }
+        ComputedFields: never
+        Insert: {
+          chave: string
+          created_by: string
+          criado_em?: string
+          id?: string
+          lotacao: string
+          lote_antigo: string
+          lote_novo: string
+          nome: string
+          operador_nome: string
+          operador_posto: string
+          operador_rg: string
+          posto: string
+          quantidade_antiga: number
+          quantidade_nova: number
+          rg: string
+        }
+        Update: {
+          chave?: string
+          created_by?: string
+          criado_em?: string
+          id?: string
+          lotacao?: string
+          lote_antigo?: string
+          lote_novo?: string
+          nome?: string
+          operador_nome?: string
+          operador_posto?: string
+          operador_rg?: string
+          posto?: string
+          quantidade_antiga?: number
+          quantidade_nova?: number
+          rg?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
@@ -394,7 +449,29 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      relatorio_municao: {
+        Row: {
+          automacao: string | null
+          data: string | null
+          detalhe: string | null
+          fonte: string | null
+          id: string | null
+          lotacao: string | null
+          lote_antigo: string | null
+          lote_novo: string | null
+          nome: string | null
+          operador: string | null
+          operador_id: string | null
+          operador_rg: string | null
+          posto: string | null
+          quantidade_antiga: number | null
+          quantidade_nova: number | null
+          rg: string | null
+          situacao: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
     }
     Functions: {
       has_role: {
@@ -407,6 +484,16 @@ export type Database = {
       proximo_numero_cautela: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      resumo_relatorio_municao: {
+        Args: {
+          p_ate?: string
+          p_de?: string
+          p_fonte?: string
+          p_operador?: string
+          p_q?: string
+        }
+        Returns: Json
       }
     }
     Enums: {

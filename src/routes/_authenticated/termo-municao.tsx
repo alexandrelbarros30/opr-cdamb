@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileText } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
@@ -12,6 +14,7 @@ import { imprimirTermo } from "@/lib/imprimir-docx";
 import { supabase } from "@/integrations/supabase/client";
 import { camposFaltando, gerarTermoMunicao, type DadosTermo, type OperadorTermo } from "@/lib/termo-municao";
 import { chaveTermo, criarGeracaoUnica } from "@/lib/termo-geracao";
+import { registrarTrocaMunicao } from "@/lib/relatorio-municao.functions";
 
 export const Route = createFileRoute("/_authenticated/termo-municao")({
   head: () => ({ meta: [
@@ -25,16 +28,16 @@ export const Route = createFileRoute("/_authenticated/termo-municao")({
   component: TermoMunicao,
 });
 
-// Exemplo real da carteirinha enviada (mesmo policial em todos os campos).
+// Não registrar dados de exemplo como atendimento real.
 const EXEMPLO: DadosTermo = {
-  nome: "GILBERTO DA SILVA LIMA",
-  posto: "1º SGT PM",
-  rg: "81631",
-  lotacao: "BPCHQ",
+  nome: "",
+  posto: "",
+  rg: "",
+  lotacao: "",
   quantidadeAntiga: 50,
   loteAntigo: "",
   quantidadeNova: 50,
-  loteNovo: "EWK60",
+  loteNovo: "",
 };
 
 // Campos que o operador confere/digita: devolução da munição.
@@ -54,6 +57,9 @@ const CAMPOS_ESPELHADOS: { chave: keyof DadosTermo; rotulo: string; numero?: boo
 ];
 
 function TermoMunicao() {
+  const registrar = useServerFn(registrarTrocaMunicao);
+  const queryClient = useQueryClient();
+  const registro = useMutation({ mutationFn: registrar, onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["relatorio-municao"] }); } });
   const [d, setD] = useState<DadosTermo>(EXEMPLO);
   const [gerando, setGerando] = useState(false);
   const [viaExtensao, setViaExtensao] = useState(false);
@@ -103,6 +109,7 @@ function TermoMunicao() {
       await gerarUmaVez.current(dados, async () => {
         const op = await operadorLogado();
         const blob = await gerarTermoMunicao(dados, op);
+        await registro.mutateAsync({ data: dados });
         baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
         setUltimaGeracao(chaveTermo(dados));
         void imprimirTermo(dados, op, "Termo de Entrega de Munição").catch(() => toast.error("Termo salvo em Downloads, mas a impressão não abriu."));
@@ -120,6 +127,7 @@ function TermoMunicao() {
         <p className="text-sm text-muted-foreground">
           Gera o termo no modelo original (brasão, fonte e parágrafos) trocando só os dados em negrito.
         </p>
+        <p className="text-sm text-muted-foreground">O termo é registrado automaticamente no relatório antes do download. Reimprimir os mesmos dados no mesmo dia não aumenta o total.</p>
 
         <div className="rounded-lg border-2 border-primary/50 bg-primary/5 p-5">
           <p className="text-base font-bold uppercase tracking-wide text-primary">

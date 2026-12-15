@@ -14,6 +14,7 @@ export const itens = [
   { to: "/monitoramento", label: "Monitoramento ao vivo", icon: Radio, admin: true },
   { to: "/cadastro-massa", label: "Cadastro em massa", icon: Layers, admin: true },
   { to: "/historico", label: "Histórico", icon: History, admin: true },
+  { to: "/relatorio-municao", label: "Relatório de munição", icon: FileText, admin: true },
   { to: "/cautelas", label: "Cautelas", icon: ListChecks, admin: false },
   { to: "/termo-municao", label: "Termo de munição", icon: FileText, admin: false },
   { to: "/operadores", label: "Operadores", icon: Users, admin: true },
