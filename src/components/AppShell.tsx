@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { FileText, History, Home, Layers, ListChecks, LogOut, Plug, PlugZap, Radio, Users, Wand2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import logoSiga from "@/assets/siga-logo.png.asset.json";
 
 export const itens = [
   { to: "/painel", label: "Início", icon: Home, admin: false },
@@ -45,7 +46,7 @@ export function AppShell({
     <div className="flex min-h-screen bg-background">
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
         <div className="px-6 pb-4 pt-6">
-          <p className="font-display text-lg text-sidebar-foreground">SiGA</p>
+          <img src={logoSiga.url} alt="SiGA" className="h-8 w-auto" />
           <p className="text-xs text-muted-foreground">Material Bélico · CDAMB</p>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
@@ -71,7 +72,10 @@ export function AppShell({
       <main className="min-w-0 flex-1">
         <div className="border-b border-border bg-card md:hidden">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
-            <p className="min-w-0 truncate font-display text-base">Material Bélico</p>
+            <div className="flex min-w-0 items-center gap-2">
+              <img src={logoSiga.url} alt="SiGA" className="h-6 w-auto shrink-0" />
+              <p className="min-w-0 truncate text-sm text-muted-foreground">Material Bélico</p>
+            </div>
             <Button variant="ghost" size="sm" className="shrink-0 gap-2 text-muted-foreground" onClick={sair}>
               <LogOut className="size-4" /> Sair
             </Button>

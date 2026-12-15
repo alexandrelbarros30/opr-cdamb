@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { emailDoLogin } from "@/lib/termo-municao";
+import logoSiga from "@/assets/siga-logo.png.asset.json";
 
 const PILARES = [
   {
@@ -79,7 +80,9 @@ export function TelaLogin() {
   return (
     <div className="min-h-screen bg-background">
       <div className="mx-auto max-w-6xl px-6 pt-12 md:px-12 md:pt-20">
-        <h1 className="font-display text-4xl font-semibold tracking-tight md:text-6xl">SiGA</h1>
+        <h1>
+          <img src={logoSiga.url} alt="SiGA" width={900} height={268} fetchPriority="high" className="h-16 w-auto md:h-24" />
+        </h1>
         <p className="mt-2 text-base text-muted-foreground">Sistema de Gestão e Automação</p>
       </div>
 

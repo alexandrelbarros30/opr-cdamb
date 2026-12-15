@@ -34,3 +34,4 @@
 - Operators are Supabase users created only by an admin server function with synthetic email `<rg>@operador.sismatbel.local` (login = RG); the munition term's "Homologado por" block comes from the signed-in user's profile ({{OP_*}} placeholders), never hardcoded.
 - Admin-only screens (Operadores, Histórico, Automação oficial, Monitoramento, Cadastro em massa) are enforced by RLS + server-fn has_role checks + `exigirAdmin` beforeLoad; menu hiding is cosmetic since DevTools bypass client checks.
 - SEI process-number regexes must accept both the old format (SEI-35/063/001223/2019) and the new one (SEI-350034/003342/2022); the old-only 5-digit prefix silently stalled certificate attachment before any click.
+- The SiGA logo is the CDN pointer src/assets/siga-logo.png.asset.json and the tab icon is public/favicon.png cropped from the same artwork; replace both together so the brand never diverges.
