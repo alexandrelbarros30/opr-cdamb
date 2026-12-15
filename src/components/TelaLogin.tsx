@@ -69,7 +69,7 @@ export function TelaLogin() {
               "Impressão de carteirinha e certificado ao final",
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
-                <ShieldCheck className="mt-0.5 size-4 text-primary" />
+                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
                 {item}
               </li>
             ))}
