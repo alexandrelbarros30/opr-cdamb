@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Lock, User, Bot, FileText, ClipboardCheck, Layers, ChevronDown } from "lucide-react";
+import { Lock, User } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,28 +11,24 @@ import { emailDoLogin } from "@/lib/termo-municao";
 const PILARES = [
   {
     id: "rpa",
-    icone: Bot,
     titulo: "RPA assistido no navegador",
     texto:
       "A automação trabalha ao lado do operador: lê, confere e lança as informações entre sistemas em tempo real, com validações que evitam erros e lançamentos em duplicidade.",
   },
   {
     id: "documentos",
-    icone: FileText,
     titulo: "Confecção e emissão de documentos",
     texto:
       "Termos, certificados e registros oficiais são gerados a partir dos modelos padronizados, já preenchidos, com a assinatura do operador responsável e o número de vias correto.",
   },
   {
     id: "gestao",
-    icone: ClipboardCheck,
     titulo: "Gestão e auditoria completa",
     texto:
       "Cada ação fica registrada por operador e por pessoa atendida, com histórico consolidado, acompanhamento ao vivo e relatórios do que foi concluído e do que ficou pendente.",
   },
   {
     id: "modular",
-    icone: Layers,
     titulo: "Arquitetura modular e escalável",
     texto:
       "A plataforma é organizada em módulos e está pronta para receber novos sistemas, bases de dados e fluxos de trabalho sem refazer o que já funciona.",
@@ -42,6 +38,8 @@ const PILARES = [
 export function TelaLogin() {
   const navigate = useNavigate();
   const [pilarAberto, setPilarAberto] = useState<string | null>(null);
+  // Mouse abre ao passar por cima; toque e teclado abrem e fecham ao acionar.
+  const ultimoPonteiro = useRef<string>("");
   const [modo, setModo] = useState<"entrar" | "criar">("entrar");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -96,35 +94,35 @@ export function TelaLogin() {
             retrabalho manual entre sistemas, gera documentos padronizados e mantém o controle de
             cada etapa.
           </p>
-          <ul className="space-y-2">
+          <ul className="divide-y" onPointerLeave={(e) => e.pointerType === "mouse" && setPilarAberto(null)}>
             {PILARES.map((pilar) => {
               const aberto = pilarAberto === pilar.id;
-              const Icone = pilar.icone;
               return (
-                <li key={pilar.id} className="overflow-hidden rounded-2xl border bg-card">
+                <li key={pilar.id}>
                   <button
                     type="button"
                     aria-expanded={aberto}
                     aria-controls={`pilar-${pilar.id}`}
-                    onClick={() => setPilarAberto(aberto ? null : pilar.id)}
-                    className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-2 focus-visible:outline-ring"
+                    onPointerEnter={(e) => e.pointerType === "mouse" && setPilarAberto(pilar.id)}
+                    onPointerDown={(e) => {
+                      ultimoPonteiro.current = e.pointerType;
+                    }}
+                    onClick={(e) => {
+                      const comMouse = e.detail > 0 && ultimoPonteiro.current === "mouse";
+                      setPilarAberto(comMouse || !aberto ? pilar.id : null);
+                    }}
+                    className={`block w-full cursor-pointer py-3 text-left text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${aberto ? "text-primary" : "text-foreground"}`}
                   >
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary">
-                      <Icone className="size-4 text-primary" />
-                    </span>
-                    <span className="min-w-0 text-sm font-medium text-foreground">
-                      {pilar.titulo}
-                    </span>
-                    <ChevronDown
-                      className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${aberto ? "rotate-180" : ""}`}
-                    />
+                    {pilar.titulo}
                   </button>
                   <div
                     id={`pilar-${pilar.id}`}
-                    hidden={!aberto}
-                    className="px-4 pb-4 pl-16 text-sm text-muted-foreground"
+                    aria-hidden={!aberto}
+                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${aberto ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
                   >
-                    {pilar.texto}
+                    <p className="min-h-0 overflow-hidden text-sm text-muted-foreground">
+                      <span className="block pb-4">{pilar.texto}</span>
+                    </p>
                   </div>
                 </li>
               );
