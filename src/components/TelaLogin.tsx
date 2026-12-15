@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Lock, User, ShieldCheck } from "lucide-react";
+import { Lock, User, Bot, FileText, ClipboardCheck, Layers, ChevronDown } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,8 +8,40 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { emailDoLogin } from "@/lib/termo-municao";
 
+const PILARES = [
+  {
+    id: "rpa",
+    icone: Bot,
+    titulo: "RPA assistido no navegador",
+    texto:
+      "A automação trabalha ao lado do operador: lê, confere e lança as informações entre sistemas em tempo real, com validações que evitam erros e lançamentos em duplicidade.",
+  },
+  {
+    id: "documentos",
+    icone: FileText,
+    titulo: "Confecção e emissão de documentos",
+    texto:
+      "Termos, certificados e registros oficiais são gerados a partir dos modelos padronizados, já preenchidos, com a assinatura do operador responsável e o número de vias correto.",
+  },
+  {
+    id: "gestao",
+    icone: ClipboardCheck,
+    titulo: "Gestão e auditoria completa",
+    texto:
+      "Cada ação fica registrada por operador e por pessoa atendida, com histórico consolidado, acompanhamento ao vivo e relatórios do que foi concluído e do que ficou pendente.",
+  },
+  {
+    id: "modular",
+    icone: Layers,
+    titulo: "Arquitetura modular e escalável",
+    texto:
+      "A plataforma é organizada em módulos e está pronta para receber novos sistemas, bases de dados e fluxos de trabalho sem refazer o que já funciona.",
+  },
+] as const;
+
 export function TelaLogin() {
   const navigate = useNavigate();
+  const [pilarAberto, setPilarAberto] = useState<string | null>(null);
   const [modo, setModo] = useState<"entrar" | "criar">("entrar");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -54,44 +86,49 @@ export function TelaLogin() {
       </div>
 
       <div className="mx-auto grid max-w-6xl gap-10 px-6 py-12 md:grid-cols-2 md:px-12">
-        <div className="space-y-4">
+        <div className="space-y-5">
           <h2 className="font-display text-2xl md:text-3xl">
-            Automação e gestão em um só lugar
+            Automação assistida e gestão integrada
           </h2>
           <p className="text-muted-foreground">
-            O SiGA faz o trabalho repetitivo entre os sistemas da corporação: lê os dados em um,
-            lança no outro e guarda o registro de tudo o que foi feito, com o operador
-            acompanhando cada passo.
+            O SiGA une a automação robótica de processos (RPA) do tipo assistido a uma plataforma
+            completa de gestão. Ele trabalha junto com o operador no dia a dia, elimina o
+            retrabalho manual entre sistemas, gera documentos padronizados e mantém o controle de
+            cada etapa.
           </p>
-          <ul className="space-y-3 text-sm text-muted-foreground">
-            {[
-              {
-                titulo: "Material Bélico",
-                texto:
-                  "Cautelas de arma, munição e colete do SisMatBel espelhadas no Controle, com termo de entrega de munição pronto para imprimir.",
-              },
-              {
-                titulo: "SEI-RJ em todos os módulos",
-                texto:
-                  "Pesquisa, reabertura, inclusão de documentos, anotações e conclusão de processos.",
-              },
-              {
-                titulo: "Gestão e auditoria",
-                texto:
-                  "Histórico por militar, monitoramento ao vivo e relatórios do que foi lançado e do que ficou pendente.",
-              },
-              {
-                titulo: "Próximos módulos",
-                texto: "Portal PMERJ e SISPES.",
-              },
-            ].map((item) => (
-              <li key={item.titulo} className="flex items-start gap-2">
-                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-                <span>
-                  <span className="font-medium text-foreground">{item.titulo}.</span> {item.texto}
-                </span>
-              </li>
-            ))}
+          <ul className="space-y-2">
+            {PILARES.map((pilar) => {
+              const aberto = pilarAberto === pilar.id;
+              const Icone = pilar.icone;
+              return (
+                <li key={pilar.id} className="overflow-hidden rounded-2xl border bg-card">
+                  <button
+                    type="button"
+                    aria-expanded={aberto}
+                    aria-controls={`pilar-${pilar.id}`}
+                    onClick={() => setPilarAberto(aberto ? null : pilar.id)}
+                    className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary">
+                      <Icone className="size-4 text-primary" />
+                    </span>
+                    <span className="min-w-0 text-sm font-medium text-foreground">
+                      {pilar.titulo}
+                    </span>
+                    <ChevronDown
+                      className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${aberto ? "rotate-180" : ""}`}
+                    />
+                  </button>
+                  <div
+                    id={`pilar-${pilar.id}`}
+                    hidden={!aberto}
+                    className="px-4 pb-4 pl-16 text-sm text-muted-foreground"
+                  >
+                    {pilar.texto}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
 

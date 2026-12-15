@@ -8,13 +8,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Sistema de Gestão e Automação: integra SisMatBel, Controle e SEI-RJ, com histórico e monitoramento.",
+          "Plataforma de automação assistida (RPA) e gestão integrada, com emissão de documentos, histórico e auditoria.",
       },
       { property: "og:title", content: "SiGA — Sistema de Gestão e Automação" },
       {
         property: "og:description",
         content:
-          "Sistema de Gestão e Automação: integra SisMatBel, Controle e SEI-RJ, com histórico e monitoramento.",
+          "Plataforma de automação assistida (RPA) e gestão integrada, com emissão de documentos, histórico e auditoria.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
