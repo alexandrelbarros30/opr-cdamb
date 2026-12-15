@@ -56,7 +56,7 @@ function Painel() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {cards.map((c) => (
             <div key={c.label} className="surface-panel p-5 text-center">
-              <p className="font-display text-xs uppercase tracking-widest text-muted-foreground">
+              <p className="font-display text-xs text-muted-foreground">
                 {c.label}
               </p>
               <p className="mt-3 font-display text-4xl">{c.valor.toLocaleString("pt-BR")}</p>

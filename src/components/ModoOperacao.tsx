@@ -68,7 +68,7 @@ export function ModoOperacaoCard() {
   return (
     <section className="surface-panel mb-6 p-5" aria-labelledby="titulo-modo-operacao">
       <div className="mb-4">
-        <h2 id="titulo-modo-operacao" className="font-display text-xl uppercase">Escolha o processo antes de operar</h2>
+        <h2 id="titulo-modo-operacao" className="font-display text-xl">Escolha o processo antes de operar</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Nos dois processos, RG, arma, munição e colete continuam sendo espelhados do SisMatBel para o Controle.
         </p>
@@ -90,7 +90,7 @@ export function ModoOperacaoCard() {
             >
               <Icone className="mt-1 size-6 shrink-0" />
               <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-2 font-display text-lg uppercase">
+                <span className="flex flex-wrap items-center gap-2 font-display text-lg">
                   {opcao.titulo}
                   {ativo && <CheckCircle2 className="size-5" aria-label="Modo ativo no momento" />}
                 </span>
@@ -118,7 +118,7 @@ export function ModoOperacaoCard() {
           </p>
         )}
         {sincronia === "erro" && (
-          <div className="mt-2 rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive-foreground">
+          <div className="mt-2 rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
             <p className="flex items-start gap-2 font-semibold"><CircleAlert className="mt-0.5 size-4 shrink-0" /> Modo ainda NÃO sincronizado com a extensão.</p>
             <p className="mt-1">{erro}</p>
             <p className="mt-1">Instale ou atualize para a extensão {VERSAO_EXTENSAO}, recarregue esta página e clique novamente no processo desejado antes de operar.</p>

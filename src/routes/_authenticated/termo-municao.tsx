@@ -121,8 +121,8 @@ function TermoMunicao() {
           Gera o termo no modelo original (brasão, fonte e parágrafos) trocando só os dados em negrito.
         </p>
 
-        <div className="rounded-lg border-2 border-accent/70 bg-accent/10 p-5">
-          <p className="text-base font-bold uppercase tracking-wide text-accent">
+        <div className="rounded-lg border-2 border-primary/50 bg-primary/5 p-5">
+          <p className="text-base font-bold uppercase tracking-wide text-primary">
             Conferência da devolução
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -144,7 +144,7 @@ function TermoMunicao() {
                     setD((a) => ({ ...a, [chave]: numero ? Number(e.target.value.replace(/\D/g, "")) || 0 : e.target.value }))
                   }
                   className={cn(
-                    "h-14 border-accent/70 bg-background px-4 text-2xl font-bold tracking-wide",
+                    "h-14 border-primary/50 bg-background px-4 text-2xl font-bold tracking-wide",
                     numero && "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
                   )}
                 />

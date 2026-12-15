@@ -43,50 +43,58 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen bg-background">
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
-        <div className="border-b border-sidebar-border px-5 py-4">
-          <p className="font-display text-lg uppercase tracking-wide text-sidebar-foreground">
-            Material Bélico
-          </p>
-          <p className="text-xs text-muted-foreground">SisMatBel</p>
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
+        <div className="px-6 pb-4 pt-6">
+          <p className="font-display text-lg text-sidebar-foreground">Material Bélico</p>
+          <p className="text-xs text-muted-foreground">SisMatBel · CDAMB</p>
         </div>
-        <nav className="flex-1 py-3">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
           {visiveis.map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
-              className="flex items-center gap-3 px-5 py-3 text-sm text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent"
-              activeProps={{ className: "bg-sidebar-accent text-primary" }}
+              className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-secondary"
+              activeProps={{ className: "bg-sidebar-accent font-medium text-primary hover:bg-sidebar-accent" }}
             >
-              <Icon className="size-4" />
+              <Icon className="size-4 shrink-0" />
               {label}
             </Link>
           ))}
         </nav>
-        <div className="p-4">
-          <Button variant="ghost" className="w-full justify-start gap-2" onClick={sair}>
+        <div className="border-t border-sidebar-border p-3">
+          <Button variant="ghost" className="w-full justify-start gap-2 text-muted-foreground" onClick={sair}>
             <LogOut className="size-4" /> Sair
           </Button>
         </div>
       </aside>
 
       <main className="min-w-0 flex-1">
-        <header className="flex flex-wrap items-center gap-3 border-b border-border px-6 py-4">
-          <h1 className="font-display text-2xl uppercase md:text-3xl">{titulo}</h1>
-          {subtitulo && (
-            <span className="font-display text-lg uppercase text-muted-foreground">
-              {subtitulo}
-            </span>
-          )}
-          <div className="ml-auto flex gap-2 md:hidden">
-            {visiveis.map(({ to, label }) => (
-              <Link key={to} to={to} className="text-xs text-muted-foreground underline">
+        <div className="border-b border-border bg-card md:hidden">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
+            <p className="min-w-0 truncate font-display text-base">Material Bélico</p>
+            <Button variant="ghost" size="sm" className="shrink-0 gap-2 text-muted-foreground" onClick={sair}>
+              <LogOut className="size-4" /> Sair
+            </Button>
+          </div>
+          <nav aria-label="Menu" className="flex gap-1 overflow-x-auto px-3 pb-3">
+            {visiveis.map(({ to, label, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-secondary px-3 py-1.5 text-sm text-secondary-foreground"
+                activeProps={{ className: "bg-primary text-primary-foreground" }}
+              >
+                <Icon className="size-4 shrink-0" />
                 {label}
               </Link>
             ))}
-          </div>
+          </nav>
+        </div>
+        <header className="px-4 pb-2 pt-6 md:px-8 md:pt-8">
+          <h1 className="font-display text-2xl tracking-tight md:text-3xl">{titulo}</h1>
+          {subtitulo && <p className="mt-1 text-sm text-muted-foreground">{subtitulo}</p>}
         </header>
-        <div className="p-6">{children}</div>
+        <div className="p-4 md:p-8 md:pt-4">{children}</div>
       </main>
     </div>
   );

@@ -90,7 +90,7 @@ function CadastroMassa() {
   const upload = (rotulo: string, qtd: number, tipo: "arma" | "colete" | "municao") => (
     <label className="surface-panel flex cursor-pointer flex-col items-center gap-2 p-5 text-center">
       <Upload className="size-5 text-primary" />
-      <span className="font-display uppercase">{rotulo}</span>
+      <span className="font-display">{rotulo}</span>
       <span className="text-xs text-muted-foreground">{qtd ? `${qtd} linha(s) lidas` : "Selecionar .xls/.xlsx"}</span>
       <input type="file" accept=".xls,.xlsx,.csv" className="hidden" onChange={(e) => carregar(tipo, e.target.files?.[0])} />
     </label>
@@ -116,11 +116,11 @@ function CadastroMassa() {
             const r = resultados[g.rg];
             return (
               <div key={g.rg} className="surface-panel grid gap-3 p-4 text-sm lg:grid-cols-5">
-                <div><p className="font-display uppercase text-muted-foreground">#{i + 1} Policial</p><p className="font-semibold">{g.gh} {g.nome}</p><p>RG {g.rg} · {g.opm}</p></div>
-                <div><p className="font-display uppercase text-muted-foreground">Armamento</p>{g.armas.length ? g.armas.map((a) => <p key={a.numero}>{a.modelo} {a.calibre} — {a.numero}</p>) : <p className="text-muted-foreground">—</p>}</div>
-                <div><p className="font-display uppercase text-muted-foreground">Munição</p>{g.municoes.length ? g.municoes.map((m) => <p key={m.lote}>{m.quantidade} un. {m.calibre} — lote {m.lote}</p>) : <p className="text-muted-foreground">—</p>}</div>
-                <div><p className="font-display uppercase text-muted-foreground">Colete</p>{g.coletes.length ? g.coletes.map((c) => <p key={c.numero}>{c.numero} ({c.tamanho})</p>) : <p className="text-muted-foreground">—</p>}</div>
-                <div className="space-y-1"><p className="font-display uppercase text-muted-foreground">Observações</p>
+                <div><p className="font-display text-muted-foreground">#{i + 1} Policial</p><p className="font-semibold">{g.gh} {g.nome}</p><p>RG {g.rg} · {g.opm}</p></div>
+                <div><p className="font-display text-muted-foreground">Armamento</p>{g.armas.length ? g.armas.map((a) => <p key={a.numero}>{a.modelo} {a.calibre} — {a.numero}</p>) : <p className="text-muted-foreground">—</p>}</div>
+                <div><p className="font-display text-muted-foreground">Munição</p>{g.municoes.length ? g.municoes.map((m) => <p key={m.lote}>{m.quantidade} un. {m.calibre} — lote {m.lote}</p>) : <p className="text-muted-foreground">—</p>}</div>
+                <div><p className="font-display text-muted-foreground">Colete</p>{g.coletes.length ? g.coletes.map((c) => <p key={c.numero}>{c.numero} ({c.tamanho})</p>) : <p className="text-muted-foreground">—</p>}</div>
+                <div className="space-y-1"><p className="font-display text-muted-foreground">Observações</p>
                   <Textarea rows={2} maxLength={500} value={obs[g.rg] ?? obsGeral} onChange={(e) => setObs((o) => ({ ...o, [g.rg]: e.target.value }))} />
                   {r && <p className={r.ok ? "text-success" : "text-destructive"}>{r.detalhe}</p>}
                 </div>

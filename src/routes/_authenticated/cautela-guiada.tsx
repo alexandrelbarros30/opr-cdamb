@@ -190,7 +190,7 @@ function CautelaGuiada() {
 
       {passo === 0 && (
         <section className="surface-panel max-w-xl space-y-4 p-8">
-          <h2 className="font-display text-2xl uppercase">Digite o RG do policial militar</h2>
+          <h2 className="font-display text-2xl">Digite o RG do policial militar</h2>
           <p className="text-sm text-muted-foreground">
             Digite o RG sem ponto. Os dados do militar são preenchidos automaticamente.
           </p>
@@ -386,7 +386,7 @@ function CautelaGuiada() {
 
       {passo === 4 && (
         <section className="surface-panel space-y-5 p-8">
-          <h2 className="font-display text-2xl uppercase">Revisão e confirmação</h2>
+          <h2 className="font-display text-2xl">Revisão e confirmação</h2>
           <ul className="space-y-2 text-sm">
             {incluirArma && (
               <li>
@@ -439,7 +439,7 @@ function CautelaGuiada() {
 
       {passo === 5 && resultado && (
         <section className="surface-panel space-y-5 p-8">
-          <h2 className="font-display text-2xl uppercase text-success">Cautela registrada</h2>
+          <h2 className="font-display text-2xl text-success">Cautela registrada</h2>
           <ul className="space-y-1 text-sm">
             {resultado.criadas.map((c) => (
               <li key={c.numero}>
@@ -502,7 +502,7 @@ function CautelaGuiada() {
 function Campo({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
     <div>
-      <p className="font-display text-xs uppercase tracking-widest text-muted-foreground">
+      <p className="font-display text-xs text-muted-foreground">
         {rotulo}
       </p>
       <p className="text-base">{valor}</p>
@@ -521,7 +521,7 @@ function Cabecalho({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="font-display text-2xl uppercase">{titulo}</h2>
+      <h2 className="font-display text-2xl">{titulo}</h2>
       <label className="flex items-center gap-2 text-sm text-muted-foreground">
         <Checkbox checked={marcado} onCheckedChange={(v) => aoAlternar(Boolean(v))} />
         Incluir nesta cautela

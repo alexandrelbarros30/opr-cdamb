@@ -131,7 +131,7 @@ function HistoricoPage() {
         {lote && (
           <section className="surface-panel space-y-4 p-5">
             <div>
-              <h2 className="font-display text-2xl uppercase">{lote.automacao}</h2>
+              <h2 className="font-display text-2xl">{lote.automacao}</h2>
               <p className="text-sm text-muted-foreground">{dataHora(lote.criado_em)} · {lote.usuario} · {lote.resumo}</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-4">

@@ -122,7 +122,7 @@ function Pagina() {
         {endpoints.map((e) => (
           <section key={e.metodo + e.caminho} className="surface-panel space-y-3 p-6">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="rounded-md border border-primary/50 px-2 py-0.5 font-display text-xs uppercase text-primary">
+              <span className="rounded-md border border-primary/50 px-2 py-0.5 font-display text-xs text-primary">
                 {e.metodo}
               </span>
               <code className="text-sm">{e.caminho}</code>

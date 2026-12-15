@@ -348,7 +348,18 @@ function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, 
 }
 
 
+type Aba = "cadastro" | "consulta" | "certificados" | "sei" | "historico" | "extensao";
+const ABAS: [Aba, string][] = [
+  ["cadastro", "Cadastro"],
+  ["consulta", "Consulta por RG"],
+  ["certificados", "Certificados SEI"],
+  ["sei", "Número do SEI"],
+  ["historico", "Histórico"],
+  ["extensao", "Extensão"],
+];
+
 function AutomacaoOficial() {
+  const [aba, setAba] = useState<Aba>("cadastro");
   const [conectada, setConectada] = useState<boolean | null>(null);
   const [versaoInstalada, setVersaoInstalada] = useState<string | null>(null);
   const versaoDesatualizada = conectada === true && versaoInstalada !== null && versaoInstalada !== EXTENSAO_VERSAO;
@@ -2059,14 +2070,33 @@ function AutomacaoOficial() {
           </AlertDescription>
         </Alert>
       )}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="sticky top-0 z-30 -mx-2 mb-6 bg-background/85 px-2 py-2 backdrop-blur-md">
+        <div role="tablist" aria-label="Ferramentas da automação" className="flex gap-1 overflow-x-auto rounded-xl bg-secondary p-1">
+          {ABAS.map(([id, rotulo]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={aba === id}
+              onClick={() => setAba(id)}
+              className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${aba === id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {rotulo}
+              {id === "extensao" && (
+                <span aria-hidden className={`size-2 rounded-full ${versaoDesatualizada || conectada === false ? "bg-destructive" : conectada ? "bg-success" : "bg-muted-foreground"}`} />
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-6">
 
-        <details open className="surface-panel group xl:col-span-2">
+        <details open hidden={aba !== "cadastro"} className="surface-panel group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div className="flex items-center gap-3">
               <FileSpreadsheet className="size-5 text-success" />
               <div>
-                <h2 className="font-display text-2xl uppercase">Lista em Excel</h2>
+                <h2 className="font-display text-2xl">Lista em Excel</h2>
                 <p className="text-sm text-muted-foreground">Importação, seleção e cadastro dos policiais.</p>
               </div>
             </div>
@@ -2156,7 +2186,7 @@ function AutomacaoOficial() {
 
           {fila.length > 0 && (
             <div className="rounded-md border border-border p-4">
-              <p className="mb-3 font-display uppercase">O que cadastrar</p>
+              <p className="mb-3 font-display">O que cadastrar</p>
               <div className="flex flex-wrap gap-6">
                 {([["arma", "Arma"], ["municao", "Munição"], ["colete", "Colete"]] as const).map(([chave, nome]) => (
                   <label key={chave} className="flex items-center gap-2 text-sm">
@@ -2252,7 +2282,7 @@ function AutomacaoOficial() {
               </Campo>
               <div className="max-h-96 overflow-auto rounded-md border border-border">
               <table className="w-full text-sm">
-                <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
+                <thead className="sticky top-0 z-10 bg-muted text-left font-display">
                   <tr>
                     <th className="px-3 py-2">Ordem</th>
                     <th className="px-3 py-2">
@@ -2323,10 +2353,10 @@ function AutomacaoOficial() {
           </section>
         </details>
 
-        <details open className="surface-panel group xl:col-span-2">
+        <details open hidden={aba !== "consulta"} className="surface-panel group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
-              <h2 className="font-display text-2xl uppercase">Consulta de materiais por RG</h2>
+              <h2 className="font-display text-2xl">Consulta de materiais por RG</h2>
               <p className="text-sm text-muted-foreground">Relatório de arma, munição e colete por policial.</p>
             </div>
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
@@ -2365,7 +2395,7 @@ function AutomacaoOficial() {
           </div>
 
           <div className="mb-4 rounded-md border border-border p-4">
-            <p className="font-display uppercase">Acautelados do dia no SisMatBel</p>
+            <p className="font-display">Acautelados do dia no SisMatBel</p>
             <p className="mb-3 text-sm text-muted-foreground">Informe a data e clique em Buscar relatórios: a extensão baixa Armas, Munições e Coletes Acauteladas em XLS do menu Relatórios (deixe o SisMatBel aberto e logado). Em seguida consulta cada RG do dia e baixa automaticamente o relatório com Carteirinha, Graduação, Nome, Emissão, Nº Cautela, Autorização, Espécie, Modelo, Marca, Nº Série, Munições Qtd, Lote, Calibre e Colete.</p>
             <div className="flex flex-wrap items-center gap-3">
               <Input type="date" value={dataDia} onChange={(e) => setDataDia(e.target.value)} className="w-44" aria-label="Data de acautelamento" />
@@ -2448,7 +2478,7 @@ function AutomacaoOficial() {
           {resultadosCarteirinha.length > 0 && (
             <div className="max-h-56 overflow-auto rounded-md border border-border">
               <table className="w-full text-sm">
-                <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
+                <thead className="sticky top-0 z-10 bg-muted text-left font-display">
                   <tr>
                     <th className="px-3 py-2">#</th>
                     <th className="px-3 py-2">RG</th>
@@ -2494,7 +2524,7 @@ function AutomacaoOficial() {
           {linhasConsulta.length > 0 && (
             <div className="max-h-[32rem] overflow-auto rounded-md border border-border">
               <table className="w-full text-sm">
-                <thead className="sticky top-0 z-10 bg-muted text-left font-display uppercase">
+                <thead className="sticky top-0 z-10 bg-muted text-left font-display">
                   <tr>
                     <th className="px-3 py-2" rowSpan={2}>Ordem</th>
                     <th className="px-3 py-2" rowSpan={2}>Situação da cautela</th>
@@ -2554,10 +2584,10 @@ function AutomacaoOficial() {
         </details>
 
 
-        <details open className="surface-panel group xl:col-span-2">
+        <details open hidden={aba !== "certificados"} className="surface-panel group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
-              <h2 className="font-display text-2xl uppercase">Anexar certificados no SEI</h2>
+              <h2 className="font-display text-2xl">Anexar certificados no SEI</h2>
               <p className="mt-1 text-sm text-muted-foreground">Agendamento de colete: um PDF por RG, anexado ao processo da autorização.</p>
             </div>
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
@@ -2608,7 +2638,7 @@ function AutomacaoOficial() {
             {Object.keys(certificados).length > 0 && (
               <div className="max-h-44 overflow-auto rounded-md border border-border">
                 <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-muted text-left font-display uppercase"><tr><th className="px-3 py-2">RG</th><th className="px-3 py-2">Arquivo</th><th className="px-3 py-2">Tamanho</th></tr></thead>
+                  <thead className="sticky top-0 bg-muted text-left font-display"><tr><th className="px-3 py-2">RG</th><th className="px-3 py-2">Arquivo</th><th className="px-3 py-2">Tamanho</th></tr></thead>
                   <tbody>{Object.entries(certificados).map(([rgCertificado, arquivo]) => <tr key={rgCertificado} className="border-t border-border"><td className="px-3 py-2">{rgCertificado}</td><td className="px-3 py-2">{arquivo.name}</td><td className="px-3 py-2 text-muted-foreground">{Math.ceil(arquivo.size / 1024)} KB</td></tr>)}</tbody>
                 </table>
               </div>
@@ -2616,7 +2646,7 @@ function AutomacaoOficial() {
             {resultadosCertificados.length > 0 && (
               <div className="max-h-64 overflow-auto rounded-md border border-border">
                 <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-muted text-left font-display uppercase"><tr><th className="px-3 py-2">#</th><th className="px-3 py-2">RG</th><th className="px-3 py-2">Autorização</th><th className="px-3 py-2">Situação</th><th className="px-3 py-2">Detalhe</th></tr></thead>
+                  <thead className="sticky top-0 bg-muted text-left font-display"><tr><th className="px-3 py-2">#</th><th className="px-3 py-2">RG</th><th className="px-3 py-2">Autorização</th><th className="px-3 py-2">Situação</th><th className="px-3 py-2">Detalhe</th></tr></thead>
                   <tbody>{resultadosCertificados.map((resultado, indice) => <tr key={`${resultado.rg}-${indice}`} className="border-t border-border"><td className="px-3 py-2">{indice + 1}</td><td className="px-3 py-2">{resultado.rg}</td><td className="px-3 py-2">{resultado.autorizacao || "—"}</td><td className={`px-3 py-2 ${resultado.ok ? "text-success" : "text-destructive"}`}>{resultado.ok ? "Anexado" : "Erro"}</td><td className="px-3 py-2 text-muted-foreground">{resultado.detalhe}</td></tr>)}</tbody>
                 </table>
               </div>
@@ -2624,10 +2654,10 @@ function AutomacaoOficial() {
           </section>
         </details>
 
-        <details open className="surface-panel group xl:col-span-2">
+        <details open hidden={aba !== "sei"} className="surface-panel group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
-              <h2 className="font-display text-2xl uppercase">Número do SEI</h2>
+              <h2 className="font-display text-2xl">Número do SEI</h2>
               <p className="mt-1 text-sm text-muted-foreground">Despachos, processos e anotações do bloco interno.</p>
             </div>
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
@@ -2922,10 +2952,10 @@ function AutomacaoOficial() {
           </div>
         </details>
 
-        <details open className="surface-panel group">
+        <details open hidden={aba !== "cadastro"} className="surface-panel group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
-              <h2 className="font-display text-2xl uppercase">Cadastro completo no SisMatBel</h2>
+              <h2 className="font-display text-2xl">Cadastro completo no SisMatBel</h2>
               <p className="mt-1 text-sm text-muted-foreground">Arma, munição e colete em uma única execução.</p>
             </div>
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
@@ -2982,10 +3012,10 @@ function AutomacaoOficial() {
           </section>
         </details>
 
-        <details className="surface-panel group">
+        <details hidden={aba !== "historico"} className="surface-panel group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
-              <h2 className="font-display text-2xl uppercase">Histórico de conferências e execuções</h2>
+              <h2 className="font-display text-2xl">Histórico de conferências e execuções</h2>
               <p className="mt-1 text-sm text-muted-foreground">Cada automação e conferência fica registrada com data e hora; pesquise e exporte o que foi feito.</p>
             </div>
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
@@ -3044,9 +3074,9 @@ function AutomacaoOficial() {
           </section>
         </details>
 
-        <aside className="space-y-4">
+        <aside hidden={aba !== "extensao"} className="max-w-2xl space-y-4">
           <section className="surface-panel space-y-4 p-5">
-            <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl uppercase">Extensão Chrome</h2></div>
+            <div className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><h2 className="font-display text-xl">Extensão Chrome</h2></div>
             <p className="text-sm text-muted-foreground">A extensão usa somente a sessão já aberta no SisMatBel. Sua senha não é lida nem armazenada.</p>
             <div className={`rounded-md border p-3 text-sm ${versaoDesatualizada ? "border-destructive bg-destructive/10" : "border-border"}`}>
               <p>Versão correta: <strong>{EXTENSAO_VERSAO}</strong></p>
@@ -3089,7 +3119,7 @@ function Campo({ label, children }: { label: string; children: ReactNode }) {
 function Bloco({ titulo, marcado, alternar, children }: { titulo: string; marcado: boolean; alternar: (value: boolean) => void; children: ReactNode }) {
   return (
     <div className="border-t border-border pt-5">
-      <label className="mb-4 flex items-center gap-3"><Checkbox checked={marcado} onCheckedChange={(value) => alternar(Boolean(value))} /><span className="font-display text-xl uppercase">{titulo}</span></label>
+      <label className="mb-4 flex items-center gap-3"><Checkbox checked={marcado} onCheckedChange={(value) => alternar(Boolean(value))} /><span className="font-display text-xl">{titulo}</span></label>
       <div className={marcado ? "" : "pointer-events-none opacity-40"}>{children}</div>
     </div>
   );
@@ -3103,7 +3133,7 @@ function Resultado({ status }: { status: OperationStatus }) {
       <div className="grid gap-2 sm:grid-cols-3">
         {(Object.keys(nomes) as Array<keyof typeof nomes>).map((key) => (
           <div key={key} className="rounded-md border border-border bg-muted/30 p-3">
-            <p className="font-display uppercase">{nomes[key]}</p>
+            <p className="font-display">{nomes[key]}</p>
             <p className="mt-1 text-xs text-muted-foreground">{status.steps[key]}</p>
           </div>
         ))}

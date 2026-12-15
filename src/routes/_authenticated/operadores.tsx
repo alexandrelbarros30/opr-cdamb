@@ -99,7 +99,7 @@ function Operadores() {
         </p>
         {admin && (
           <form onSubmit={novoOperador} className="surface-panel space-y-4 p-6">
-            <h2 className="font-display text-xl uppercase">Novo operador</h2>
+            <h2 className="font-display text-xl">Novo operador</h2>
             <div className="grid gap-4 md:grid-cols-2">
               {campos.map(([k, rotulo]) => (
                 <div key={k} className="space-y-2">

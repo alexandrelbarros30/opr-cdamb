@@ -48,18 +48,14 @@ export function TelaLogin() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="border-b border-border/60 px-6 py-10 md:px-12">
-        <h1 className="metal-title font-display text-5xl font-bold uppercase md:text-7xl">
-          SisMatBel
-        </h1>
-        <p className="mt-2 font-display text-sm uppercase tracking-[0.35em] text-muted-foreground">
-          Sistema de Material Bélico
-        </p>
+      <div className="mx-auto max-w-6xl px-6 pt-12 md:px-12 md:pt-20">
+        <h1 className="font-display text-4xl font-semibold tracking-tight md:text-6xl">SisMatBel</h1>
+        <p className="mt-2 text-base text-muted-foreground">Sistema de Material Bélico</p>
       </div>
 
       <div className="mx-auto grid max-w-6xl gap-10 px-6 py-12 md:grid-cols-2 md:px-12">
         <div className="space-y-4">
-          <h2 className="font-display text-3xl uppercase">Cadastro guiado de cautelas</h2>
+          <h2 className="font-display text-2xl md:text-3xl">Cadastro guiado de cautelas</h2>
           <p className="text-muted-foreground">
             Um passo a passo que busca o policial pelo RG, preenche datas e numeração sozinho,
             bloqueia itens indisponíveis e entrega a carteirinha e o certificado prontos para

@@ -25,7 +25,7 @@ export async function baixarExtensaoZip() {
 export function BaixarExtensaoCard() {
   return (
     <section className="surface-panel mb-6 space-y-3 p-5">
-      <h2 className="font-display text-lg uppercase">Extensão Chrome (versão {VERSAO_EXTENSAO})</h2>
+      <h2 className="font-display text-lg">Extensão Chrome (versão {VERSAO_EXTENSAO})</h2>
       <p className="text-sm text-muted-foreground">
         Baixe sempre a versão mais recente. Extraia o arquivo, abra chrome://extensions, ative o Modo do
         desenvolvedor, remova a versão antiga e clique em "Carregar sem compactação" escolhendo a pasta extraída.
