@@ -458,22 +458,37 @@ async function certSeiSalvar(tabId, rg) {
   throw new Error("O SEI não confirmou o Anexo com o RG na árvore do processo.");
 }
 
+// Motivo da última conclusão não confirmada, mostrado ao operador no resultado.
+let certSeiMotivoConclusao = "";
+
 async function certSeiConcluir(tabId, processo = "") {
-  const limite = Date.now() + 60000;
-  let concluirEnviado = false;
+  certSeiMotivoConclusao = "";
+  const limite = Date.now() + 90000;
   let salvarEnviado = false;
+  let cliquesConcluir = 0;
+  let ultimoConcluir = -Infinity;
+  let telaConclusao = false;
   while (Date.now() < limite) {
+    // Abrir a tela de conclusão não altera o processo: o clique pode ser repetido
+    // quando o SEI recarrega o quadro e descarta a navegação. Salvar nunca repete.
+    const podeConcluir = !salvarEnviado && cliquesConcluir < 8 && Date.now() - ultimoConcluir > 5000;
     const respostas = await certSeiExecutar(tabId, (dados) => {
       if (document.readyState !== "complete") return null;
       const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-      const texto = norm(document.body?.innerText || "");
-      const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img,[onclick]")];
+      const campos = [...document.querySelectorAll("option,input[type=text],input[type=hidden],textarea")]
+        .map((el) => `${el.textContent || ""} ${el.value || ""}`).join(" ");
+      const texto = norm(`${document.body?.innerText || ""} ${campos}`);
+      const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img")];
       const visivel = (el) => !el.disabled && (el.offsetParent !== null || el.getClientRects?.().length > 0);
-      const rotulo = (el) => norm([el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"), el.closest("a")?.title].filter(Boolean).join(" "));
-      const acao = (el) => `${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""}`;
+      // Só o rótulo do próprio botão/ícone: o texto de um bloco inteiro não vale.
+      const filho = (el) => el.querySelector?.("img") || null;
+      const rotulo = (el) => norm([
+        el.children?.length ? "" : el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"),
+        filho(el)?.title, filho(el)?.alt, el.closest("a")?.title,
+      ].filter(Boolean).join(" "));
+      const acao = (el) => `${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""} ${el.closest("a")?.getAttribute("onclick") || ""}`;
       let memoria = {};
       try { memoria = window.top.__certSeiConclusao || {}; } catch (_) {}
-      const enviadoConcluir = dados.concluirEnviado || memoria.concluirEnviado === true;
       const enviadoSalvar = dados.salvarEnviado || memoria.salvarEnviado === true;
       const registrar = (estado) => {
         try { window.top.__certSeiConclusao = { ...memoria, ...estado }; } catch (_) {}
@@ -492,55 +507,71 @@ async function certSeiConcluir(tabId, processo = "") {
           } catch (_) {}
         }
       };
-      const reabrir = controles.some((el) => /reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/i.test(acao(el)));
-      const alerta = norm(memoria.alerta || "");
-      const confirmado = reabrir || /processo concluido com sucesso|concluido com sucesso|nao possui andamentos abertos/.test(texto) || /processo concluido|concluido com sucesso/.test(alerta);
-      if (enviadoSalvar && confirmado) return { ok: true, concluido: true, concluirEnviado: true, salvarEnviado: true };
-      // Um Anexo já existente pode estar num processo que já estava concluído.
-      if (!enviadoConcluir && reabrir) return { ok: true, concluido: true, concluirEnviado: false, salvarEnviado: false };
-
       const emConclusao = /conclusao de processo/.test(texto) || /acao=procedimento_concluir/i.test(location.href);
+      const reabrir = !emConclusao && controles.some((el) => visivel(el) && (/reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/i.test(acao(el))));
+      const alerta = norm(memoria.alerta || "");
+      const confirmado = reabrir || (!emConclusao && /processo concluido com sucesso|concluido com sucesso|nao possui andamentos abertos/.test(texto)) || /processo concluido|concluido com sucesso/.test(alerta);
+      if (enviadoSalvar && confirmado) return { ok: true, concluido: true, salvarEnviado: true };
+      // Reabrir Processo visível: o processo já está concluído nesta unidade
+      // (já estava antes, ou o SEI concluiu direto ao clicar em Concluir Processo).
+      if (reabrir) return { ok: true, concluido: true, salvarEnviado: enviadoSalvar };
+
       if (emConclusao) {
+        const soDigitos = (v) => String(v || "").replace(/\D/g, "");
         const esperado = norm(dados.processo);
-        if (esperado && !texto.includes(esperado)) {
-          return { ok: false, error: "A tela de conclusão mostrou um processo diferente; nada foi salvo." };
+        if (esperado && !texto.includes(esperado) && !soDigitos(texto).includes(soDigitos(esperado))) {
+          return { ok: false, telaConclusao: true, error: "A tela de conclusão mostrou um processo diferente; nada foi salvo." };
         }
-        if (enviadoSalvar) return { ok: true, concluirEnviado: true, salvarEnviado: true };
+        if (enviadoSalvar) return { ok: true, telaConclusao: true, salvarEnviado: true };
 
         const labels = [...document.querySelectorAll("label")];
         const labelSomente = labels.find((el) => norm(el.textContent) === "somente concluir");
         const somente = document.querySelector("#optSomenteConcluir, #rdoSomenteConcluir")
           || (labelSomente?.htmlFor && document.getElementById(labelSomente.htmlFor))
           || labelSomente?.querySelector("input[type=radio]");
-        if (!somente) return { ok: false, error: "Não encontrei a opção Somente concluir; nada foi salvo." };
+        if (!somente) return { ok: false, telaConclusao: true, error: "Não encontrei a opção Somente concluir; nada foi salvo." };
         if (!somente.checked) somente.click();
-        if (!somente.checked) return { ok: false, error: "Não consegui selecionar Somente concluir; nada foi salvo." };
+        if (!somente.checked) return { ok: false, telaConclusao: true, error: "Não consegui selecionar Somente concluir; nada foi salvo." };
 
         const salvar = controles.find((el) => visivel(el) && norm(el.textContent || el.value || el.title) === "salvar");
-        if (!salvar) return { ok: false, error: "Não encontrei o botão Salvar da conclusão; nada foi salvo." };
+        if (!salvar) return { ok: false, telaConclusao: true, error: "Não encontrei o botão Salvar da conclusão; nada foi salvo." };
         prepararConfirmacao();
         // O recibo no quadro superior impede outro Salvar se a resposta se perder na navegação.
-        registrar({ concluirEnviado: true, salvarEnviado: true, alerta: "" });
+        registrar({ salvarEnviado: true, alerta: "" });
         salvar.click();
-        return { ok: true, concluirEnviado: true, salvarEnviado: true };
+        return { ok: true, telaConclusao: true, salvarEnviado: true };
       }
-      if (enviadoConcluir) return { ok: true, concluirEnviado: true, salvarEnviado: enviadoSalvar };
+      if (enviadoSalvar) return { ok: true, salvarEnviado: true };
+      if (!dados.podeConcluir) return null;
 
-      const concluir = controles.find((el) => visivel(el) && (/concluir processo/.test(rotulo(el)) || /procedimento_concluir/i.test(acao(el))));
+      const candidatos = controles.filter((el) => visivel(el) && (/procedimento_concluir/i.test(acao(el)) || /^concluir processo$/.test(rotulo(el))));
+      const concluir = candidatos.find((el) => /procedimento_concluir/i.test(acao(el))) || candidatos[0];
       if (!concluir) return null;
+      const alvo = concluir.closest("a,button") || concluir;
       prepararConfirmacao();
-      registrar({ concluirEnviado: true, salvarEnviado: false, alerta: "" });
-      (concluir.closest("a,button") || concluir).click();
-      return { ok: true, concluirEnviado: true, salvarEnviado: false };
-    }, [{ concluirEnviado, salvarEnviado, processo }]).catch(() => []);
+      // Da terceira tentativa em diante, abre o endereço do próprio botão no mesmo quadro.
+      const endereco = String(alvo.getAttribute("href") || "");
+      if (dados.cliquesConcluir >= 2 && /procedimento_concluir/i.test(endereco)) {
+        try { location.assign(new URL(endereco, location.href).href); return { ok: true, clicouConcluir: true }; } catch (_) {}
+      }
+      alvo.click();
+      return { ok: true, clicouConcluir: true };
+    }, [{ salvarEnviado, processo, podeConcluir, cliquesConcluir }]).catch(() => []);
     for (const resposta of respostas) {
-      concluirEnviado = concluirEnviado || resposta.concluirEnviado === true;
       salvarEnviado = salvarEnviado || resposta.salvarEnviado === true;
+      telaConclusao = telaConclusao || resposta.telaConclusao === true;
     }
-    if (respostas.some((r) => r.error)) return false;
+    if (respostas.some((r) => r.clicouConcluir)) { cliquesConcluir += 1; ultimoConcluir = Date.now(); }
+    const erro = respostas.find((r) => r.error);
+    if (erro) { certSeiMotivoConclusao = erro.error; return false; }
     if (respostas.some((r) => r.concluido)) return true;
     await certSeiEspera(500);
   }
+  certSeiMotivoConclusao = salvarEnviado
+    ? "Cliquei em Salvar na Conclusão de Processo, mas o SEI não confirmou a conclusão."
+    : telaConclusao ? "A tela Conclusão de Processo abriu, mas o Salvar não foi acionado."
+      : cliquesConcluir ? `Cliquei em Concluir Processo ${cliquesConcluir} vez(es), mas a tela Conclusão de Processo não abriu.`
+        : "Não encontrei o botão Concluir Processo na tela do processo.";
   return false;
 }
 
@@ -578,7 +609,7 @@ async function anexarCertificadoSei(payload) {
     if (await certSeiAnexoExistente(tab.id, rg)) {
       const concluido = payload?.concluir ? await certSeiConcluir(tab.id, processoPesquisado) : false;
       if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
-      return { processo: processoPesquisado, jaIncluido: true, concluido };
+      return { processo: processoPesquisado, jaIncluido: true, concluido, motivoConclusao: concluido ? "" : certSeiMotivoConclusao };
     }
     await certSeiAbrirFormulario(tab.id);
     await certSeiPreencherEAnexar(tab.id, { rg, base64, nomeArquivo });
@@ -587,7 +618,7 @@ async function anexarCertificadoSei(payload) {
     // Conclui somente depois que o Anexo com o RG foi confirmado na árvore.
     const concluido = payload?.concluir ? await certSeiConcluir(tab.id, processo || processoPesquisado) : false;
     if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
-    return { processo: processo || processoPesquisado, jaIncluido: false, concluido };
+    return { processo: processo || processoPesquisado, jaIncluido: false, concluido, motivoConclusao: concluido ? "" : certSeiMotivoConclusao };
   } catch (erro) {
     // Em caso de erro a aba fica aberta para o operador conferir a etapa exata.
     throw new Error(erro?.message || "Não foi possível anexar o certificado.");

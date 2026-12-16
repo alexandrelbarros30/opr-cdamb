@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const source = readFileSync(`${__dirname}/certificado-sei.js`, 'utf8');
 const PROCESSO = 'SEI-350070/002309/2020';
 
-function ambiente({ salvarConfirma = true, processoNaTela = PROCESSO, comecarNaConclusao = false } = {}) {
+function ambiente({ salvarConfirma = true, processoNaTela = PROCESSO, comecarNaConclusao = false, cliquesPerdidos = 0 } = {}) {
   let tela = comecarNaConclusao ? 'conclusao' : 'processo';
   let agora = 0;
   const cliques = { concluir: 0, salvar: 0 };
@@ -26,9 +26,10 @@ function ambiente({ salvarConfirma = true, processoNaTela = PROCESSO, comecarNaC
     getAttribute(nome) { return this[nome] || null; },
     getClientRects() { return [{}]; },
     closest() { return null; },
+    querySelector() { return null; },
     click: aoClicar,
   });
-  const concluir = controle({ title: 'Concluir Processo' }, () => { cliques.concluir += 1; tela = 'conclusao'; });
+  const concluir = controle({ title: 'Concluir Processo' }, () => { cliques.concluir += 1; if (cliques.concluir > cliquesPerdidos) tela = 'conclusao'; });
   const salvar = controle({ textContent: 'Salvar' }, () => {
     cliques.salvar += 1;
     if (salvarConfirma) tela = 'concluido';
@@ -90,4 +91,10 @@ test('tela de conclusão de outro processo não é salva', async () => {
   const amb = ambiente({ processoNaTela: 'SEI-350006/013787/2026', comecarNaConclusao: true });
   assert.equal(await amb.concluir(), false);
   assert.deepEqual(amb.cliques, { concluir: 0, salvar: 0 });
+});
+
+test('clique em Concluir Processo descartado pelo SEI é repetido até a tela de conclusão abrir', async () => {
+  const amb = ambiente({ cliquesPerdidos: 1 });
+  assert.equal(await amb.concluir(), true);
+  assert.deepEqual(amb.cliques, { concluir: 2, salvar: 1 });
 });

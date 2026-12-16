@@ -40,10 +40,11 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.10.27";
+const EXTENSAO_VERSAO = "3.10.28";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
+  motivoConclusao?: string;
   concluido?: boolean;
   ok: boolean;
   version?: string;
@@ -1928,7 +1929,7 @@ function AutomacaoOficial() {
           const detalhe = (resposta.jaIncluido
             ? `O Anexo ${rg}.pdf já existia no processo ${resposta.processo ?? "localizado"}; nada foi duplicado.`
             : `Anexo ${rg}.pdf salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`)
-            + (concluirProcessoSei ? (resposta.concluido ? " Processo concluído." : " Processo NÃO foi concluído; conclua manualmente.") : "");
+            + (concluirProcessoSei ? (resposta.concluido ? " Processo concluído." : ` Processo NÃO foi concluído; conclua manualmente.${resposta.motivoConclusao ? ` Motivo: ${resposta.motivoConclusao}` : ""}`) : "");
           registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: true, detalhe });
           marcarFeito(rg);
           atualizarMonitor(rg, "Concluído");
