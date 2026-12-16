@@ -144,9 +144,12 @@ async function certSeiAnexoExistente(tabId, rg) {
   const respostas = await certSeiExecutar(tabId, (numeroRg) => {
     const norm = (v) => String(v || "").replace(/\s+/g, " ").trim();
     const encontrado = [...document.querySelectorAll("a,span")].some((el) => {
-      const texto = norm(el.textContent);
-      const titulo = norm(el.getAttribute?.("title"));
-      return texto === numeroRg || titulo === numeroRg || new RegExp(`^Anexo\\s*[-:]?\\s*${numeroRg}$`, "i").test(texto);
+      // Na árvore o SEI mostra "Anexo 66147 (149062084)": o protocolo entre parênteses é ignorado.
+      const confere = (valor) => {
+        const limpo = norm(valor).replace(/\s*\(\d+\)\s*$/, "");
+        return limpo === numeroRg || new RegExp(`^Anexo\\s*[-:]?\\s*${numeroRg}$`, "i").test(limpo);
+      };
+      return confere(el.textContent) || confere(el.getAttribute?.("title"));
     });
     return encontrado ? { ok: true } : null;
   }, [rg]).catch(() => []);
@@ -242,16 +245,18 @@ async function certSeiAbrirFormulario(tabId) {
   // Escolhe "Externo" na lista de tipos e só segue quando o formulário abrir.
   let externoVisto = false;
   let tentativa = 0;
-  let ultimaTentativa = 0;
-  const limiteExterno = Date.now() + 45000;
+  let ultimaTentativa = -Infinity;
+  // O SEI pode demorar a responder: outro clique antes da resposta cancelaria a
+  // abertura em andamento, por isso cada caminho tem 12 s antes do próximo.
+  const limiteExterno = Date.now() + 100000;
   while (Date.now() < limiteExterno) {
     const pronto = await certSeiExecutar(tabId, () =>
       /Registrar Documento Externo/i.test(document.body?.innerText || "") || /acao=documento_receber/i.test(location.href) ? { ok: true } : null).catch(() => []);
     if (pronto.some((item) => item.ok)) return;
-    if (Date.now() - ultimaTentativa > 3000) {
+    if (Date.now() - ultimaTentativa > 12000) {
       const respostas = await certSeiExecutar(tabId, certSeiPaginaEscolherExterno, [tentativa]).catch(() => []);
-      if (respostas.some((item) => item.ok)) { externoVisto = true; tentativa += 1; }
-      ultimaTentativa = Date.now();
+      // Só conta o tempo de espera quando o Externo foi acionado de fato.
+      if (respostas.some((item) => item.ok)) { externoVisto = true; tentativa += 1; ultimaTentativa = Date.now(); }
     }
     await certSeiEspera(400);
   }
@@ -329,6 +334,17 @@ function certSeiPaginaEscolherExterno(tentativa) {
 }
 
 async function certSeiPreencherEAnexar(tabId, payload) {
+  const limite = Date.now() + 20000;
+  let resultado = null;
+  while (Date.now() < limite) {
+    resultado = await certSeiPreencherUmaVez(tabId, payload);
+    if (resultado?.ok || (resultado && !resultado.aguardar)) break;
+    await certSeiEspera(700);
+  }
+  if (!resultado?.ok) throw new Error(resultado?.error || "Não consegui preencher o documento externo.");
+}
+
+async function certSeiPreencherUmaVez(tabId, payload) {
   const respostas = await certSeiExecutar(tabId, (dados) => {
     try {
       if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) return null;
@@ -351,15 +367,33 @@ async function certSeiPreencherEAnexar(tabId, payload) {
         disparar(select);
         return true;
       };
-      const tipo = document.querySelector("#selTipoDocumento, select[name*=TipoDocumento i], select[id*=TipoDocumento i]");
+      // Localiza o campo pelo identificador conhecido ou, se o SEI usar outro, pelo rótulo visível.
+      const campo = (seletores, rotulo, tipoCampo) => {
+        const direto = document.querySelector(seletores);
+        if (direto) return direto;
+        const label = [...document.querySelectorAll("label")].find((el) => rotulo.test(norm(el.textContent)));
+        if (!label) return null;
+        const alvo = label.htmlFor && document.getElementById(label.htmlFor);
+        if (alvo?.matches?.(tipoCampo)) return alvo;
+        for (let irmao = label.nextElementSibling; irmao; irmao = irmao.nextElementSibling) {
+          if (irmao.matches?.("label")) break;
+          if (irmao.matches?.(tipoCampo)) return irmao;
+          const interno = irmao.querySelector?.(tipoCampo);
+          if (interno) return interno;
+        }
+        return label.parentElement?.querySelector?.(tipoCampo) || null;
+      };
+      const texto = "input[type=text], input:not([type])";
+      const tipo = campo("#selSerie, #selTipoDocumento, select[name*=TipoDocumento i], select[id*=TipoDocumento i]", /^tipo do documento:?$/, "select");
       if (!tipo || !selecionarTexto(tipo, (texto) => texto === "anexo")) return { ok: false, error: "Não consegui escolher o tipo Anexo." };
 
       const hoje = new Date();
       const data = `${String(hoje.getDate()).padStart(2, "0")}/${String(hoje.getMonth() + 1).padStart(2, "0")}/${hoje.getFullYear()}`;
-      if (!preencher(document.querySelector("#txtDataDocumento, input[name*=DataDocumento i], input[id*=DataDocumento i]"), data)) {
+      if (!preencher(campo("#txtDataElaboracao, #txtDataDocumento, input[name*=DataDocumento i], input[id*=DataDocumento i]", /^data do documento:?$/, texto), data)) {
         return { ok: false, error: "Não encontrei a Data do Documento." };
       }
-      if (!preencher(document.querySelector("#txtNomeArvore, input[name*=NomeArvore i], input[id*=NomeArvore i]"), dados.rg)) {
+      const nomeArvore = campo("#txtNomeArvore, input[name*=NomeArvore i], input[id*=NomeArvore i]", /^nome na arvore:?$/, texto);
+      if (!preencher(nomeArvore, dados.rg)) {
         return { ok: false, error: "Não encontrei o campo Nome na Árvore." };
       }
 
@@ -373,19 +407,22 @@ async function certSeiPreencherEAnexar(tabId, payload) {
       };
       const nato = radioPorTexto(/^nato-?digital$/, "#optNatoDigital, #rdoNatoDigital, input[name*=Formato i][value=N]");
       if (!nato) return { ok: false, error: "Não encontrei o formato Nato-digital." };
-      nato.checked = true;
-      nato.click();
-      disparar(nato);
+      if (!nato.checked) { nato.click(); nato.checked = true; disparar(nato); }
       const restrito = radioPorTexto(/^restrito$/, "#optRestrito, #rdoRestrito, input[name*=NivelAcesso i][value=R]");
       if (!restrito) return { ok: false, error: "Não encontrei o nível de acesso Restrito." };
-      restrito.checked = true;
-      restrito.click();
-      disparar(restrito);
+      if (!restrito.checked) { restrito.click(); restrito.checked = true; disparar(restrito); }
 
-      const hipotese = document.querySelector("#selHipoteseLegal, select[name*=HipoteseLegal i], select[id*=HipoteseLegal i]");
-      if (!hipotese || !selecionarTexto(hipotese, (texto) => /controle interno/.test(texto) && /art\. 26/.test(texto) && /10\.180\/2001/.test(texto))) {
-        return { ok: false, error: "Não encontrei Controle Interno (Art. 26, § 3º, da Lei nº 10.180/2001)." };
+      // A lista de hipóteses pode chegar um instante depois de marcar Restrito.
+      const hipotese = campo("#selHipoteseLegal, select[name*=HipoteseLegal i], select[id*=HipoteseLegal i]", /^hipotese legal:?$/, "select");
+      const art26 = (t) => /controle interno/.test(t) && /art\. 26/.test(t) && /10\.180\/2001/.test(t);
+      if (!hipotese || !selecionarTexto(hipotese, art26)) {
+        return { ok: false, aguardar: true, error: "Não encontrei Controle Interno (Art. 26, § 3º, da Lei nº 10.180/2001)." };
       }
+      // Confere tudo antes de anexar: nada é enviado com campo divergente.
+      if (norm(tipo.options[tipo.selectedIndex]?.textContent) !== "anexo") return { ok: false, error: "O tipo Anexo não ficou selecionado." };
+      if (String(nomeArvore.value).trim() !== dados.rg) return { ok: false, error: "O RG não ficou no campo Nome na Árvore." };
+      if (!nato.checked || !restrito.checked) return { ok: false, error: "Nato-digital ou Restrito não ficou marcado." };
+      if (!art26(norm(hipotese.options[hipotese.selectedIndex]?.textContent))) return { ok: false, error: "A hipótese legal do Art. 26 não ficou selecionada." };
 
       const entrada = [...document.querySelectorAll("input[type=file]")].find((el) => /pdf/i.test(el.accept || "")) || document.querySelector("input[type=file]");
       if (!entrada) return { ok: false, error: "Não encontrei o campo Anexar Arquivo." };
@@ -401,9 +438,8 @@ async function certSeiPreencherEAnexar(tabId, payload) {
     } catch (erro) {
       return { ok: false, error: String(erro?.message || erro) };
     }
-  }, [payload]);
-  const resultado = respostas.find((item) => item.ok || item.error);
-  if (!resultado?.ok) throw new Error(resultado?.error || "Não consegui preencher o documento externo.");
+  }, [payload]).catch(() => []);
+  return respostas.find((item) => item.ok) || respostas.find((item) => item.error) || { ok: false, aguardar: true, error: "A tela Registrar Documento Externo não respondeu." };
 }
 
 async function certSeiAguardarAnexo(tabId, nomeArquivo) {
@@ -447,7 +483,11 @@ async function certSeiSalvar(tabId, rg) {
       const texto = document.body?.innerText || "";
       if (/Registrar Documento Externo/i.test(texto)) return null;
       const processo = texto.match(/SEI-?\s*\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/i)?.[0] || "";
-      const anexo = [...document.querySelectorAll("a,span")].some((el) => String(el.textContent || "").trim() === numeroRg);
+      const confere = (valor) => {
+        const limpo = String(valor || "").replace(/\s+/g, " ").trim().replace(/\s*\(\d+\)\s*$/, "");
+        return limpo === numeroRg || new RegExp(`^Anexo\\s*[-:]?\\s*${numeroRg}$`, "i").test(limpo);
+      };
+      const anexo = [...document.querySelectorAll("a,span")].some((el) => confere(el.textContent) || confere(el.getAttribute?.("title")));
       if (processo && anexo) return { ok: true, processo };
       return null;
     }, [rg]).catch(() => []);
