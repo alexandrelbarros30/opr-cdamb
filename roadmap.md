@@ -9,6 +9,8 @@
 
 # Otimização da extensão SEI
 
+- [x] Certificados 3.10.31: quadros da mesma origem consultados individualmente, falhas isoladas e nenhum retorno não confirma sucesso; domínio SEI exato em HTTP/HTTPS, sem acesso a outros sites. 116 testes da extensão e 55 do SiGA aprovados; Chrome com extensão extraída do ZIP leu árvore em iframe apesar do quadro externo bloqueado. ZIP e versão do SiGA sincronizados. SEI real depende do login do operador e não foi validado.
+
 - [x] Criar escolha entre Troca de Munição (com termo) e Acautelamento Individual (sem termo), mantendo o espelhamento; Painel, extensão e selo do SisMatBel sincronizados, 98 testes da extensão e 2 testes web aprovados, ZIP 3.10.20 baixado e conferido. Sistemas reais da PMERJ não validados neste ambiente.
 
 - [x] Corrigir espelhamento 3.10.3: preservar guia sequencial, consultar materiais completos e aguardar características nativas; testes e fluxo em navegador simulado aprovados, ZIP entregue. Validação nos sistemas reais depende de acesso à rede da PMERJ.
