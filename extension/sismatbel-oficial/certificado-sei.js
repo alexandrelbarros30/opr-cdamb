@@ -85,7 +85,7 @@ async function certSeiPesquisar(tabId, autorizacao) {
   let reenviou = false;
   let trocouDeTela = false;
   const inicio = Date.now();
-  const limite = inicio + 45000;
+  const limite = inicio + 90000;
   while (Date.now() < limite) {
     const estado = await certSeiPrincipal(tabId, (m) => ({
       antiga: window.__certSeiTelaAnterior === m,
@@ -97,7 +97,7 @@ async function certSeiPesquisar(tabId, autorizacao) {
     if (!estado || !estado.pronta) { await certSeiEspera(400); continue; }
     if (estado.antiga) {
       // A tela ainda é a anterior: reenvia uma vez por outro caminho e continua aguardando.
-      if (!reenviou && Date.now() - inicio > 8000) {
+      if (!reenviou && Date.now() - inicio > 15000) {
         reenviou = true;
         await certSeiPrincipal(tabId, certSeiPaginaEnviarPesquisa, [autorizacao, marca, 1]).catch(() => null);
       }
@@ -163,7 +163,9 @@ async function certSeiAbrirFormulario(tabId) {
   let ultimoClique = 0;
   let ultimaAcao = "";
   let inclusaoAberta = false;
-  const limite = Date.now() + 60000;
+  // Repetir antes da resposta do SEI cancelaria a abertura em andamento.
+  const REPETIR = 15000;
+  const limite = Date.now() + 120000;
   while (Date.now() < limite) {
     const telas = await certSeiExecutar(tabId, (selecionarRaiz) => {
       const t = (document.body?.innerText || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -178,11 +180,11 @@ async function certSeiAbrirFormulario(tabId) {
         }
       }
       return null;
-    }, [Date.now() - ultimoClique > 2000]).catch(() => []);
+    }, [Date.now() - ultimoClique > REPETIR]).catch(() => []);
     if (telas.some((item) => item.ok)) { inclusaoAberta = true; break; }
-    // Ação nova (ex.: Incluir após Reabrir) é imediata; a mesma ação só repete após 2,5 s.
-    if (ultimaAcao !== "pendente" && (ultimaAcao !== "" ? Date.now() - ultimoClique > 2500 : true) || ultimaAcao === "reabrir") {
-      const podeReabrir = ultimaAcao !== "reabrir" || Date.now() - ultimoClique > 2500;
+    // Ação nova (ex.: Incluir após Reabrir) é imediata; a mesma ação só repete após 15 s.
+    if (ultimaAcao !== "pendente" && (ultimaAcao !== "" ? Date.now() - ultimoClique > REPETIR : true) || ultimaAcao === "reabrir") {
+      const podeReabrir = ultimaAcao !== "reabrir" || Date.now() - ultimoClique > REPETIR;
       const acoes = await certSeiExecutar(tabId, (repetirReabrir) => {
         const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
         const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img,[onclick]")];
@@ -218,7 +220,7 @@ async function certSeiAbrirFormulario(tabId) {
                   if (!/documento_escolher_tipo|documento_receber/i.test(atual)) frame.contentWindow.location.href = destino;
                 } else if (location.href === antes && nome !== "_blank") location.href = destino;
               } catch (_) { location.href = destino; }
-            }, 1500);
+            }, 6000);
           }
         };
         const incluir = controles.find((el) => /incluir documento/.test(rotulo(el)) || /documento_escolher_tipo/.test(acao(el)));
@@ -228,7 +230,7 @@ async function certSeiAbrirFormulario(tabId) {
         return null;
       }, [podeReabrir]).catch(() => []);
       const feita = acoes.find((item) => item.acao === "incluir") || acoes.find((item) => item.ok);
-      if (feita && (feita.acao !== ultimaAcao || Date.now() - ultimoClique > 2500)) {
+      if (feita && (feita.acao !== ultimaAcao || Date.now() - ultimoClique > REPETIR)) {
         ultimaAcao = feita.acao;
         ultimoClique = Date.now();
         if (feita.acao === "incluir") inclusoes += 1; else reaberturas += 1;
@@ -477,7 +479,7 @@ async function certSeiSalvar(tabId, rg) {
   }).catch(() => []);
   if (!cliques.some((item) => item.ok)) throw new Error(cliques.find((item) => item.error)?.error || "Não consegui acionar Salvar.");
 
-  const limite = Date.now() + 40000;
+  const limite = Date.now() + 90000;
   while (Date.now() < limite) {
     const respostas = await certSeiExecutar(tabId, (numeroRg) => {
       const texto = document.body?.innerText || "";
@@ -503,7 +505,7 @@ let certSeiMotivoConclusao = "";
 
 async function certSeiConcluir(tabId, processo = "") {
   certSeiMotivoConclusao = "";
-  const limite = Date.now() + 90000;
+  const limite = Date.now() + 120000;
   let salvarEnviado = false;
   let cliquesConcluir = 0;
   let ultimoConcluir = -Infinity;
@@ -511,7 +513,7 @@ async function certSeiConcluir(tabId, processo = "") {
   while (Date.now() < limite) {
     // Abrir a tela de conclusão não altera o processo: o clique pode ser repetido
     // quando o SEI recarrega o quadro e descarta a navegação. Salvar nunca repete.
-    const podeConcluir = !salvarEnviado && cliquesConcluir < 8 && Date.now() - ultimoConcluir > 5000;
+    const podeConcluir = !salvarEnviado && cliquesConcluir < 8 && Date.now() - ultimoConcluir > 12000;
     const respostas = await certSeiExecutar(tabId, (dados) => {
       if (document.readyState !== "complete") return null;
       const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
