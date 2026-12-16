@@ -17,67 +17,106 @@ function certSeiTexto(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 }
 
+async function certSeiPrincipal(tabId, func, args = []) {
+  const respostas = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", args, func });
+  return respostas?.[0]?.result ?? null;
+}
+
+// Roda na tela do SEI: marca a tela atual e envia a autorização pelo campo Pesquisar.
+function certSeiPaginaEnviarPesquisa(numero, marca, modo) {
+  const seletores = [
+    "#txtPesquisaRapida", "input[name=txtPesquisaRapida]",
+    "input[id*=PesquisaRapida i]", "input[name*=PesquisaRapida i]",
+    "input[type=text][placeholder*=Pesquis i]", "input[type=search]",
+  ];
+  const campo = seletores.map((s) => document.querySelector(s)).find(Boolean);
+  if (!campo) return { ok: false, error: "Não encontrei o campo Pesquisar do SEI." };
+  // A marca some quando a tela é trocada: é a prova de que o resultado é desta pesquisa.
+  window.__certSeiTelaAnterior = marca;
+  campo.focus();
+  campo.value = numero;
+  campo.dispatchEvent(new Event("input", { bubbles: true }));
+  campo.dispatchEvent(new Event("change", { bubbles: true }));
+  const form = campo.form || campo.closest("form");
+  const escopo = form || campo.parentElement || document;
+  const lupa = escopo.querySelector("#spnPesquisaRapida, #imgPesquisaRapida, [id*=PesquisaRapida i] img, img[title*=Pesquisa i], a[title*=Pesquisa i], button[title*=Pesquisa i], input[type=image], button[type=submit]");
+  const teclas = () => {
+    for (const tipo of ["keydown", "keypress", "keyup"]) {
+      campo.dispatchEvent(new KeyboardEvent(tipo, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+    }
+  };
+  if (modo === 0 && lupa) (lupa.closest("a,button") || lupa).click();
+  else if (form) {
+    try { modo === 0 && form.requestSubmit ? form.requestSubmit() : form.submit(); }
+    catch (_) { form.submit(); }
+  } else teclas();
+  return { ok: true };
+}
+
 async function certSeiPesquisar(tabId, autorizacao) {
-  const enviado = await chrome.scripting.executeScript({
-    target: { tabId },
-    world: "MAIN",
-    args: [autorizacao],
-    func: (numero) => {
-      const seletores = [
-        "#txtPesquisaRapida", "input[name=txtPesquisaRapida]",
-        "input[id*=PesquisaRapida i]", "input[name*=PesquisaRapida i]",
-        "input[type=text][placeholder*=Pesquis i]", "input[type=search]",
-      ];
-      const campo = seletores.map((s) => document.querySelector(s)).find(Boolean);
-      if (!campo) return { ok: false, error: "Não encontrei o campo Pesquisar do SEI." };
-      campo.focus();
-      campo.value = numero;
-      campo.dispatchEvent(new Event("input", { bubbles: true }));
-      campo.dispatchEvent(new Event("change", { bubbles: true }));
-      const form = campo.form || campo.closest("form");
-      const escopo = form || campo.parentElement || document;
-      const lupa = escopo.querySelector("#spnPesquisaRapida, #imgPesquisaRapida, [id*=PesquisaRapida i] img, img[title*=Pesquisa i], a[title*=Pesquisa i], button[title*=Pesquisa i], input[type=image], button[type=submit]");
-      if (lupa) (lupa.closest("a,button") || lupa).click();
-      else if (form) {
-        try { form.requestSubmit ? form.requestSubmit() : form.submit(); }
-        catch (_) { form.submit(); }
-      } else {
-        for (const tipo of ["keydown", "keypress", "keyup"]) {
-          campo.dispatchEvent(new KeyboardEvent(tipo, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
-        }
-      }
-      return { ok: true };
-    },
-  });
-  const resultado = enviado?.[0]?.result;
+  // A aba de trabalho pode ter herdado um processo já aberto. Nada do que estava
+  // na tela antes da pesquisa pode ser aceito como resultado desta autorização.
+  const marca = `cert-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const resultado = await certSeiPrincipal(tabId, certSeiPaginaEnviarPesquisa, [autorizacao, marca, 0]);
   if (!resultado?.ok) throw new Error(resultado?.error || "Não consegui enviar a pesquisa da autorização no SEI.");
 
   let clicouResultado = false;
-  const limite = Date.now() + 35000;
+  let reenviou = false;
+  let trocouDeTela = false;
+  const inicio = Date.now();
+  const limite = inicio + 45000;
   while (Date.now() < limite) {
-    const abertos = await certSeiExecutar(tabId, () => {
-      const texto = document.body?.innerText || "";
-      const processo = texto.match(/SEI-?\s*\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/i)?.[0] || "";
-      if (/procedimento_trabalhar/i.test(location.href) && processo) return { ok: true, processo };
-      return null;
-    }).catch(() => []);
-    const aberto = abertos.find((item) => item.ok);
-    if (aberto) return aberto.processo;
+    const estado = await certSeiPrincipal(tabId, (m) => ({
+      antiga: window.__certSeiTelaAnterior === m,
+      pronta: document.readyState === "complete",
+      href: location.href,
+      texto: String(document.body?.innerText || "").slice(0, 6000),
+    }), [marca]).catch(() => null);
 
-    if (!clicouResultado) {
-      const cliques = await certSeiExecutar(tabId, () => {
-        const link = [...document.querySelectorAll("a[href]")].find((a) =>
-          /procedimento_trabalhar|procedimento_visualizar/i.test(a.href) &&
-          /SEI-?|\d+\/\d+\/\d{4}/i.test(a.textContent || a.title || ""));
-        if (!link) return null;
-        link.click();
-        return { ok: true };
+    if (!estado || !estado.pronta) { await certSeiEspera(400); continue; }
+    if (estado.antiga) {
+      // A tela ainda é a anterior: reenvia uma vez por outro caminho e continua aguardando.
+      if (!reenviou && Date.now() - inicio > 8000) {
+        reenviou = true;
+        await certSeiPrincipal(tabId, certSeiPaginaEnviarPesquisa, [autorizacao, marca, 1]).catch(() => null);
+      }
+      await certSeiEspera(400);
+      continue;
+    }
+    trocouDeTela = true;
+
+    const naTelaDoProcesso = /acao=procedimento_trabalhar/i.test(estado.href);
+    if (naTelaDoProcesso) {
+      const abertos = await certSeiExecutar(tabId, () => {
+        const texto = document.body?.innerText || "";
+        const processo = texto.match(/SEI-?\s*\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/i)?.[0] || "";
+        return processo ? { ok: true, processo, arvore: /procedimento_visualizar|arvore/i.test(location.href) } : null;
       }).catch(() => []);
-      clicouResultado = cliques.some((item) => item.ok);
+      const aberto = abertos.find((item) => item.arvore) || abertos.find((item) => item.ok);
+      if (aberto) return aberto.processo;
+    } else {
+      const semResultado = certSeiTexto(estado.texto);
+      if (/nenhum (resultado|registro|processo)|nao (foi|foram) encontrad|nao encontrad/i.test(semResultado)) {
+        throw new Error(`Autorização ${autorizacao} não localizada no SEI.`);
+      }
+      if (!clicouResultado) {
+        const cliques = await certSeiExecutar(tabId, () => {
+          const link = [...document.querySelectorAll("a[href]")].find((a) =>
+            /procedimento_trabalhar|procedimento_visualizar/i.test(a.href) &&
+            /SEI-?|\d+\/\d+\/\d{4}/i.test(a.textContent || a.title || ""));
+          if (!link) return null;
+          link.click();
+          return { ok: true };
+        }).catch(() => []);
+        clicouResultado = cliques.some((item) => item.ok);
+      }
     }
     await certSeiEspera(500);
   }
-  throw new Error(`A autorização ${autorizacao} não abriu um processo no SEI.`);
+  if (!trocouDeTela) {
+    throw new Error(`A pesquisa da autorização ${autorizacao} não saiu da tela anterior do SEI; nenhum processo foi usado.`);
+  }
+  throw new Error(`Autorização ${autorizacao} não localizada no SEI.`);
 }
 
 async function certSeiAnexoExistente(tabId, rg) {
@@ -179,38 +218,93 @@ async function certSeiAbrirFormulario(tabId) {
     throw new Error("O processo não abriu ou não encontrei Incluir Documento/Reabrir Processo.");
   }
 
-  // Clica no link "Externo" (não na célula) e repete até o formulário abrir.
+  // Escolhe "Externo" na lista de tipos e só segue quando o formulário abrir.
   let externoVisto = false;
+  let tentativa = 0;
   let ultimaTentativa = 0;
-  const limiteExterno = Date.now() + 40000;
+  const limiteExterno = Date.now() + 45000;
   while (Date.now() < limiteExterno) {
     const pronto = await certSeiExecutar(tabId, () =>
-      /Registrar Documento Externo/i.test(document.body?.innerText || "") ? { ok: true } : null).catch(() => []);
+      /Registrar Documento Externo/i.test(document.body?.innerText || "") || /acao=documento_receber/i.test(location.href) ? { ok: true } : null).catch(() => []);
     if (pronto.some((item) => item.ok)) return;
     if (Date.now() - ultimaTentativa > 3000) {
-      const respostas = await certSeiExecutar(tabId, () => {
-        const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-        const links = [...document.querySelectorAll("a,button,[onclick]")];
-        const alvo = links.find((el) => norm(el.textContent) === "externo")
-          || links.find((el) => /documento_receber|externo/i.test(`${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""}`) && /externo/.test(norm(el.textContent)))
-          || [...document.querySelectorAll("td,li,span")].find((el) => norm(el.textContent) === "externo")?.querySelector("a,[onclick]");
-        if (!alvo) return null;
-        for (const tipo of ["mouseover", "mousedown", "mouseup"]) {
-          alvo.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window }));
-        }
-        alvo.click();
-        const href = alvo.getAttribute("href") || "";
-        if (/documento_receber/i.test(href) && !/^javascript:/i.test(href)) {
-          setTimeout(() => { if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) location.href = alvo.href; }, 1500);
-        }
-        return { ok: true };
-      }).catch(() => []);
-      if (respostas.some((item) => item.ok)) { externoVisto = true; ultimaTentativa = Date.now(); }
+      const respostas = await certSeiExecutar(tabId, certSeiPaginaEscolherExterno, [tentativa]).catch(() => []);
+      if (respostas.some((item) => item.ok)) { externoVisto = true; tentativa += 1; }
+      ultimaTentativa = Date.now();
     }
     await certSeiEspera(400);
   }
   if (!externoVisto) throw new Error("Não encontrei a opção Externo em Incluir Documento.");
-  throw new Error("A tela Registrar Documento Externo não abriu.");
+  throw new Error("Selecionei Externo, mas a tela Registrar Documento Externo não abriu.");
+}
+
+// Roda na tela "Escolha o Tipo do Documento". Cada tentativa usa um caminho diferente,
+// porque a lista do SEI muda de formato entre versões (link, linha clicável ou filtro com Enter).
+function certSeiPaginaEscolherExterno(tentativa) {
+  const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!/escolha o tipo do documento/.test(norm(document.body?.innerText)) && !/documento_escolher_tipo/i.test(location.href)) return null;
+  const visivel = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const candidatos = [...document.querySelectorAll("a,button,td,li,span,div,label,option,tr")]
+    .filter((el) => norm(el.textContent) === "externo" && visivel(el));
+  // O elemento mais interno com o texto exato: o clique nele sobe para a linha e a tabela.
+  const interno = candidatos.find((el) => el.matches("a,button")) || candidatos.find((el) => !candidatos.some((o) => o !== el && el.contains(o)));
+  const urlExterno = () => {
+    const ancora = [...document.querySelectorAll("a[href]")].find((a) => /acao=documento_receber/i.test(a.getAttribute("href") || ""));
+    if (ancora) return ancora.href;
+    const bruto = document.documentElement.innerHTML.match(/controlador\.php\?acao=documento_receber[^"'\s<>\\]*/i)?.[0];
+    return bruto ? new URL(bruto.replace(/&amp;/g, "&"), location.href).href : "";
+  };
+  const destino = urlExterno();
+  if (!interno && !destino) return null;
+
+  const clicar = (el) => {
+    try { el.scrollIntoView({ block: "center" }); } catch (_) {}
+    try { el.focus?.(); } catch (_) {}
+    const r = el.getBoundingClientRect();
+    const base = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    for (const tipo of ["pointerover", "mouseover", "pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      try { el.dispatchEvent(new MouseEvent(tipo, base)); } catch (_) {}
+    }
+    el.click();
+  };
+  const enter = (el) => {
+    for (const tipo of ["keydown", "keypress", "keyup"]) {
+      el.dispatchEvent(new KeyboardEvent(tipo, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    }
+  };
+  const abriu = () => /Registrar Documento Externo/i.test(document.body?.innerText || "");
+
+  if (tentativa % 3 === 0 && interno) {
+    // 1º caminho: clique real no próprio "Externo".
+    clicar(interno);
+    const href = interno.closest("a")?.getAttribute("href") || "";
+    if (href && !/^(javascript:|#)/i.test(href)) {
+      const url = interno.closest("a").href;
+      setTimeout(() => { if (!abriu()) location.href = url; }, 1500);
+    }
+    return { ok: true, caminho: "clique" };
+  }
+  if (tentativa % 3 === 1 && interno) {
+    // 2º caminho: filtra por "Externo" e confirma com Enter, como o operador faz no teclado.
+    const filtro = document.querySelector("#txtFiltro, input[id*=Filtro i], input[name*=Filtro i]")
+      || [...document.querySelectorAll("input[type=text], input:not([type])")].find(visivel);
+    if (filtro) {
+      filtro.focus();
+      filtro.value = "Externo";
+      for (const tipo of ["input", "keyup", "change"]) filtro.dispatchEvent(new Event(tipo, { bubbles: true }));
+      enter(filtro);
+    }
+    setTimeout(() => {
+      if (abriu()) return;
+      const alvo = [...document.querySelectorAll("a,button,td,li,span,div")].find((el) => norm(el.textContent) === "externo" && visivel(el) && !el.querySelector("a,button,td,li,span,div"));
+      if (alvo) { enter(alvo); clicar(alvo); }
+    }, 600);
+    return { ok: true, caminho: "filtro" };
+  }
+  // 3º caminho: abre direto o endereço do documento externo que a própria tela informa.
+  if (destino) { location.href = destino; return { ok: true, caminho: "endereco" }; }
+  if (interno) { clicar(interno); return { ok: true, caminho: "clique" }; }
+  return null;
 }
 
 async function certSeiPreencherEAnexar(tabId, payload) {

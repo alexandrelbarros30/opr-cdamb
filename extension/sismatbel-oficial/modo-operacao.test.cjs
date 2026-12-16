@@ -18,7 +18,7 @@ function ambiente() {
     chrome: {
       runtime: {
         lastError: null,
-        getManifest: () => ({ version: '3.10.24' }),
+        getManifest: () => ({ version: '3.10.25' }),
         onMessageExternal: { addListener: fn => { listener = fn; } },
         onMessage: { addListener() {} },
       },
@@ -50,7 +50,7 @@ test('Painel salva Acautelamento Individual na extensão e atualiza somente abas
   const resposta = await env.enviar({ type: 'SISMATBEL_MODO_SET', modo: 'individual' });
   assert.equal(resposta.ok, true);
   assert.equal(resposta.modo, 'individual');
-  assert.equal(resposta.version, '3.10.24');
+  assert.equal(resposta.version, '3.10.25');
   assert.equal(env.valores.modoOperacao, 'individual');
   assert.equal(env.avisos.length, 1);
   assert.equal(env.avisos[0].tabId, 10);

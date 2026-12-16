@@ -34,6 +34,7 @@ const processo = 'SEI-350034/003342/2022';
 test('só salva depois da confirmação do PDF na Lista de Anexos', async () => {
   const respostas = [
     [{ result: { ok: true } }], // pesquisa rápida
+    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }], // tela trocou após a pesquisa
     [{ result: { ok: true, processo } }], // processo aberto
     [], // ainda não existe anexo para o RG
     [], // tela de tipos ainda não aberta
@@ -52,9 +53,9 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
   const { chamadas, removidas, executar } = harness(respostas);
   const resultado = await executar(payload);
   assert.equal(resultado.jaIncluido, false);
-  assert.equal(chamadas.length, 15);
-  assert.match(chamadas[12].func.toString(), /Lista de Anexos/);
-  assert.match(chamadas[13].func.toString(), /Salvar/);
+  assert.equal(chamadas.length, 16);
+  assert.match(chamadas[13].func.toString(), /Lista de Anexos/);
+  assert.match(chamadas[14].func.toString(), /Salvar/);
   assert.deepEqual(removidas, [99]);
   assert.equal(respostas.length, 0);
 });
@@ -62,13 +63,14 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
 test('anexo existente para o RG não abre formulário nem salva duplicado', async () => {
   const respostas = [
     [{ result: { ok: true } }],
+    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }], // tela trocou após a pesquisa
     [{ result: { ok: true, processo } }],
     [{ result: { ok: true } }], // Anexo do RG já presente
   ];
   const { chamadas, removidas, executar } = harness(respostas);
   const resultado = await executar(payload);
   assert.equal(resultado.jaIncluido, true);
-  assert.equal(chamadas.length, 3);
+  assert.equal(chamadas.length, 4);
   assert.deepEqual(removidas, [99]);
 });
 
@@ -76,6 +78,7 @@ test('reconhece processo no formato antigo SEI-35/063/001223/2019 e reabre', asy
   const antigo = 'SEI-35/063/001223/2019';
   const respostas = [
     [{ result: { ok: true } }],
+    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }], // tela trocou após a pesquisa
     [{ result: { ok: true, processo: antigo } }],
     [],
     [],
@@ -92,5 +95,5 @@ test('reconhece processo no formato antigo SEI-35/063/001223/2019 e reabre', asy
   const { chamadas, executar } = harness(respostas);
   const resultado = await executar(payload);
   assert.equal(resultado.processo, antigo);
-  assert.match(chamadas[1].func.toString(), /\\d\{2,7\}/);
+  assert.match(chamadas[2].func.toString(), /\\d\{2,7\}/);
 });
