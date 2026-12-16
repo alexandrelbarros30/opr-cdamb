@@ -60,3 +60,4 @@
 
 - [x] Atualizar abertura do termo para opr-cdamb.lovable.app e distribuir extensão 3.10.17 com teste do endereço e dos dados enviados.
 - [x] Unificar bloqueio de geração automática/manual do termo de munição, impedindo dois downloads dos mesmos dados na mesma tela e permitindo correções e novas tentativas após falha.
+- [x] Extensão 3.10.26: após confirmar o Anexo, Concluir Processo > Somente concluir > Salvar uma única vez; fechar a aba somente após confirmação, sem salvar processo divergente. 106 testes da extensão e 53 testes web aprovados; ZIP e versão sincronizados. SEI real não validado neste ambiente.

@@ -437,30 +437,88 @@ async function certSeiSalvar(tabId, rg) {
   throw new Error("O SEI não confirmou o Anexo com o RG na árvore do processo.");
 }
 
-async function certSeiConcluir(tabId) {
-  const limite = Date.now() + 30000;
-  let clicou = false;
+async function certSeiConcluir(tabId, processo = "") {
+  const limite = Date.now() + 60000;
+  let concluirEnviado = false;
+  let salvarEnviado = false;
   while (Date.now() < limite) {
-    const respostas = await certSeiExecutar(tabId, (jaClicou) => {
+    const respostas = await certSeiExecutar(tabId, (dados) => {
+      if (document.readyState !== "complete") return null;
       const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
       const texto = norm(document.body?.innerText || "");
-      const controles = [...document.querySelectorAll("a,button,img,[onclick]")];
-      const rotulo = (el) => norm([el.textContent, el.title, el.alt, el.closest("a")?.title].filter(Boolean).join(" "));
+      const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img,[onclick]")];
+      const visivel = (el) => !el.disabled && (el.offsetParent !== null || el.getClientRects?.().length > 0);
+      const rotulo = (el) => norm([el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"), el.closest("a")?.title].filter(Boolean).join(" "));
       const acao = (el) => `${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""}`;
+      let memoria = {};
+      try { memoria = window.top.__certSeiConclusao || {}; } catch (_) {}
+      const enviadoConcluir = dados.concluirEnviado || memoria.concluirEnviado === true;
+      const enviadoSalvar = dados.salvarEnviado || memoria.salvarEnviado === true;
+      const registrar = (estado) => {
+        try { window.top.__certSeiConclusao = { ...memoria, ...estado }; } catch (_) {}
+      };
+      const prepararConfirmacao = () => {
+        for (const w of [window, window.parent, window.top]) {
+          try {
+            const alertaOriginal = w.alert;
+            const confirmacaoOriginal = w.confirm;
+            w.alert = (mensagem) => {
+              w.__certSeiConclusaoAlerta = String(mensagem || "");
+              try { window.top.__certSeiConclusao = { ...(window.top.__certSeiConclusao || {}), alerta: String(mensagem || "") }; } catch (_) {}
+            };
+            w.confirm = () => true;
+            setTimeout(() => { w.alert = alertaOriginal; w.confirm = confirmacaoOriginal; }, 10000);
+          } catch (_) {}
+        }
+      };
       const reabrir = controles.some((el) => /reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/i.test(acao(el)));
-      if (jaClicou && (reabrir || /nao possui andamentos abertos/.test(texto))) return { ok: true, concluido: true };
-      if (jaClicou) return null;
-      const concluir = controles.find((el) => /concluir processo/.test(rotulo(el)) || /procedimento_concluir/i.test(acao(el)));
+      const alerta = norm(memoria.alerta || "");
+      const confirmado = reabrir || /processo concluido com sucesso|concluido com sucesso|nao possui andamentos abertos/.test(texto) || /processo concluido|concluido com sucesso/.test(alerta);
+      if (enviadoSalvar && confirmado) return { ok: true, concluido: true, concluirEnviado: true, salvarEnviado: true };
+      // Um Anexo já existente pode estar num processo que já estava concluído.
+      if (!enviadoConcluir && reabrir) return { ok: true, concluido: true, concluirEnviado: false, salvarEnviado: false };
+
+      const emConclusao = /conclusao de processo/.test(texto) || /acao=procedimento_concluir/i.test(location.href);
+      if (emConclusao) {
+        const esperado = norm(dados.processo);
+        if (esperado && !texto.includes(esperado)) {
+          return { ok: false, error: "A tela de conclusão mostrou um processo diferente; nada foi salvo." };
+        }
+        if (enviadoSalvar) return { ok: true, concluirEnviado: true, salvarEnviado: true };
+
+        const labels = [...document.querySelectorAll("label")];
+        const labelSomente = labels.find((el) => norm(el.textContent) === "somente concluir");
+        const somente = document.querySelector("#optSomenteConcluir, #rdoSomenteConcluir")
+          || (labelSomente?.htmlFor && document.getElementById(labelSomente.htmlFor))
+          || labelSomente?.querySelector("input[type=radio]");
+        if (!somente) return { ok: false, error: "Não encontrei a opção Somente concluir; nada foi salvo." };
+        if (!somente.checked) somente.click();
+        if (!somente.checked) return { ok: false, error: "Não consegui selecionar Somente concluir; nada foi salvo." };
+
+        const salvar = controles.find((el) => visivel(el) && norm(el.textContent || el.value || el.title) === "salvar");
+        if (!salvar) return { ok: false, error: "Não encontrei o botão Salvar da conclusão; nada foi salvo." };
+        prepararConfirmacao();
+        // O recibo no quadro superior impede outro Salvar se a resposta se perder na navegação.
+        registrar({ concluirEnviado: true, salvarEnviado: true, alerta: "" });
+        salvar.click();
+        return { ok: true, concluirEnviado: true, salvarEnviado: true };
+      }
+      if (enviadoConcluir) return { ok: true, concluirEnviado: true, salvarEnviado: enviadoSalvar };
+
+      const concluir = controles.find((el) => visivel(el) && (/concluir processo/.test(rotulo(el)) || /procedimento_concluir/i.test(acao(el))));
       if (!concluir) return null;
-      const confirmacaoOriginal = window.confirm;
-      window.confirm = () => true;
-      setTimeout(() => { window.confirm = confirmacaoOriginal; }, 10000);
+      prepararConfirmacao();
+      registrar({ concluirEnviado: true, salvarEnviado: false, alerta: "" });
       (concluir.closest("a,button") || concluir).click();
-      return { ok: true, clicou: true };
-    }, [clicou]).catch(() => []);
+      return { ok: true, concluirEnviado: true, salvarEnviado: false };
+    }, [{ concluirEnviado, salvarEnviado, processo }]).catch(() => []);
+    for (const resposta of respostas) {
+      concluirEnviado = concluirEnviado || resposta.concluirEnviado === true;
+      salvarEnviado = salvarEnviado || resposta.salvarEnviado === true;
+    }
+    if (respostas.some((r) => r.error)) return false;
     if (respostas.some((r) => r.concluido)) return true;
-    if (respostas.some((r) => r.clicou)) clicou = true;
-    await certSeiEspera(700);
+    await certSeiEspera(500);
   }
   return false;
 }
@@ -495,7 +553,7 @@ async function anexarCertificadoSei(payload) {
     }
     const processoPesquisado = await certSeiPesquisar(tab.id, autorizacao);
     if (await certSeiAnexoExistente(tab.id, rg)) {
-      const concluido = payload?.concluir ? await certSeiConcluir(tab.id) : false;
+      const concluido = payload?.concluir ? await certSeiConcluir(tab.id, processoPesquisado) : false;
       if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
       return { processo: processoPesquisado, jaIncluido: true, concluido };
     }
@@ -504,7 +562,7 @@ async function anexarCertificadoSei(payload) {
     await certSeiAguardarAnexo(tab.id, nomeArquivo);
     const processo = await certSeiSalvar(tab.id, rg);
     // Conclui somente depois que o Anexo com o RG foi confirmado na árvore.
-    const concluido = payload?.concluir ? await certSeiConcluir(tab.id) : false;
+    const concluido = payload?.concluir ? await certSeiConcluir(tab.id, processo || processoPesquisado) : false;
     if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
     return { processo: processo || processoPesquisado, jaIncluido: false, concluido };
   } catch (erro) {

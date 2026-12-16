@@ -74,6 +74,54 @@ test('anexo existente para o RG não abre formulário nem salva duplicado', asyn
   assert.deepEqual(removidas, [99]);
 });
 
+test('após o Anexo, conclui com Salvar e fecha a aba somente com a confirmação', async () => {
+  const respostas = [
+    [{ result: { ok: true } }],
+    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }],
+    [{ result: { ok: true, processo } }],
+    [],
+    [],
+    [{ result: { ok: true, acao: 'reabrir' } }],
+    [],
+    [{ result: { ok: true, acao: 'incluir' } }],
+    [{ result: { ok: true } }],
+    [],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true, processo } }],
+    [{ result: { ok: true, concluirEnviado: true, salvarEnviado: false } }],
+    [{ result: { ok: true, concluirEnviado: true, salvarEnviado: true } }],
+    [{ result: { ok: true, concluido: true, concluirEnviado: true, salvarEnviado: true } }],
+  ];
+  const { chamadas, removidas, executar } = harness(respostas);
+  const resultado = await executar({ ...payload, concluir: true });
+  assert.equal(resultado.concluido, true);
+  assert.equal(chamadas.length, 19);
+  assert.equal(chamadas[16].args[0].processo, processo);
+  assert.match(chamadas[16].func.toString(), /Somente concluir/);
+  assert.deepEqual(removidas, [99]);
+  assert.equal(respostas.length, 0);
+});
+
+test('falha na conclusão mantém a aba aberta para conferência', async () => {
+  const respostas = [
+    [{ result: { ok: true } }],
+    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }],
+    [{ result: { ok: true, processo } }],
+    [{ result: { ok: true } }],
+    [{ result: { ok: true, concluirEnviado: true } }],
+    [{ result: { ok: false, error: 'A tela de conclusão mostrou um processo diferente; nada foi salvo.' } }],
+  ];
+  const { removidas, executar } = harness(respostas);
+  const resultado = await executar({ ...payload, concluir: true });
+  assert.equal(resultado.jaIncluido, true);
+  assert.equal(resultado.concluido, false);
+  assert.deepEqual(removidas, []);
+});
+
 test('reconhece processo no formato antigo SEI-35/063/001223/2019 e reabre', async () => {
   const antigo = 'SEI-35/063/001223/2019';
   const respostas = [
