@@ -214,6 +214,16 @@ async function certSeiAbrirFormulario(tabId) {
             const antes = location.href;
             setTimeout(() => {
               try {
+                // Se a tela de tipos ou o formulário já abriu em qualquer quadro, não navega:
+                // refazer a abertura aqui apagaria o documento que está sendo preenchido.
+                const aberta = (w) => {
+                  try {
+                    if (/documento_escolher_tipo|documento_receber/i.test(String(w.location.href))) return true;
+                    for (let i = 0; i < w.frames.length; i += 1) if (aberta(w.frames[i])) return true;
+                  } catch (_) {}
+                  return false;
+                };
+                if (aberta(window.top)) return;
                 const frame = nome && window.top.document.querySelector(`iframe[name="${nome}"]`);
                 if (frame) {
                   const atual = String(frame.contentWindow.location.href);
@@ -335,113 +345,160 @@ function certSeiPaginaEscolherExterno(tentativa) {
   return null;
 }
 
-async function certSeiPreencherEAnexar(tabId, payload) {
-  const limite = Date.now() + 20000;
-  let resultado = null;
-  while (Date.now() < limite) {
-    resultado = await certSeiPreencherUmaVez(tabId, payload);
-    if (resultado?.ok || (resultado && !resultado.aguardar)) break;
-    await certSeiEspera(700);
-  }
-  if (!resultado?.ok) throw new Error(resultado?.error || "Não consegui preencher o documento externo.");
-}
-
-async function certSeiPreencherUmaVez(tabId, payload) {
-  const respostas = await certSeiExecutar(tabId, (dados) => {
-    try {
-      if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) return null;
-      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-      const disparar = (el) => {
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-      };
-      const preencher = (el, valor) => {
-        if (!el) return false;
-        el.focus();
-        el.value = valor;
-        disparar(el);
-        return true;
-      };
-      const selecionarTexto = (select, predicado) => {
-        const opcao = [...select.options].find((item) => predicado(norm(item.textContent)));
-        if (!opcao) return false;
-        select.value = opcao.value;
-        disparar(select);
-        return true;
-      };
-      // Localiza o campo pelo identificador conhecido ou, se o SEI usar outro, pelo rótulo visível.
-      const campo = (seletores, rotulo, tipoCampo) => {
-        const direto = document.querySelector(seletores);
-        if (direto) return direto;
-        const label = [...document.querySelectorAll("label")].find((el) => rotulo.test(norm(el.textContent)));
-        if (!label) return null;
+// Roda na tela "Registrar Documento Externo". Não é destrutiva: só mexe no campo que
+// ainda está diferente do esperado, porque regravar um campo já certo faz o SEI
+// refazer partes do formulário e apagar o que tinha sido preenchido.
+function certSeiPaginaPreencher(dados) {
+  try {
+    if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) return null;
+    const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    const evento = (el, tipos) => { for (const tipo of tipos) el.dispatchEvent(new Event(tipo, { bubbles: true })); };
+    const todos = (seletores) => { try { return [...document.querySelectorAll(seletores)]; } catch (_) { return []; } };
+    // Campos pelo identificador conhecido e também pelo rótulo visível.
+    const porRotulo = (rotulo, tipoCampo) => {
+      const achados = [];
+      for (const label of todos("label").filter((el) => rotulo.test(norm(el.textContent)))) {
         const alvo = label.htmlFor && document.getElementById(label.htmlFor);
-        if (alvo?.matches?.(tipoCampo)) return alvo;
+        if (alvo?.matches?.(tipoCampo)) achados.push(alvo);
         for (let irmao = label.nextElementSibling; irmao; irmao = irmao.nextElementSibling) {
           if (irmao.matches?.("label")) break;
-          if (irmao.matches?.(tipoCampo)) return irmao;
+          if (irmao.matches?.(tipoCampo)) { achados.push(irmao); break; }
           const interno = irmao.querySelector?.(tipoCampo);
-          if (interno) return interno;
+          if (interno) { achados.push(interno); break; }
         }
-        return label.parentElement?.querySelector?.(tipoCampo) || null;
-      };
-      const texto = "input[type=text], input:not([type])";
-      const tipo = campo("#selSerie, #selTipoDocumento, select[name*=TipoDocumento i], select[id*=TipoDocumento i]", /^tipo do documento:?$/, "select");
-      if (!tipo || !selecionarTexto(tipo, (texto) => texto === "anexo")) return { ok: false, error: "Não consegui escolher o tipo Anexo." };
-
-      const hoje = new Date();
-      const data = `${String(hoje.getDate()).padStart(2, "0")}/${String(hoje.getMonth() + 1).padStart(2, "0")}/${hoje.getFullYear()}`;
-      if (!preencher(campo("#txtDataElaboracao, #txtDataDocumento, input[name*=DataDocumento i], input[id*=DataDocumento i]", /^data do documento:?$/, texto), data)) {
-        return { ok: false, error: "Não encontrei a Data do Documento." };
+        const doPai = label.parentElement?.querySelector?.(tipoCampo);
+        if (doPai) achados.push(doPai);
       }
-      const nomeArvore = campo("#txtNomeArvore, input[name*=NomeArvore i], input[id*=NomeArvore i]", /^nome na arvore:?$/, texto);
-      if (!preencher(nomeArvore, dados.rg)) {
-        return { ok: false, error: "Não encontrei o campo Nome na Árvore." };
-      }
+      return achados;
+    };
+    const candidatos = (seletores, rotulo, tipoCampo) => [...new Set([...todos(seletores), ...porRotulo(rotulo, tipoCampo)])];
+    const pendentes = [];
+    const escolher = (select, predicado) => {
+      const atual = select.options[select.selectedIndex];
+      if (atual && predicado(norm(atual.textContent))) return true;
+      const opcao = [...select.options].find((item) => predicado(norm(item.textContent)));
+      if (!opcao) return false;
+      select.value = opcao.value;
+      opcao.selected = true;
+      evento(select, ["change"]);
+      return false;
+    };
+    const escrever = (el, valor) => {
+      if (String(el.value || "").trim() === valor) return true;
+      el.focus?.();
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
+      if (setter) setter.call(el, valor); else el.value = valor;
+      evento(el, ["input", "change", "blur"]);
+      return false;
+    };
+    const marcar = (radio) => {
+      if (radio.checked) return true;
+      radio.click();
+      if (!radio.checked) { radio.checked = true; evento(radio, ["change"]); }
+      return false;
+    };
 
-      const radioPorTexto = (expressao, seletores) => {
-        const direto = document.querySelector(seletores);
-        if (direto) return direto;
-        const labels = [...document.querySelectorAll("label")];
-        const label = labels.find((el) => expressao.test(norm(el.textContent)));
-        if (label) return (label.htmlFor && document.getElementById(label.htmlFor)) || label.querySelector("input[type=radio]");
-        return [...document.querySelectorAll("input[type=radio]")].find((radio) => expressao.test(norm(radio.parentElement?.textContent)));
-      };
-      const nato = radioPorTexto(/^nato-?digital$/, "#optNatoDigital, #rdoNatoDigital, input[name*=Formato i][value=N]");
-      if (!nato) return { ok: false, error: "Não encontrei o formato Nato-digital." };
-      if (!nato.checked) { nato.click(); nato.checked = true; disparar(nato); }
-      const restrito = radioPorTexto(/^restrito$/, "#optRestrito, #rdoRestrito, input[name*=NivelAcesso i][value=R]");
-      if (!restrito) return { ok: false, error: "Não encontrei o nível de acesso Restrito." };
-      if (!restrito.checked) { restrito.click(); restrito.checked = true; disparar(restrito); }
+    // Tipo do Documento: entre os campos possíveis, vale o que tem a opção "Anexo".
+    const ehAnexo = (t) => t === "anexo";
+    const tipos = candidatos("#selSerie, #selTipoDocumento, select[name*=Serie i], select[id*=Serie i], select[name*=TipoDocumento i], select[id*=TipoDocumento i]", /^tipo do documento:?$/, "select");
+    const tipo = tipos.find((s) => [...s.options].some((o) => ehAnexo(norm(o.textContent))));
+    if (!tipo) pendentes.push(tipos.length ? "a opção Anexo não apareceu em Tipo do Documento" : "não encontrei o campo Tipo do Documento");
+    else if (!escolher(tipo, ehAnexo)) pendentes.push("selecionando Anexo em Tipo do Documento");
 
-      // A lista de hipóteses pode chegar um instante depois de marcar Restrito.
-      const hipotese = campo("#selHipoteseLegal, select[name*=HipoteseLegal i], select[id*=HipoteseLegal i]", /^hipotese legal:?$/, "select");
-      const art26 = (t) => /controle interno/.test(t) && /art\. 26/.test(t) && /10\.180\/2001/.test(t);
-      if (!hipotese || !selecionarTexto(hipotese, art26)) {
-        return { ok: false, aguardar: true, error: "Não encontrei Controle Interno (Art. 26, § 3º, da Lei nº 10.180/2001)." };
-      }
-      // Confere tudo antes de anexar: nada é enviado com campo divergente.
-      if (norm(tipo.options[tipo.selectedIndex]?.textContent) !== "anexo") return { ok: false, error: "O tipo Anexo não ficou selecionado." };
-      if (String(nomeArvore.value).trim() !== dados.rg) return { ok: false, error: "O RG não ficou no campo Nome na Árvore." };
-      if (!nato.checked || !restrito.checked) return { ok: false, error: "Nato-digital ou Restrito não ficou marcado." };
-      if (!art26(norm(hipotese.options[hipotese.selectedIndex]?.textContent))) return { ok: false, error: "A hipótese legal do Art. 26 não ficou selecionada." };
+    const texto = "input[type=text], input:not([type])";
+    const hoje = new Date();
+    const data = `${String(hoje.getDate()).padStart(2, "0")}/${String(hoje.getMonth() + 1).padStart(2, "0")}/${hoje.getFullYear()}`;
+    const campoData = candidatos("#txtDataElaboracao, #txtDataDocumento, input[name*=DataElaboracao i], input[name*=DataDocumento i], input[id*=DataDocumento i]", /^data do documento:?$/, texto)[0];
+    if (!campoData) pendentes.push("não encontrei o campo Data do Documento");
+    else if (!escrever(campoData, data)) pendentes.push("preenchendo a Data do Documento");
 
-      const entrada = [...document.querySelectorAll("input[type=file]")].find((el) => /pdf/i.test(el.accept || "")) || document.querySelector("input[type=file]");
-      if (!entrada) return { ok: false, error: "Não encontrei o campo Anexar Arquivo." };
-      const binario = atob(dados.base64);
-      const bytes = new Uint8Array(binario.length);
-      for (let i = 0; i < binario.length; i += 1) bytes[i] = binario.charCodeAt(i);
-      const arquivo = new File([bytes], dados.nomeArquivo, { type: "application/pdf", lastModified: Date.now() });
-      const transferencia = new DataTransfer();
-      transferencia.items.add(arquivo);
-      entrada.files = transferencia.files;
-      disparar(entrada);
-      return { ok: true };
-    } catch (erro) {
-      return { ok: false, error: String(erro?.message || erro) };
+    const campoNome = candidatos("#txtNomeArvore, input[name*=NomeArvore i], input[id*=NomeArvore i]", /^nome na arvore:?$/, texto)[0];
+    if (!campoNome) pendentes.push("não encontrei o campo Nome na Árvore");
+    else if (!escrever(campoNome, dados.rg)) pendentes.push("digitando o RG em Nome na Árvore");
+
+    const radio = (expressao, seletores) => {
+      const direto = todos(seletores)[0];
+      if (direto) return direto;
+      const label = todos("label").find((el) => expressao.test(norm(el.textContent)));
+      const doLabel = label && ((label.htmlFor && document.getElementById(label.htmlFor)) || label.querySelector("input[type=radio]"));
+      if (doLabel) return doLabel;
+      return todos("input[type=radio]").find((r) => expressao.test(norm(r.parentElement?.textContent)) || expressao.test(norm(r.nextSibling?.textContent)));
+    };
+    const nato = radio(/^nato-?digital$/, "#optNato, #optNatoDigital, #rdoNatoDigital, input[name*=Formato i][value=N]");
+    if (!nato) pendentes.push("não encontrei o formato Nato-digital");
+    else if (!marcar(nato)) pendentes.push("marcando Nato-digital");
+
+    const restrito = radio(/^restrito$/, "#optRestrito, #rdoRestrito, input[name*=NivelAcesso i][value=R]");
+    if (!restrito) pendentes.push("não encontrei o nível de acesso Restrito");
+    else if (!marcar(restrito)) pendentes.push("marcando o nível de acesso Restrito");
+    else {
+      // A lista de hipóteses só chega depois que o SEI processa o Restrito.
+      const art26 = (t) => /controle interno/.test(t) && /art\. ?26/.test(t);
+      const hipoteses = candidatos("#selHipoteseLegal, select[name*=HipoteseLegal i], select[id*=HipoteseLegal i]", /^hipotese legal:?$/, "select");
+      const hipotese = hipoteses.find((s) => [...s.options].some((o) => art26(norm(o.textContent))));
+      if (!hipotese) pendentes.push("a hipótese Controle Interno (Art. 26) ainda não apareceu na lista");
+      else if (!escolher(hipotese, art26)) pendentes.push("selecionando Controle Interno (Art. 26)");
     }
-  }, [payload]).catch(() => []);
-  return respostas.find((item) => item.ok) || respostas.find((item) => item.error) || { ok: false, aguardar: true, error: "A tela Registrar Documento Externo não respondeu." };
+    return pendentes.length ? { pendente: pendentes.join("; ") } : { pronto: true };
+  } catch (erro) {
+    return { pendente: `erro ao preencher: ${String(erro?.message || erro)}` };
+  }
+}
+
+// Coloca o PDF no campo Anexar Arquivo, uma única vez por formulário.
+function certSeiPaginaAnexarArquivo(dados) {
+  try {
+    if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) return null;
+    if (window.__certSeiArquivoEnviado === dados.nomeArquivo) return { ok: true, repetido: true };
+    const entrada = [...document.querySelectorAll("input[type=file]")].find((el) => /pdf/i.test(el.accept || "")) || document.querySelector("input[type=file]");
+    if (!entrada) return { ok: false, error: "Não encontrei o campo Anexar Arquivo." };
+    const binario = atob(dados.base64);
+    const bytes = new Uint8Array(binario.length);
+    for (let i = 0; i < binario.length; i += 1) bytes[i] = binario.charCodeAt(i);
+    const arquivo = new File([bytes], dados.nomeArquivo, { type: "application/pdf", lastModified: Date.now() });
+    const transferencia = new DataTransfer();
+    transferencia.items.add(arquivo);
+    entrada.files = transferencia.files;
+    window.__certSeiArquivoEnviado = dados.nomeArquivo;
+    entrada.dispatchEvent(new Event("input", { bubbles: true }));
+    entrada.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true };
+  } catch (erro) {
+    return { ok: false, error: String(erro?.message || erro) };
+  }
+}
+
+async function certSeiPreencherEAnexar(tabId, payload) {
+  // Os campos precisam ficar certos em duas leituras seguidas: o SEI refaz partes do
+  // formulário depois de cada escolha e pode apagar o que acabou de ser preenchido.
+  const limite = Date.now() + 60000;
+  let estaveis = 0;
+  let pendente = "";
+  let semTela = 0;
+  let viuTela = false;
+  while (Date.now() < limite) {
+    const respostas = await certSeiExecutar(tabId, certSeiPaginaPreencher, [{ rg: payload.rg }]).catch(() => []);
+    if (!respostas.length) {
+      semTela += 1;
+      // ~12 s sem o formulário: a tela foi trocada e não adianta continuar esperando.
+      if (viuTela && semTela >= 20) throw new Error(`A tela Registrar Documento Externo saiu antes de terminar o preenchimento${pendente ? ` (parou em: ${pendente})` : ""}. Nada foi salvo.`);
+      estaveis = 0;
+    } else {
+      viuTela = true;
+      semTela = 0;
+      if (respostas.some((item) => item.pronto)) estaveis += 1;
+      else { estaveis = 0; pendente = respostas.find((item) => item.pendente)?.pendente || pendente; }
+      if (estaveis >= 2) break;
+    }
+    await certSeiEspera(600);
+  }
+  if (estaveis < 2) {
+    throw new Error(viuTela
+      ? `Não consegui preencher Registrar Documento Externo: ${pendente || "os campos não ficaram preenchidos"}. Nada foi salvo.`
+      : "A tela Registrar Documento Externo não respondeu. Nada foi salvo.");
+  }
+  const anexos = await certSeiExecutar(tabId, certSeiPaginaAnexarArquivo, [{ base64: payload.base64, nomeArquivo: payload.nomeArquivo }]).catch(() => []);
+  if (!anexos.some((item) => item.ok)) throw new Error(anexos.find((item) => item.error)?.error || "Não consegui anexar o PDF em Registrar Documento Externo.");
 }
 
 async function certSeiAguardarAnexo(tabId, nomeArquivo) {

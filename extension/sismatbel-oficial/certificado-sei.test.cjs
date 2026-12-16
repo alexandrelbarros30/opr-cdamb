@@ -51,7 +51,10 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
     [], // formulário ainda não aberto
     [{ result: { ok: true } }], // externo
     [{ result: { ok: true } }], // formulário
-    [{ result: { ok: true } }], // campos + arquivo
+    [{ result: { pendente: 'selecionando Anexo em Tipo do Documento' } }], // campos ainda sendo preenchidos
+    [{ result: { pronto: true } }], // campos conferidos
+    [{ result: { pronto: true } }], // campos continuam certos
+    [{ result: { ok: true } }], // arquivo
     [{ result: { ok: true } }], // PDF confirmado na lista
     [{ result: { ok: true } }], // Salvar
     [{ result: { ok: true, processo } }], // Anexo confirmado na árvore
@@ -59,11 +62,11 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
   const { chamadas, removidas, eventos, executar } = harness(respostas);
   const resultado = await executar(payload);
   assert.equal(resultado.jaIncluido, false);
-  assert.equal(chamadas.length, 16);
+  assert.equal(chamadas.length, 19);
   assert.deepEqual(eventos.slice(0, 2), ['registrar-alertas', 'duplicar:true']);
   assert.equal(eventos.at(-1), 'encerrar-alertas');
-  assert.match(chamadas[13].func.toString(), /Lista de Anexos/);
-  assert.match(chamadas[14].func.toString(), /Salvar/);
+  assert.match(chamadas[16].func.toString(), /Lista de Anexos/);
+  assert.match(chamadas[17].func.toString(), /Salvar/);
   assert.deepEqual(removidas, [99]);
   assert.equal(respostas.length, 0);
 });
@@ -96,6 +99,8 @@ test('após o Anexo, conclui com Salvar e fecha a aba somente com a confirmaçã
     [],
     [{ result: { ok: true } }],
     [{ result: { ok: true } }],
+    [{ result: { pronto: true } }],
+    [{ result: { pronto: true } }],
     [{ result: { ok: true } }],
     [{ result: { ok: true } }],
     [{ result: { ok: true } }],
@@ -107,9 +112,9 @@ test('após o Anexo, conclui com Salvar e fecha a aba somente com a confirmaçã
   const { chamadas, removidas, executar } = harness(respostas);
   const resultado = await executar({ ...payload, concluir: true });
   assert.equal(resultado.concluido, true);
-  assert.equal(chamadas.length, 19);
-  assert.equal(chamadas[16].args[0].processo, processo);
-  assert.match(chamadas[16].func.toString(), /Somente concluir/);
+  assert.equal(chamadas.length, 21);
+  assert.equal(chamadas[18].args[0].processo, processo);
+  assert.match(chamadas[18].func.toString(), /Somente concluir/);
   assert.deepEqual(removidas, [99]);
   assert.equal(respostas.length, 0);
 });
@@ -143,6 +148,8 @@ test('reconhece processo no formato antigo SEI-35/063/001223/2019 e reabre', asy
     [{ result: { ok: true, acao: 'incluir' } }],
     [{ result: { ok: true } }],
     [{ result: { ok: true } }],
+    [{ result: { pronto: true } }],
+    [{ result: { pronto: true } }],
     [{ result: { ok: true } }],
     [{ result: { ok: true } }],
     [{ result: { ok: true } }],
@@ -152,4 +159,21 @@ test('reconhece processo no formato antigo SEI-35/063/001223/2019 e reabre', asy
   const resultado = await executar(payload);
   assert.equal(resultado.processo, antigo);
   assert.match(chamadas[2].func.toString(), /\\d\{2,7\}/);
+});
+
+test('campos que não ficam preenchidos geram erro com a etapa e não anexam nem salvam', async () => {
+  const respostas = [
+    [{ result: { ok: true } }],
+    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }],
+    [{ result: { ok: true, processo } }],
+    [],
+    [{ result: { ok: true } }], // tela de tipos já aberta
+    [{ result: { ok: true } }], // formulário aberto
+    [{ result: { pendente: 'digitando o RG em Nome na Árvore' } }],
+    ...Array.from({ length: 25 }, () => []), // o formulário sumiu
+  ];
+  const { chamadas, removidas, executar } = harness(respostas);
+  await assert.rejects(executar(payload), /saiu antes de terminar o preenchimento \(parou em: digitando o RG em Nome na Árvore\)/);
+  assert.ok(!chamadas.some((c) => /Lista de Anexos/.test(c.func.toString())));
+  assert.deepEqual(removidas, []);
 });
