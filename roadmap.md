@@ -1,5 +1,7 @@
 # Relatório de trocas de munição
 
+- [ ] Incluir a lista retroativa com datas originais e Alexandre Lourenço Barros, devoluções em branco, sem mudar o visual; verificar totais, filtros, Excel e impressão.
+
 - [x] Guardar novos termos sem duplicar reimpressões, com operador e dados da troca; dois downloads e um registro verificados, teste removido.
 - [x] Consolidar 2.323 linhas de histórico e 139 linhas de monitoramento como evidências anteriores, sem inventar confirmações.
 - [x] Criar relatório administrativo com filtros, resumo, detalhes, operadores, Excel e impressão A4 com logo oficial.
