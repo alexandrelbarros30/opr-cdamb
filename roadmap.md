@@ -1,6 +1,6 @@
 # Relatório de trocas de munição
 
-- [ ] Incluir a lista retroativa com datas originais e Alexandre Lourenço Barros, devoluções em branco, sem mudar o visual; verificar totais, filtros, Excel e impressão.
+- [x] Incluir a lista retroativa: 675 linhas/675 RGs, 33.750 entregues, 30/11–15/12/2026, Alexandre Lourenço Barros, devoluções NULL. Assinatura da lista igual ao original; relatório, RG, Excel de 675 linhas e impressão com logo oficial verificados no navegador; 55 testes aprovados. Impressão física não testada.
 
 - [x] Guardar novos termos sem duplicar reimpressões, com operador e dados da troca; dois downloads e um registro verificados, teste removido.
 - [x] Consolidar 2.323 linhas de histórico e 139 linhas de monitoramento como evidências anteriores, sem inventar confirmações.

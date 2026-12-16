@@ -23,7 +23,7 @@ export type ResumoMunicao = {
   total: number; termos: number; militares: number; entregues: number; devolvidas: number | null; evidencias: number;
   primeiro: string | null; ultimo: string | null;
   meses: { mes: string; total: number }[];
-  operadores: { operador_id: string; operador: string; operador_rg: string; termos: number; militares: number; entregues: number; devolvidas: number }[];
+  operadores: { operador_id: string; operador: string; operador_rg: string; termos: number; militares: number; entregues: number; devolvidas: number | null }[];
   opcoes: { operador_id: string; operador: string }[];
 };
 export const filtrosMunicaoSchema = z.object({
