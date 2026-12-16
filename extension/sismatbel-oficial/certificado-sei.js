@@ -17,6 +17,27 @@ function certSeiTexto(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 }
 
+const CERT_SEI_ALERTAS_ID = "certificado-sei-alertas";
+
+async function certSeiPrepararAlertas() {
+  // O script entra antes dos scripts do SEI nas páginas da aba duplicada. Assim,
+  // até um alerta emitido logo após uma navegação recebe OK sem bloquear o fluxo.
+  await chrome.scripting.unregisterContentScripts({ ids: [CERT_SEI_ALERTAS_ID] }).catch(() => {});
+  await chrome.scripting.registerContentScripts([{
+    id: CERT_SEI_ALERTAS_ID,
+    matches: ["https://sei.rj.gov.br/*"],
+    js: ["certificado-alertas.js"],
+    allFrames: true,
+    runAt: "document_start",
+    world: "MAIN",
+    persistAcrossSessions: false,
+  }]);
+}
+
+async function certSeiEncerrarAlertas() {
+  await chrome.scripting.unregisterContentScripts({ ids: [CERT_SEI_ALERTAS_ID] }).catch(() => {});
+}
+
 async function certSeiPrincipal(tabId, func, args = []) {
   const respostas = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", args, func });
   return respostas?.[0]?.result ?? null;
@@ -542,9 +563,11 @@ async function anexarCertificadoSei(payload) {
   });
   if (!origem?.id) throw new Error("Abra o SEI no Chrome e faça login antes de anexar os certificados.");
 
-  const tab = await chrome.tabs.duplicate(origem.id);
-  if (!tab.id) throw new Error("Não consegui abrir a aba de trabalho do SEI.");
+  await certSeiPrepararAlertas();
+  let tab;
   try {
+    tab = await chrome.tabs.duplicate(origem.id);
+    if (!tab.id) throw new Error("Não consegui abrir a aba de trabalho do SEI.");
     const inicio = Date.now();
     while (Date.now() - inicio < 30000) {
       const atual = await chrome.tabs.get(tab.id).catch(() => null);
@@ -568,6 +591,9 @@ async function anexarCertificadoSei(payload) {
   } catch (erro) {
     // Em caso de erro a aba fica aberta para o operador conferir a etapa exata.
     throw new Error(erro?.message || "Não foi possível anexar o certificado.");
+  } finally {
+    // Fora da automação, o SEI volta a apresentar todos os alertas normalmente.
+    await certSeiEncerrarAlertas();
   }
 }
 

@@ -8,14 +8,20 @@ const source = readFileSync(`${__dirname}/certificado-sei.js`, 'utf8');
 function harness(respostas) {
   const chamadas = [];
   const removidas = [];
+  const eventos = [];
+  let alertasAtivos = false;
   const chrome = {
     tabs: {
       query: async () => [{ id: 1, active: true, url: 'https://sei.rj.gov.br/sei/controlador.php?acao=home' }],
-      duplicate: async () => ({ id: 99 }),
+      duplicate: async () => { eventos.push(`duplicar:${alertasAtivos}`); return { id: 99 }; },
       get: async () => ({ id: 99, status: 'complete' }),
       remove: async (id) => { removidas.push(id); },
     },
     scripting: {
+      registerContentScripts: async () => { alertasAtivos = true; eventos.push('registrar-alertas'); },
+      unregisterContentScripts: async () => {
+        if (alertasAtivos) { alertasAtivos = false; eventos.push('encerrar-alertas'); }
+      },
       executeScript: async (comando) => {
         chamadas.push(comando);
         assert.ok(respostas.length, 'a automação executou uma etapa além do esperado');
@@ -25,7 +31,7 @@ function harness(respostas) {
   };
   const contexto = vm.createContext({ chrome, URL, setTimeout, clearTimeout });
   vm.runInContext(`${source}\nglobalThis.executarTeste = anexarCertificadoSei;`, contexto);
-  return { chamadas, removidas, executar: contexto.executarTeste };
+  return { chamadas, removidas, eventos, executar: contexto.executarTeste };
 }
 
 const payload = { rg: '101540', autorizacao: '45440879', base64: 'JVBERi0xLjQ=' };
@@ -50,10 +56,12 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
     [{ result: { ok: true } }], // Salvar
     [{ result: { ok: true, processo } }], // Anexo confirmado na árvore
   ];
-  const { chamadas, removidas, executar } = harness(respostas);
+  const { chamadas, removidas, eventos, executar } = harness(respostas);
   const resultado = await executar(payload);
   assert.equal(resultado.jaIncluido, false);
   assert.equal(chamadas.length, 16);
+  assert.deepEqual(eventos.slice(0, 2), ['registrar-alertas', 'duplicar:true']);
+  assert.equal(eventos.at(-1), 'encerrar-alertas');
   assert.match(chamadas[13].func.toString(), /Lista de Anexos/);
   assert.match(chamadas[14].func.toString(), /Salvar/);
   assert.deepEqual(removidas, [99]);

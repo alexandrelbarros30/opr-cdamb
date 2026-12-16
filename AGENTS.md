@@ -36,4 +36,4 @@
 - SEI process regexes accept SEI-35/063/001223/2019 and SEI-350034/003342/2022; old-only matching stalled attachments.
 - The SiGA logo is the CDN pointer src/assets/siga-logo.png.asset.json and the tab icon is public/favicon.png cropped from the same artwork; replace both together so the brand never diverges.
 - Munition: aggregate in SQL, export bounded batches, register owner/day/data-unique terms before download; legacy evidence never counts as exchanges.
-- Certificate SEI: post-search only; Externo; after confirmed RG attachment, Somente concluir/Salvar; close on completion.
+- Certificate SEI: post-search; Externo; auto-OK 'já está aberto'; confirmed RG > Somente concluir/Salvar > close on completion.
