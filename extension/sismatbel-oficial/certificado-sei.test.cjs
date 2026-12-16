@@ -14,10 +14,9 @@ function harness(respostas) {
     tabs: {
       query: async () => [{ id: 1, active: true, url: 'https://sei.rj.gov.br/sei/controlador.php?acao=home' }],
       duplicate: async () => { eventos.push(`duplicar:${alertasAtivos}`); return { id: 99 }; },
-      get: async () => ({ id: 99, status: 'complete', url: 'https://sei.rj.gov.br/sei/controlador.php' }),
+      get: async () => ({ id: 99, status: 'complete' }),
       remove: async (id) => { removidas.push(id); },
     },
-    webNavigation: { getAllFrames: async () => [{ frameId: 0, url: 'https://sei.rj.gov.br/sei/controlador.php' }] },
     scripting: {
       registerContentScripts: async () => { alertasAtivos = true; eventos.push('registrar-alertas'); },
       unregisterContentScripts: async () => {
@@ -26,9 +25,7 @@ function harness(respostas) {
       executeScript: async (comando) => {
         chamadas.push(comando);
         assert.ok(respostas.length, 'a automação executou uma etapa além do esperado');
-        const resposta = respostas.shift();
-        // executeScript responde por quadro mesmo quando a função devolve null.
-        return resposta.length ? resposta : [{ result: null }];
+        return respostas.shift();
       },
     },
   };

@@ -20,15 +20,15 @@ export type LinhaRelatorio = {
   fonte: string; situacao: string; automacao: string; detalhe: string;
 };
 export type ResumoMunicao = {
-  total: number; termos: number; militares: number; entregues: number; devolvidas: number | null; evidencias: number;
+  total: number; termos: number; militares: number; entregues: number; devolvidas: number; evidencias: number;
   primeiro: string | null; ultimo: string | null;
   meses: { mes: string; total: number }[];
-  operadores: { operador_id: string; operador: string; operador_rg: string; termos: number; militares: number; entregues: number; devolvidas: number | null }[];
+  operadores: { operador_id: string; operador: string; operador_rg: string; termos: number; militares: number; entregues: number; devolvidas: number }[];
   opcoes: { operador_id: string; operador: string }[];
 };
 export const filtrosMunicaoSchema = z.object({
   de: z.string().default(""), ate: z.string().default(""), q: z.string().trim().max(200).default("").transform((q) => /^[\d.\s-]+$/.test(q) ? q.replace(/\D/g, "") : q.replace(/[\\%_",()]/g, " ").trim()),
-  operador: z.string().default(""), fonte: z.enum(["", "termo", "historico", "monitor", "importacao"]).default(""),
+  operador: z.string().default(""), fonte: z.enum(["", "termo", "historico", "monitor"]).default(""),
   pagina: z.number().int().min(1).default(1),
   exportar: z.boolean().default(false),
 }).superRefine((v, ctx) => {
@@ -42,8 +42,6 @@ export type FiltrosMunicao = z.infer<typeof filtrosMunicaoSchema>;
 export function limitesPeriodo(de: string, ate: string) {
   return { de: de ? `${de}T00:00:00-03:00` : null, ate: ate ? new Date(Date.parse(`${ate}T00:00:00-03:00`) + 86400000).toISOString() : null };
 }
-export const dataRelatorio = (d: string, fonte?: string) => fonte === "importacao" ? new Date(d).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
-export const quantidadeRelatorio = (qtd: number | null) => qtd === null ? "" : qtd.toLocaleString("pt-BR");
-export const fonteRelatorio = (fonte: string) => fonte === "importacao" ? "Lista retroativa" : fonte === "monitor" ? "Monitoramento" : fonte === "historico" ? "Histórico" : "Termo";
-export const materialRelatorio = (lote: string | null, qtd: number | null) => lote || qtd !== null ? `${lote || "Lote não registrado"} · ${qtd === null ? "quantidade não registrada" : `${qtd} un.`}` : "";
-export const criteriosRelatorio = "Totais de troca incluem termos gerados no SiGA e trocas da lista retroativa fornecida pelo administrador, identificadas separadamente. A lista conserva as datas originais, sem horário, e usa o operador indicado pelo administrador. Devoluções não informadas ficam em branco; os totais de devolução somam somente quantidades conhecidas. Esses registros não comprovam impressão física ou entrega presencial. Consultas, cadastros e impressões anteriores são evidências separadas e podem se repetir entre execuções. No monitoramento, a data é a última atualização do quadro disponível; quadros substituídos não são reconstruídos. Reimpressões idênticas no mesmo dia não somam novos termos. O período coberto começa no primeiro registro disponível, não necessariamente no primeiro dia de operação.";
+export const dataRelatorio = (d: string) => new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+export const materialRelatorio = (lote: string | null, qtd: number | null) => lote || qtd !== null ? `${lote || "Lote não registrado"} · ${qtd === null ? "quantidade não registrada" : `${qtd} un.`}` : "Não registrado";
+export const criteriosRelatorio = "Totais de troca consideram apenas termos gerados no SiGA, não a impressão física ou entrega presencial. Consultas, cadastros e impressões anteriores são evidências separadas e podem se repetir entre execuções. No monitoramento, a data é a última atualização do quadro disponível; quadros substituídos não são reconstruídos. Reimpressões idênticas no mesmo dia não somam novos termos. O período coberto começa no primeiro registro disponível, não necessariamente no primeiro dia de operação.";

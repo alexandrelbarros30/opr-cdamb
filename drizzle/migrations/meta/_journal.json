@@ -64,13 +64,6 @@
       "when": 1797370336207,
       "tag": "0008_otimizar_acesso_termos_municao",
       "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1797432201068,
-      "tag": "0009_lista_retroativa_municao",
-      "breakpoints": true
     }
   ]
 }

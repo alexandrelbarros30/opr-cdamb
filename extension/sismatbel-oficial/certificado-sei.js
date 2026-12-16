@@ -4,39 +4,12 @@ const CERT_SEI_HOST = "sei.rj.gov.br";
 const certSeiEspera = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function certSeiExecutar(tabId, func, args = []) {
-  const tab = await chrome.tabs.get(tabId);
-  const url = new URL(tab.url || "");
-  if (url.hostname !== CERT_SEI_HOST || !["http:", "https:"].includes(url.protocol)) {
-    throw new Error("A aba de trabalho não está no SEI. Confira a aba antes de tentar novamente.");
-  }
-  // Reconsulta a cada leitura: frames podem navegar depois de salvar um documento.
-  // Um PDF ou frame externo nunca deve impedir a leitura da árvore do próprio SEI.
-  const frames = await chrome.webNavigation.getAllFrames({ tabId });
-  const ids = [...new Set((frames || []).filter((frame) => {
-    try { return new URL(frame.url).origin === url.origin; }
-    catch { return false; }
-  }).map((frame) => frame.frameId))];
-  if (!ids.includes(0)) ids.unshift(0);
-  const leituras = await Promise.all(ids.map(async (frameId) => {
-    try {
-      const respostas = await chrome.scripting.executeScript({
-        target: { tabId, frameIds: [frameId] }, world: "MAIN", args, func,
-      });
-      return { respostas };
-    } catch (erro) {
-      // Um quadro pode desaparecer ou mudar de origem entre a listagem e a execução.
-      // Sua falha não descarta respostas válidas de outros quadros.
-      return { erro };
-    }
-  }));
-  const respostas = leituras.flatMap((leitura) => leitura.respostas || []);
-  if (!respostas.length) {
-    const erro = leituras.find((leitura) => leitura.erro)?.erro;
-    if (/Cannot access|permission|host/i.test(erro?.message || "")) {
-      throw new Error("O Chrome bloqueou o acesso ao SEI. Recarregue a extensão atualizada e permita o acesso a sei.rj.gov.br em Detalhes da extensão.");
-    }
-    throw new Error(erro?.message || "O SEI não respondeu à leitura. Nenhuma etapa foi confirmada.");
-  }
+  const respostas = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    world: "MAIN",
+    args,
+    func,
+  });
   return respostas.map((item) => item.result).filter(Boolean);
 }
 
@@ -52,7 +25,7 @@ async function certSeiPrepararAlertas() {
   await chrome.scripting.unregisterContentScripts({ ids: [CERT_SEI_ALERTAS_ID] }).catch(() => {});
   await chrome.scripting.registerContentScripts([{
     id: CERT_SEI_ALERTAS_ID,
-    matches: ["*://sei.rj.gov.br/*"],
+    matches: ["https://sei.rj.gov.br/*"],
     js: ["certificado-alertas.js"],
     allFrames: true,
     runAt: "document_start",

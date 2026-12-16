@@ -59,14 +59,11 @@ function ambiente({ salvarConfirma = true, processoNaTela = PROCESSO, comecarNaC
   };
   const location = { get href() { return tela === 'conclusao' ? 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_concluir' : 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar'; } };
   const context = vm.createContext({
-    window: janela, document, location, URL,
+    window: janela, document, location,
     Date: { now: () => agora },
     setTimeout: (funcao) => { funcao(); return 0; }, clearTimeout() {},
   });
-  context.chrome = {
-    tabs: { get: async () => ({ url: location.href }) },
-    webNavigation: { getAllFrames: async () => [{ frameId: 0, url: location.href }] },
-    scripting: { executeScript: async ({ func, args }) => {
+  context.chrome = { scripting: { executeScript: async ({ func, args }) => {
     context.__funcao = func.toString();
     context.__argumentos = args;
     const result = vm.runInContext(`(${context.__funcao})(...__argumentos)`, context);

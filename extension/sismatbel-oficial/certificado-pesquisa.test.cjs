@@ -30,20 +30,13 @@ function ambiente(depoisDaPesquisa) {
       querySelectorAll: () => [],
     };
   };
-  context.chrome = {
-    tabs: { get: async () => ({ url: atual.href }) },
-    webNavigation: { getAllFrames: async () => [
-      { frameId: 0, url: atual.href },
-      ...atual.quadros.map((q, i) => ({ frameId: i + 1, url: q.href })),
-    ] },
-    scripting: { executeScript: async ({ target, func, args = [] }) => {
+  context.chrome = { scripting: { executeScript: async ({ target, func, args = [] }) => {
     // A tela só troca algumas leituras depois do envio, como no SEI real.
     if (leiturasAteTrocar > 0 && --leiturasAteTrocar === 0) atual = depoisDaPesquisa(tela);
     const saida = [];
-    const id = target.frameIds?.[0] || 0;
-    const q = id ? atual.quadros[id - 1] : null;
-    quadro(q ? {} : atual.window, q?.href || atual.href, q?.texto || atual.texto, !id);
+    quadro(atual.window, atual.href, atual.texto, true);
     saida.push({ result: func(...args) });
+    if (target.allFrames) for (const q of atual.quadros) { quadro({}, q.href, q.texto, false); saida.push({ result: func(...args) }); }
     return saida;
   } } };
   vm.runInContext(source, context);

@@ -1,15 +1,11 @@
 # Relatório de trocas de munição
 
-- [x] Incluir a lista retroativa: 675 linhas/675 RGs, 33.750 entregues, 30/11–15/12/2026, Alexandre Lourenço Barros, devoluções NULL. Assinatura da lista igual ao original; relatório, RG, Excel de 675 linhas e impressão com logo oficial verificados no navegador; 55 testes aprovados. Impressão física não testada.
-
 - [x] Guardar novos termos sem duplicar reimpressões, com operador e dados da troca; dois downloads e um registro verificados, teste removido.
 - [x] Consolidar 2.323 linhas de histórico e 139 linhas de monitoramento como evidências anteriores, sem inventar confirmações.
 - [x] Criar relatório administrativo com filtros, resumo, detalhes, operadores, Excel e impressão A4 com logo oficial.
 - [x] Verificar regras, acesso, gravação, exportação e aparência no navegador; 18 testes aprovados, Excel completo com 2.462 registros, impressão A4 com logo oficial, filtros e reimpressão sem duplicidade verificados. Impressão física e operação na rede PMERJ não verificadas.
 
 # Otimização da extensão SEI
-
-- [x] Certificados 3.10.31: quadros da mesma origem consultados individualmente, falhas isoladas e nenhum retorno não confirma sucesso; domínio SEI exato em HTTP/HTTPS, sem acesso a outros sites. 116 testes da extensão e 55 do SiGA aprovados; Chrome com extensão extraída do ZIP leu árvore em iframe apesar do quadro externo bloqueado. ZIP e versão do SiGA sincronizados. SEI real depende do login do operador e não foi validado.
 
 - [x] Criar escolha entre Troca de Munição (com termo) e Acautelamento Individual (sem termo), mantendo o espelhamento; Painel, extensão e selo do SisMatBel sincronizados, 98 testes da extensão e 2 testes web aprovados, ZIP 3.10.20 baixado e conferido. Sistemas reais da PMERJ não validados neste ambiente.
 
