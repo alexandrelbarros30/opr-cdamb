@@ -23,6 +23,7 @@ import { lerArmas, lerColetes, lerMunicoes, matrizHtml, montarGuias } from "@/li
 import { carregarObices, classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
 import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
 import { autorizacaoDaArma, autorizacaoDoCertificado, certificadoEmBase64, indexarNomesCertificados, rgDoNomeCertificado } from "@/lib/certificados-sei";
+import { PainelDespachoComAnexo } from "@/components/PainelDespachoComAnexo";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
   beforeLoad: exigirAdmin,
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.10.30";
+const EXTENSAO_VERSAO = "3.10.31";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
@@ -225,7 +226,7 @@ type Linha = {
 
 type Itens = { arma: boolean; municao: boolean; colete: boolean };
 
-type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno" | "carteirinha" | "certificados";
+type TipoSessao = "gerar" | "anotar" | "apagar" | "assinatura" | "fila" | "materiais" | "interno" | "carteirinha" | "certificados" | "despachoAnexo";
 type Sessao = { tipo: TipoSessao; alvos: string[]; feitos: string[]; inicio: string; atualizado: string };
 type SessaoMonitor = Sessao & { estados: Record<string, EstadoMonitor>; atual?: string | undefined };
 const CHAVE_ESTADO = "sismatbel-automacao-estado-v1";
@@ -239,6 +240,7 @@ const NOMES_SESSAO: Record<TipoSessao, string> = {
   interno: "Incluir processos no bloco interno",
   carteirinha: "Impressão de carteirinhas (2 vias)",
   certificados: "Anexo de certificados no SEI",
+  despachoAnexo: "Despacho com anexo no SEI",
 };
 
 type ResultadoCertificado = { rg: string; autorizacao: string; arquivo: string; ok: boolean; detalhe: string };
@@ -349,11 +351,12 @@ function montarPayload(linha: Linha, itens: Itens, autorizacoes: Record<string, 
 }
 
 
-type Aba = "cadastro" | "consulta" | "certificados" | "sei" | "historico" | "extensao";
+type Aba = "cadastro" | "consulta" | "certificados" | "despachoAnexo" | "sei" | "historico" | "extensao";
 const ABAS: [Aba, string][] = [
   ["cadastro", "Cadastro"],
   ["consulta", "Consulta por RG"],
   ["certificados", "Certificados SEI"],
+  ["despachoAnexo", "Despacho com anexo"],
   ["sei", "Número do SEI"],
   ["historico", "Histórico"],
   ["extensao", "Extensão"],
@@ -390,6 +393,13 @@ function AutomacaoOficial() {
   const [concluirProcessoSei, setConcluirProcessoSei] = useState(true);
   const [problemasCertificados, setProblemasCertificados] = useState<string[]>([]);
   const [resultadosCertificados, setResultadosCertificados] = useState<ResultadoCertificado[]>([]);
+  const [executandoDespachoAnexo, setExecutandoDespachoAnexo] = useState(false);
+  const [arquivosDespachoAnexo, setArquivosDespachoAnexo] = useState<Record<string, File>>({});
+  const [rgsDespachoAnexo, setRgsDespachoAnexo] = useState("");
+  const [autorizacaoArmaDespachoAnexo, setAutorizacaoArmaDespachoAnexo] = useState(true);
+  const [concluirProcessoDespachoAnexo, setConcluirProcessoDespachoAnexo] = useState(true);
+  const [problemasDespachoAnexo, setProblemasDespachoAnexo] = useState<string[]>([]);
+  const [resultadosDespachoAnexo, setResultadosDespachoAnexo] = useState<ResultadoCertificado[]>([]);
   const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
   const [progressoConsulta, setProgressoConsulta] = useState("");
   const [filtroRg, setFiltroRg] = useState("");
@@ -806,11 +816,12 @@ function AutomacaoOficial() {
     else if (sessao.tipo === "materiais") void consultarMateriais(pendentesSessao);
     else if (sessao.tipo === "carteirinha") void imprimirCarteirinhas(pendentesSessao);
     else if (sessao.tipo === "certificados") void anexarCertificadosSei(pendentesSessao);
+    else if (sessao.tipo === "despachoAnexo") void executarDespachoComAnexo(pendentesSessao);
     else void processarFila(true);
   }
 
   const automacaoAtiva =
-    executando || consultando || consultandoMateriais || imprimindoCarteirinhas || acautelandoColete || anexandoCertificados || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
+    executando || consultando || consultandoMateriais || imprimindoCarteirinhas || acautelandoColete || anexandoCertificados || executandoDespachoAnexo || gerandoBloco || anotandoBloco || apagandoAnotacoes || incluindoAssinatura || incluindoInterno || gerandoSei || buscandoSei || listandoSei;
 
   // O quadro final permanece disponível mesmo após encerrar a sessão de recuperação.
   const ultimoEnvio = useRef(0);
@@ -832,6 +843,10 @@ function AutomacaoOficial() {
     else if (m.tipo === "certificados") fontes = m.alvos.map((id) => {
       const r = resultadosCertificados.find((x) => x.rg === id);
       return { id, dados: { RG: id, Autorização: r?.autorizacao ?? "", Arquivo: r?.arquivo ?? "", Situação: r ? (r.ok ? "Anexado" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
+    });
+    else if (m.tipo === "despachoAnexo") fontes = m.alvos.map((id) => {
+      const r = resultadosDespachoAnexo.find((x) => x.rg === id);
+      return { id, dados: { RG: id, Autorização: r?.autorizacao ?? "", Arquivo: r?.arquivo ?? "", Situação: r ? (r.ok ? "Concluído" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
     });
     else fontes = m.alvos.map((id) => {
       const r = resultadosSei.find((x) => chaveSei(x.processo) === chaveSei(id));
@@ -1957,6 +1972,133 @@ function AutomacaoOficial() {
     }
   }
 
+  function carregarArquivosDespachoAnexo(event: ChangeEvent<HTMLInputElement>) {
+    const arquivos = [...(event.target.files ?? [])];
+    event.target.value = "";
+    if (!arquivos.length) return;
+    const indice = indexarNomesCertificados(arquivos.map((arquivo) => arquivo.name));
+    const grandes = arquivos.filter((arquivo) => arquivo.size > 20 * 1024 * 1024).map((arquivo) => `${arquivo.name} (maior que 20 MB)`);
+    const vazios = arquivos.filter((arquivo) => arquivo.size === 0).map((arquivo) => `${arquivo.name} (arquivo vazio)`);
+    setProblemasDespachoAnexo([
+      ...indice.invalidos.map((nome) => `${nome}: o nome deve conter um único RG e terminar em .pdf`),
+      ...indice.duplicados.map((nome) => `${nome}: RG repetido; remova o arquivo duplicado`),
+      ...grandes,
+      ...vazios,
+    ]);
+    const selecionados: Record<string, File> = {};
+    for (const arquivo of arquivos) {
+      const rg = rgDoNomeCertificado(arquivo.name);
+      if (!rg || indice.porRg.get(rg) !== arquivo.name || arquivo.size === 0 || arquivo.size > 20 * 1024 * 1024) continue;
+      selecionados[rg] = arquivo;
+    }
+    setArquivosDespachoAnexo(selecionados);
+    const total = Object.keys(selecionados).length;
+    if (total) toast.success(`${total} anexo(s) PDF associado(s) pelo RG.`);
+    else toast.error("Nenhum PDF válido. Use nomes como 101540.pdf.");
+  }
+
+  /** Fluxo independente duplicado de Certificados SEI para Despacho com anexo. */
+  async function executarDespachoComAnexo(lista?: string[]) {
+    const digitados = [...new Set(rgsDespachoAnexo.match(/\d[\d.]{3,7}\d/g)?.map((v) => v.replace(/\D/g, "")).filter((v) => v.length >= 5 && v.length <= 6) ?? [])];
+    const rgsAlvo = lista ?? digitados;
+    const alvos = rgsAlvo.map((rg) => {
+      const daPlanilha = fila.find((linha) => linha.rg.replace(/\D/g, "") === rg);
+      return { rg, autorizacao: daPlanilha?.autorizacao ?? "" };
+    });
+    if (!alvos.length) {
+      toast.error("Digite ou cole os RGs no campo do painel Despacho com anexo.");
+      return;
+    }
+    if (problemasDespachoAnexo.length) {
+      toast.error("Corrija os arquivos duplicados ou inválidos antes de executar.");
+      return;
+    }
+    const comPdf = alvos.filter((linha) => arquivosDespachoAnexo[linha.rg.replace(/\D/g, "")]);
+    if (!comPdf.length) {
+      toast.error(lista ? "Após recarregar a página, carregue novamente os PDFs para continuar." : "Carregue os PDFs nomeados com os RGs dos policiais selecionados.");
+      return;
+    }
+    if (!lista && !window.confirm(`Executar Despacho com anexo no SEI para ${comPdf.length} policial(is)? O processo será reaberto se estiver concluído.`)) return;
+
+    liberarParada();
+    setExecutandoDespachoAnexo(true);
+    const resultados = lista ? [...resultadosDespachoAnexo] : [];
+    setResultadosDespachoAnexo([...resultados]);
+    iniciarSessao("despachoAnexo", alvos.map((linha) => linha.rg.replace(/\D/g, "")), !!lista);
+    const registrarResultado = (resultado: ResultadoCertificado) => {
+      const indice = resultados.findIndex((item) => item.rg === resultado.rg);
+      if (indice >= 0) resultados[indice] = resultado;
+      else resultados.push(resultado);
+      setResultadosDespachoAnexo([...resultados]);
+    };
+
+    try {
+      for (let i = 0; i < alvos.length; i += 1) {
+        if (parar.current) break;
+        const linha = alvos[i];
+        if (!linha) continue;
+        const rg = linha.rg.replace(/\D/g, "");
+        const arquivo = arquivosDespachoAnexo[rg];
+        if (!arquivo) {
+          registrarResultado({ rg, autorizacao: "", arquivo: "", ok: false, detalhe: "PDF correspondente ao RG não carregado." });
+          atualizarMonitor(rg, "Erro");
+          continue;
+        }
+        atualizarMonitor(rg, "Executando");
+        setProgressoConsulta(`Despacho com anexo do RG ${rg} (${i + 1} de ${alvos.length})...`);
+        let autorizacaoAtual = "";
+        try {
+          if (autorizacaoArmaDespachoAnexo) {
+            setProgressoConsulta(`Consultando o RG ${rg} no SisMatBel e copiando a autorização da arma...`);
+            const fichaAtual = await rodar({ rg, arma: null, municao: null, colete: null, detalhes: true });
+            autorizacaoAtual = autorizacaoDaArma(fichaAtual.ficha);
+            if (!autorizacaoAtual) throw new Error("O SisMatBel não mostrou autorização na aba Armas deste RG.");
+          } else {
+            autorizacaoAtual = autorizacaoDoCertificado(linha.autorizacao || autorizacoesPorRg[rg] || "");
+            if (!autorizacaoAtual) {
+              setProgressoConsulta(`Copiando a autorização do RG ${rg} no SisMatBel...`);
+              const fichaAtual = await rodar({ rg, arma: null, municao: null, colete: null, detalhes: true });
+              autorizacaoAtual = autorizacaoDoCertificado("", fichaAtual.ficha);
+            }
+          }
+          if (!autorizacaoAtual) throw new Error("Nenhuma autorização encontrada na planilha ou na ficha do SisMatBel.");
+          setProgressoConsulta(`Executando Despacho com anexo (${arquivo.name}) na autorização ${autorizacaoAtual}...`);
+          const base64 = await certificadoEmBase64(arquivo);
+          const resposta = await enviar({
+            type: "SEI_DESPACHO_COM_ANEXO",
+            payload: { rg, autorizacao: autorizacaoAtual, base64, concluir: concluirProcessoDespachoAnexo },
+          });
+          const detalhe = (resposta.jaIncluido
+            ? `O Anexo ${rg}.pdf já existia no processo ${resposta.processo ?? "localizado"}; nada foi duplicado.`
+            : `Anexo ${rg}.pdf salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`)
+            + (concluirProcessoDespachoAnexo ? (resposta.concluido ? " Processo concluído." : ` Processo NÃO foi concluído; conclua manualmente.${resposta.motivoConclusao ? ` Motivo: ${resposta.motivoConclusao}` : ""}`) : "");
+          registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: true, detalhe });
+          marcarFeito(rg);
+          atualizarMonitor(rg, "Concluído");
+        } catch (error) {
+          const motivo = error instanceof Error ? error.message : "Falha ao executar Despacho com anexo.";
+          registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: false, detalhe: motivo });
+          atualizarMonitor(rg, "Erro");
+          toast.error(`RG ${rg}: ${motivo}`);
+        }
+      }
+    } finally {
+      finalizarSessao();
+      const daExecucao = alvos.map((linha) => resultados.find((item) => item.rg === linha.rg.replace(/\D/g, ""))).filter((item): item is ResultadoCertificado => Boolean(item));
+      const ok = daExecucao.filter((item) => item.ok).length;
+      void gravarHistorico(
+        "execucao",
+        NOMES_SESSAO.despachoAnexo,
+        `${ok} de ${alvos.length} registro(s) processado(s) em Despacho com anexo.`,
+        daExecucao.map((item) => ({ id: item.rg, rg: item.rg, ok: item.ok, status: item.ok ? "Completo" as const : "Erro" as const, detalhe: `Autorização ${item.autorizacao || "não encontrada"} — ${item.detalhe}` })),
+      );
+      if (parar.current) liberarParada();
+      setProgressoConsulta(`Despacho com anexo finalizado — ${ok} de ${alvos.length} concluído(s).`);
+      setExecutandoDespachoAnexo(false);
+      if (ok) toast.success(`${ok} registro(s) processado(s) em Despacho com anexo.`);
+    }
+  }
+
   function baixarConsulta() {
     const nomeArquivo = dataDia ? `acautelados-${dataDia}.csv` : "consulta-sismatbel.csv";
     salvarCsv(tabelaConsulta(linhasConsulta), nomeArquivo, true);
@@ -2654,6 +2796,25 @@ function AutomacaoOficial() {
             )}
           </section>
         </details>
+
+        <PainelDespachoComAnexo
+          visivel={aba === "despachoAnexo"}
+          executando={executandoDespachoAnexo}
+          automacaoAtiva={automacaoAtiva}
+          conectada={conectada}
+          arquivos={arquivosDespachoAnexo}
+          rgs={rgsDespachoAnexo}
+          autorizacaoArma={autorizacaoArmaDespachoAnexo}
+          concluirProcesso={concluirProcessoDespachoAnexo}
+          problemas={problemasDespachoAnexo}
+          resultados={resultadosDespachoAnexo}
+          onCarregarArquivos={carregarArquivosDespachoAnexo}
+          onRgsChange={setRgsDespachoAnexo}
+          onAutorizacaoArmaChange={setAutorizacaoArmaDespachoAnexo}
+          onConcluirProcessoChange={setConcluirProcessoDespachoAnexo}
+          onExecutar={() => void executarDespachoComAnexo()}
+          onLimpar={() => { setArquivosDespachoAnexo({}); setProblemasDespachoAnexo([]); setResultadosDespachoAnexo([]); }}
+        />
 
         <details open hidden={aba !== "sei"} className="surface-panel group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">

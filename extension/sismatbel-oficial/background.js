@@ -1,4 +1,4 @@
-if (typeof importScripts === "function") importScripts("certificado-sei.js");
+if (typeof importScripts === "function") importScripts("certificado-sei.js", "despacho-anexo-sei.js");
 
 const OFFICIAL = "sismatbel.pmerj.rj.gov.br";
 const statusKey = (id) => `operation:${id}`;
@@ -1417,6 +1417,11 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     }
     if (message?.type === "SEI_ANEXAR_CERTIFICADO") {
       const resultado = await anexarCertificadoSei(message.payload || {});
+      sendResponse({ ok: true, ...resultado });
+      return;
+    }
+    if (message?.type === "SEI_DESPACHO_COM_ANEXO") {
+      const resultado = await despachoComAnexoSei(message.payload || {});
       sendResponse({ ok: true, ...resultado });
       return;
     }
