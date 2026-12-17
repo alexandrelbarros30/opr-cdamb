@@ -41,10 +41,14 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.10.31";
+const EXTENSAO_VERSAO = "3.10.32";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
+  despachoCriado?: boolean;
+  despachoJaExistia?: boolean;
+  editorAberto?: boolean;
+  modelo?: string;
   motivoConclusao?: string;
   concluido?: boolean;
   ok: boolean;
@@ -397,7 +401,6 @@ function AutomacaoOficial() {
   const [arquivosDespachoAnexo, setArquivosDespachoAnexo] = useState<Record<string, File>>({});
   const [rgsDespachoAnexo, setRgsDespachoAnexo] = useState("");
   const [autorizacaoArmaDespachoAnexo, setAutorizacaoArmaDespachoAnexo] = useState(true);
-  const [concluirProcessoDespachoAnexo, setConcluirProcessoDespachoAnexo] = useState(true);
   const [problemasDespachoAnexo, setProblemasDespachoAnexo] = useState<string[]>([]);
   const [resultadosDespachoAnexo, setResultadosDespachoAnexo] = useState<ResultadoCertificado[]>([]);
   const [resultadosCarteirinha, setResultadosCarteirinha] = useState<{ rg: string; ok: boolean; detalhe: string }[]>([]);
@@ -2066,12 +2069,16 @@ function AutomacaoOficial() {
           const base64 = await certificadoEmBase64(arquivo);
           const resposta = await enviar({
             type: "SEI_DESPACHO_COM_ANEXO",
-            payload: { rg, autorizacao: autorizacaoAtual, base64, concluir: concluirProcessoDespachoAnexo },
+            payload: { rg, autorizacao: autorizacaoAtual, base64 },
           });
           const detalhe = (resposta.jaIncluido
             ? `O Anexo ${rg}.pdf já existia no processo ${resposta.processo ?? "localizado"}; nada foi duplicado.`
             : `Anexo ${rg}.pdf salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`)
-            + (concluirProcessoDespachoAnexo ? (resposta.concluido ? " Processo concluído." : ` Processo NÃO foi concluído; conclua manualmente.${resposta.motivoConclusao ? ` Motivo: ${resposta.motivoConclusao}` : ""}`) : "");
+            + (resposta.despachoJaExistia
+              ? " Já havia um Despacho depois desse Anexo; não criei outro."
+              : resposta.editorAberto
+                ? ` Despacho criado pelo modelo ${resposta.modelo ?? ""} e aberto para edição.`
+                : " Despacho criado, mas a tela de edição não abriu; abra o Despacho pela árvore (confira se o Chrome bloqueou a janela).");
           registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: true, detalhe });
           marcarFeito(rg);
           atualizarMonitor(rg, "Concluído");
@@ -2805,13 +2812,11 @@ function AutomacaoOficial() {
           arquivos={arquivosDespachoAnexo}
           rgs={rgsDespachoAnexo}
           autorizacaoArma={autorizacaoArmaDespachoAnexo}
-          concluirProcesso={concluirProcessoDespachoAnexo}
           problemas={problemasDespachoAnexo}
           resultados={resultadosDespachoAnexo}
           onCarregarArquivos={carregarArquivosDespachoAnexo}
           onRgsChange={setRgsDespachoAnexo}
           onAutorizacaoArmaChange={setAutorizacaoArmaDespachoAnexo}
-          onConcluirProcessoChange={setConcluirProcessoDespachoAnexo}
           onExecutar={() => void executarDespachoComAnexo()}
           onLimpar={() => { setArquivosDespachoAnexo({}); setProblemasDespachoAnexo([]); setResultadosDespachoAnexo([]); }}
         />

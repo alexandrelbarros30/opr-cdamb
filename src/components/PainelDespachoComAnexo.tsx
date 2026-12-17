@@ -15,13 +15,11 @@ type Props = {
   arquivos: Record<string, File>;
   rgs: string;
   autorizacaoArma: boolean;
-  concluirProcesso: boolean;
   problemas: string[];
   resultados: ResultadoDespachoAnexo[];
   onCarregarArquivos: (event: ChangeEvent<HTMLInputElement>) => void;
   onRgsChange: (valor: string) => void;
   onAutorizacaoArmaChange: (valor: boolean) => void;
-  onConcluirProcessoChange: (valor: boolean) => void;
   onExecutar: () => void;
   onLimpar: () => void;
 };
@@ -34,13 +32,11 @@ export function PainelDespachoComAnexo({
   arquivos,
   rgs,
   autorizacaoArma,
-  concluirProcesso,
   problemas,
   resultados,
   onCarregarArquivos,
   onRgsChange,
   onAutorizacaoArmaChange,
-  onConcluirProcessoChange,
   onExecutar,
   onLimpar,
 }: Props) {
@@ -75,7 +71,7 @@ export function PainelDespachoComAnexo({
             </div>
             <div className="flex flex-col gap-2 pt-1 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" checked={autorizacaoArma} onChange={(e) => onAutorizacaoArmaChange(e.target.checked)} disabled={executando} /> Consultar o RG no SisMatBel e usar a autorização da <strong>arma</strong></label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={concluirProcesso} onChange={(e) => onConcluirProcessoChange(e.target.checked)} disabled={executando} /> Concluir o processo depois de confirmar o anexo na árvore</label>
+              <p className="text-xs text-muted-foreground">Depois do anexo, o Despacho é criado pelo documento modelo 139255239 (restrito, Art. 26) e fica aberto para edição. O processo não é concluído e a guia do SEI permanece aberta.</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">

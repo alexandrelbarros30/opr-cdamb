@@ -156,7 +156,7 @@ async function despAnexoSeiAnexoExistente(tabId, rg) {
   return respostas.some((item) => item.ok);
 }
 
-async function despAnexoSeiAbrirFormulario(tabId) {
+async function despAnexoSeiAbrirTipos(tabId) {
   // Repete Reabrir/Incluir até a tela de tipos de documento abrir de verdade.
   let reaberturas = 0;
   let inclusoes = 0;
@@ -169,7 +169,7 @@ async function despAnexoSeiAbrirFormulario(tabId) {
   while (Date.now() < limite) {
     const telas = await despAnexoSeiExecutar(tabId, (selecionarRaiz) => {
       const t = (document.body?.innerText || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      if (/Registrar Documento Externo|Escolha o Tipo do Documento/i.test(t) || /documento_escolher_tipo|documento_receber/i.test(location.href)) return { ok: true };
+      if (/Registrar Documento Externo|Escolha o Tipo do Documento/i.test(t) || /[?&]acao=(documento_escolher_tipo|documento_receber|documento_gerar)/i.test(location.href)) return { ok: true };
       // Na árvore: se um documento (ex.: CI) estiver selecionado, clica na pasta raiz do processo
       // para a barra mostrar Reabrir Processo / Incluir Documento do processo.
       if (selecionarRaiz) {
@@ -218,7 +218,7 @@ async function despAnexoSeiAbrirFormulario(tabId) {
                 // refazer a abertura aqui apagaria o documento que está sendo preenchido.
                 const aberta = (w) => {
                   try {
-                    if (/documento_escolher_tipo|documento_receber/i.test(String(w.location.href))) return true;
+                    if (/[?&]acao=(documento_escolher_tipo|documento_receber|documento_gerar)/i.test(String(w.location.href))) return true;
                     for (let i = 0; i < w.frames.length; i += 1) if (aberta(w.frames[i])) return true;
                   } catch (_) {}
                   return false;
@@ -227,7 +227,7 @@ async function despAnexoSeiAbrirFormulario(tabId) {
                 const frame = nome && window.top.document.querySelector(`iframe[name="${nome}"]`);
                 if (frame) {
                   const atual = String(frame.contentWindow.location.href);
-                  if (!/documento_escolher_tipo|documento_receber/i.test(atual)) frame.contentWindow.location.href = destino;
+                  if (!/[?&]acao=(documento_escolher_tipo|documento_receber|documento_gerar)/i.test(atual)) frame.contentWindow.location.href = destino;
                 } else if (location.href === antes && nome !== "_blank") location.href = destino;
               } catch (_) { location.href = destino; }
             }, 6000);
@@ -253,6 +253,10 @@ async function despAnexoSeiAbrirFormulario(tabId) {
     if (inclusoes) throw new Error("Cliquei em Incluir Documento, mas a tela de tipos de documento não abriu.");
     throw new Error("O processo não abriu ou não encontrei Incluir Documento/Reabrir Processo.");
   }
+}
+
+async function despAnexoSeiAbrirFormulario(tabId) {
+  await despAnexoSeiAbrirTipos(tabId);
 
   // Escolhe "Externo" na lista de tipos e só segue quando o formulário abrir.
   let externoVisto = false;
@@ -557,121 +561,270 @@ async function despAnexoSeiSalvar(tabId, rg) {
   throw new Error("O SEI não confirmou o Anexo com o RG na árvore do processo.");
 }
 
-// Motivo da última conclusão não confirmada, mostrado ao operador no resultado.
-let despAnexoSeiMotivoConclusao = "";
+// ===== Despacho pelo documento modelo (depois do Anexo confirmado na árvore) =====
+const DESP_ANEXO_SEI_MODELO = "139255239";
 
-async function despAnexoSeiConcluir(tabId, processo = "") {
-  despAnexoSeiMotivoConclusao = "";
-  const limite = Date.now() + 120000;
-  let salvarEnviado = false;
-  let cliquesConcluir = 0;
-  let ultimoConcluir = -Infinity;
-  let telaConclusao = false;
-  while (Date.now() < limite) {
-    // Abrir a tela de conclusão não altera o processo: o clique pode ser repetido
-    // quando o SEI recarrega o quadro e descarta a navegação. Salvar nunca repete.
-    const podeConcluir = !salvarEnviado && cliquesConcluir < 8 && Date.now() - ultimoConcluir > 12000;
-    const respostas = await despAnexoSeiExecutar(tabId, (dados) => {
-      if (document.readyState !== "complete") return null;
-      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-      const campos = [...document.querySelectorAll("option,input[type=text],input[type=hidden],textarea")]
-        .map((el) => `${el.textContent || ""} ${el.value || ""}`).join(" ");
-      const texto = norm(`${document.body?.innerText || ""} ${campos}`);
-      const controles = [...document.querySelectorAll("a,button,input[type=button],input[type=submit],img")];
-      const visivel = (el) => !el.disabled && (el.offsetParent !== null || el.getClientRects?.().length > 0);
-      // Só o rótulo do próprio botão/ícone: o texto de um bloco inteiro não vale.
-      const filho = (el) => el.querySelector?.("img") || null;
-      const rotulo = (el) => norm([
-        el.children?.length ? "" : el.textContent, el.value, el.title, el.alt, el.getAttribute("aria-label"),
-        filho(el)?.title, filho(el)?.alt, el.closest("a")?.title,
-      ].filter(Boolean).join(" "));
-      const acao = (el) => `${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""} ${el.closest("a")?.getAttribute("href") || ""} ${el.closest("a")?.getAttribute("onclick") || ""}`;
-      let memoria = {};
-      try { memoria = window.top.__certSeiConclusao || {}; } catch (_) {}
-      const enviadoSalvar = dados.salvarEnviado || memoria.salvarEnviado === true;
-      const registrar = (estado) => {
-        try { window.top.__certSeiConclusao = { ...memoria, ...estado }; } catch (_) {}
-      };
-      const prepararConfirmacao = () => {
-        for (const w of [window, window.parent, window.top]) {
-          try {
-            const alertaOriginal = w.alert;
-            const confirmacaoOriginal = w.confirm;
-            w.alert = (mensagem) => {
-              w.__certSeiConclusaoAlerta = String(mensagem || "");
-              try { window.top.__certSeiConclusao = { ...(window.top.__certSeiConclusao || {}), alerta: String(mensagem || "") }; } catch (_) {}
-            };
-            w.confirm = () => true;
-            setTimeout(() => { w.alert = alertaOriginal; w.confirm = confirmacaoOriginal; }, 10000);
-          } catch (_) {}
-        }
-      };
-      const emConclusao = /conclusao de processo/.test(texto) || /acao=procedimento_concluir/i.test(location.href);
-      const reabrir = !emConclusao && controles.some((el) => visivel(el) && (/reabrir processo/.test(rotulo(el)) || /procedimento_reabrir/i.test(acao(el))));
-      const alerta = norm(memoria.alerta || "");
-      const confirmado = reabrir || (!emConclusao && /processo concluido com sucesso|concluido com sucesso|nao possui andamentos abertos/.test(texto)) || /processo concluido|concluido com sucesso/.test(alerta);
-      if (enviadoSalvar && confirmado) return { ok: true, concluido: true, salvarEnviado: true };
-      // Reabrir Processo visível: o processo já está concluído nesta unidade
-      // (já estava antes, ou o SEI concluiu direto ao clicar em Concluir Processo).
-      if (reabrir) return { ok: true, concluido: true, salvarEnviado: enviadoSalvar };
+// Lê a árvore do processo: quantos Despachos existem e se já há um depois do Anexo do RG.
+async function despAnexoSeiDespachosNaArvore(tabId, rg) {
+  const respostas = await despAnexoSeiExecutar(tabId, (numeroRg) => {
+    const norm = (v) => String(v || "").replace(/\s+/g, " ").trim();
+    const links = [...document.querySelectorAll("a")];
+    // Só o quadro da árvore tem o link do próprio processo.
+    if (!links.some((a) => /^SEI-?\s*\d{2,7}[-./]/i.test(norm(a.textContent)))) return null;
+    const textos = links.map((a) => norm(a.textContent) || norm(a.getAttribute("title")));
+    const ehAnexo = (t) => {
+      const limpo = t.replace(/\s*\(\d+\)\s*$/, "");
+      return limpo === numeroRg || new RegExp(`^Anexo\\s*[-:]?\\s*${numeroRg}$`, "i").test(limpo);
+    };
+    const ehDespacho = (t) => /^Despacho(\s|$)/i.test(t);
+    let ultimoAnexo = -1;
+    textos.forEach((t, i) => { if (ehAnexo(t)) ultimoAnexo = i; });
+    return {
+      arvore: true,
+      total: textos.filter(ehDespacho).length,
+      depoisDoAnexo: ultimoAnexo >= 0 && textos.slice(ultimoAnexo + 1).some(ehDespacho),
+    };
+  }, [rg]).catch(() => []);
+  return {
+    total: Math.max(0, ...respostas.map((item) => item.total || 0)),
+    depoisDoAnexo: respostas.some((item) => item.depoisDoAnexo),
+  };
+}
 
-      if (emConclusao) {
-        const soDigitos = (v) => String(v || "").replace(/\D/g, "");
-        const esperado = norm(dados.processo);
-        if (esperado && !texto.includes(esperado) && !soDigitos(texto).includes(soDigitos(esperado))) {
-          return { ok: false, telaConclusao: true, error: "A tela de conclusão mostrou um processo diferente; nada foi salvo." };
-        }
-        if (enviadoSalvar) return { ok: true, telaConclusao: true, salvarEnviado: true };
-
-        const labels = [...document.querySelectorAll("label")];
-        const labelSomente = labels.find((el) => norm(el.textContent) === "somente concluir");
-        const somente = document.querySelector("#optSomenteConcluir, #rdoSomenteConcluir")
-          || (labelSomente?.htmlFor && document.getElementById(labelSomente.htmlFor))
-          || labelSomente?.querySelector("input[type=radio]");
-        if (!somente) return { ok: false, telaConclusao: true, error: "Não encontrei a opção Somente concluir; nada foi salvo." };
-        if (!somente.checked) somente.click();
-        if (!somente.checked) return { ok: false, telaConclusao: true, error: "Não consegui selecionar Somente concluir; nada foi salvo." };
-
-        const salvar = controles.find((el) => visivel(el) && norm(el.textContent || el.value || el.title) === "salvar");
-        if (!salvar) return { ok: false, telaConclusao: true, error: "Não encontrei o botão Salvar da conclusão; nada foi salvo." };
-        prepararConfirmacao();
-        // O recibo no quadro superior impede outro Salvar se a resposta se perder na navegação.
-        registrar({ salvarEnviado: true, alerta: "" });
-        salvar.click();
-        return { ok: true, telaConclusao: true, salvarEnviado: true };
-      }
-      if (enviadoSalvar) return { ok: true, salvarEnviado: true };
-      if (!dados.podeConcluir) return null;
-
-      const candidatos = controles.filter((el) => visivel(el) && (/procedimento_concluir/i.test(acao(el)) || /^concluir processo$/.test(rotulo(el))));
-      const concluir = candidatos.find((el) => /procedimento_concluir/i.test(acao(el))) || candidatos[0];
-      if (!concluir) return null;
-      const alvo = concluir.closest("a,button") || concluir;
-      prepararConfirmacao();
-      // Da terceira tentativa em diante, abre o endereço do próprio botão no mesmo quadro.
-      const endereco = String(alvo.getAttribute("href") || "");
-      if (dados.cliquesConcluir >= 2 && /procedimento_concluir/i.test(endereco)) {
-        try { location.assign(new URL(endereco, location.href).href); return { ok: true, clicouConcluir: true }; } catch (_) {}
-      }
-      alvo.click();
-      return { ok: true, clicouConcluir: true };
-    }, [{ salvarEnviado, processo, podeConcluir, cliquesConcluir }]).catch(() => []);
-    for (const resposta of respostas) {
-      salvarEnviado = salvarEnviado || resposta.salvarEnviado === true;
-      telaConclusao = telaConclusao || resposta.telaConclusao === true;
+// Roda na tela "Escolha o Tipo do Documento": escolhe exatamente "Despacho"
+// (nunca "Despacho de Encaminhamento..." e semelhantes).
+function despAnexoSeiPaginaEscolherDespacho(tentativa) {
+  const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!/escolha o tipo do documento/.test(norm(document.body?.innerText))) return null;
+  const visivel = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const itens = [...document.querySelectorAll("a,button,td,li,span,div,label,tr")].filter((el) => norm(el.textContent) === "despacho");
+  const visiveis = itens.filter(visivel);
+  const interno = visiveis.find((el) => el.matches("a,button")) || visiveis.find((el) => !visiveis.some((o) => o !== el && el.contains(o)));
+  const filtro = document.querySelector("#txtFiltro, input[id*=Filtro i], input[name*=Filtro i]")
+    || [...document.querySelectorAll("input[type=text], input:not([type])")].find(visivel);
+  if (!interno) {
+    // A lista inicial mostra só os tipos mais usados: filtra por "Despacho" ou exibe todos.
+    if (filtro && norm(filtro.value) !== "despacho") {
+      filtro.focus();
+      filtro.value = "Despacho";
+      for (const tipo of ["input", "keyup", "change"]) filtro.dispatchEvent(new Event(tipo, { bubbles: true }));
+    } else if (!window.__despAnexoSeiTodosTipos) {
+      const mais = [...document.querySelectorAll("img,a")].find((el) => /exibir todos/.test(norm(`${el.title || ""} ${el.alt || ""}`)) && visivel(el));
+      if (mais) { window.__despAnexoSeiTodosTipos = true; mais.click(); }
     }
-    if (respostas.some((r) => r.clicouConcluir)) { cliquesConcluir += 1; ultimoConcluir = Date.now(); }
-    const erro = respostas.find((r) => r.error);
-    if (erro) { despAnexoSeiMotivoConclusao = erro.error; return false; }
-    if (respostas.some((r) => r.concluido)) return true;
+    return { preparando: true };
+  }
+  const ancora = interno.closest("a");
+  const href = ancora?.getAttribute("href") || "";
+  const destino = href && !/^(javascript:|#)/i.test(href) ? ancora.href : "";
+  const clicar = (el) => {
+    try { el.scrollIntoView({ block: "center" }); } catch (_) {}
+    try { el.focus?.(); } catch (_) {}
+    const r = el.getBoundingClientRect();
+    const base = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    for (const tipo of ["pointerover", "mouseover", "pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      try { el.dispatchEvent(new MouseEvent(tipo, base)); } catch (_) {}
+    }
+    el.click();
+  };
+  const enter = (el) => {
+    for (const tipo of ["keydown", "keypress", "keyup"]) {
+      el.dispatchEvent(new KeyboardEvent(tipo, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    }
+  };
+  if (tentativa % 3 === 0) { clicar(interno); return { ok: true, caminho: "clique" }; }
+  if (tentativa % 3 === 1) { enter(interno); clicar(interno); return { ok: true, caminho: "teclado" }; }
+  // 3º caminho: abre direto o endereço que o próprio item "Despacho" informa.
+  if (destino) { location.href = destino; return { ok: true, caminho: "endereco" }; }
+  clicar(interno);
+  return { ok: true, caminho: "clique" };
+}
+
+// Roda na tela "Gerar Documento" do Despacho. Só mexe no campo que ainda está errado.
+// Com salvar=true confere tudo de novo e aciona Salvar uma única vez (recibo no quadro superior).
+function despAnexoSeiPaginaDespacho(dados) {
+  try {
+    const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    const corpo = norm(document.body?.innerText);
+    if (/escolha o tipo do documento/.test(corpo)) return null;
+    if (!(/texto inicial/.test(corpo) && /documento modelo/.test(corpo))) return null;
+    let recibo = {};
+    try { recibo = window.top.__despAnexoSeiDespacho || {}; } catch (_) {}
+    if (recibo.salvarEnviado) return { tela: true, salvarEnviado: true, alerta: recibo.alerta || "" };
+
+    const evento = (el, tipos) => { for (const tipo of tipos) el.dispatchEvent(new Event(tipo, { bubbles: true })); };
+    const todos = (seletores) => { try { return [...document.querySelectorAll(seletores)]; } catch (_) { return []; } };
+    const visivel = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const radio = (expressao, seletores) => {
+      const direto = todos(seletores)[0];
+      if (direto) return direto;
+      const label = todos("label").find((el) => expressao.test(norm(el.textContent)));
+      const doLabel = label && ((label.htmlFor && document.getElementById(label.htmlFor)) || label.querySelector("input[type=radio]"));
+      if (doLabel) return doLabel;
+      return todos("input[type=radio]").find((r) => expressao.test(norm(r.nextSibling?.textContent)) || expressao.test(norm(r.nextElementSibling?.textContent)));
+    };
+    const marcar = (el) => {
+      if (el.checked) return true;
+      el.click();
+      if (!el.checked) { el.checked = true; evento(el, ["change"]); }
+      return false;
+    };
+    const pendentes = [];
+
+    const modelo = radio(/^documento modelo$/, "#optProtocoloDocumentoTextoBase, input[type=radio][id*=ProtocoloDocumentoTextoBase i]");
+    if (!modelo) pendentes.push("não encontrei a opção Documento Modelo");
+    else if (!marcar(modelo)) pendentes.push("marcando Documento Modelo");
+    else {
+      const campoTexto = "input[type=text], input:not([type])";
+      const campo = todos("#txtProtocoloDocumentoTextoBase, input[id*=ProtocoloDocumentoTextoBase i]:not([type=radio]):not([type=hidden])").find(visivel)
+        || [...(modelo.closest("fieldset")?.querySelectorAll(campoTexto) || [])].find(visivel);
+      if (!campo) pendentes.push("o campo do número do Documento Modelo ainda não apareceu");
+      else if (String(campo.value || "").trim() !== dados.modelo) {
+        campo.focus?.();
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(campo), "value")?.set;
+        if (setter) setter.call(campo, dados.modelo); else campo.value = dados.modelo;
+        evento(campo, ["input", "change", "blur"]);
+        pendentes.push(`digitando o Documento Modelo ${dados.modelo}`);
+      }
+    }
+
+    const restrito = radio(/^restrito$/, "#optRestrito, #rdoRestrito, input[name*=NivelAcesso i][value=R]");
+    if (!restrito) pendentes.push("não encontrei o nível de acesso Restrito");
+    else if (!marcar(restrito)) pendentes.push("marcando o nível de acesso Restrito");
+    else {
+      // A lista de hipóteses só chega depois que o SEI processa o Restrito.
+      const art26 = (t) => /controle interno/.test(t) && /art\. ?26/.test(t);
+      const hipotese = todos("#selHipoteseLegal, select[name*=HipoteseLegal i], select[id*=HipoteseLegal i]").find((s) => [...s.options].some((o) => art26(norm(o.textContent))));
+      if (!hipotese) pendentes.push("a hipótese Controle Interno (Art. 26) ainda não apareceu na lista");
+      else {
+        const atual = hipotese.options[hipotese.selectedIndex];
+        if (!atual || !art26(norm(atual.textContent))) {
+          const opcao = [...hipotese.options].find((o) => art26(norm(o.textContent)));
+          hipotese.value = opcao.value;
+          opcao.selected = true;
+          evento(hipotese, ["change"]);
+          pendentes.push("selecionando Controle Interno (Art. 26)");
+        }
+      }
+    }
+    if (pendentes.length) return { tela: true, pendente: pendentes.join("; ") };
+    if (!dados.salvar) return { tela: true, pronto: true };
+
+    const salvar = todos("button,input[type=button],input[type=submit],a,[role=button]").find((el) => visivel(el) && norm(el.textContent || el.value || el.title) === "salvar");
+    if (!salvar) return { tela: true, error: "Não encontrei o botão Salvar do Despacho; nada foi salvo." };
+    for (const w of [window, window.parent, window.top]) {
+      try {
+        const alertaOriginal = w.alert;
+        const confirmacaoOriginal = w.confirm;
+        w.alert = (mensagem) => {
+          try { window.top.__despAnexoSeiDespacho = { ...(window.top.__despAnexoSeiDespacho || {}), alerta: String(mensagem || "") }; } catch (_) {}
+        };
+        w.confirm = () => true;
+        setTimeout(() => { w.alert = alertaOriginal; w.confirm = confirmacaoOriginal; }, 10000);
+      } catch (_) {}
+    }
+    // O recibo no quadro superior impede outro Salvar se a resposta se perder na navegação.
+    try { window.top.__despAnexoSeiDespacho = { salvarEnviado: true, alerta: "" }; } catch (_) {}
+    salvar.click();
+    return { tela: true, salvarEnviado: true, clicou: true };
+  } catch (erro) {
+    return { tela: true, pendente: `erro ao preencher: ${String(erro?.message || erro)}` };
+  }
+}
+
+async function despAnexoSeiAbasEditor() {
+  const tabs = await chrome.tabs.query({}).catch(() => []);
+  return tabs.filter((tab) => {
+    const url = String(tab.url || tab.pendingUrl || "");
+    return url.includes(DESP_ANEXO_SEI_HOST) && /acao=editor_montar/i.test(url);
+  });
+}
+
+// Ponto de extensão: os dados do SisMatBel (arma, munição, colete e local de remessa)
+// serão escritos no texto do Despacho aqui, quando o fluxo for definido pelo operador.
+async function despAnexoSeiEditarDespacho(_editorTabId, _dados) {
+  return { editado: false };
+}
+
+// Incluir Documento → Despacho → Documento Modelo → Restrito (Art. 26) → Salvar,
+// parando na tela de edição do Despacho. O processo não é concluído e nada é fechado.
+async function despAnexoSeiGerarDespacho(tabId, rg, modelo) {
+  const antes = await despAnexoSeiDespachosNaArvore(tabId, rg);
+  // Já existe um Despacho depois do Anexo deste RG: não cria outro.
+  if (antes.depoisDoAnexo) return { criado: false, jaExistia: true, editorAberto: false, editorTabId: null };
+  const editoresAntes = new Set((await despAnexoSeiAbasEditor()).map((tab) => tab.id));
+
+  await despAnexoSeiAbrirTipos(tabId);
+  let despachoVisto = false;
+  let tentativa = 0;
+  let ultimaTentativa = -Infinity;
+  let aberto = false;
+  const limiteTipo = Date.now() + 100000;
+  while (Date.now() < limiteTipo) {
+    const telas = await despAnexoSeiExecutar(tabId, () => {
+      const t = String(document.body?.innerText || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      return !/Escolha o Tipo do Documento/i.test(t) && /Texto Inicial/i.test(t) && /Documento Modelo/i.test(t) ? { ok: true } : null;
+    }).catch(() => []);
+    if (telas.some((item) => item.ok)) { aberto = true; break; }
+    // Outro clique antes da resposta do SEI cancelaria a abertura em andamento.
+    if (Date.now() - ultimaTentativa > 12000) {
+      const respostas = await despAnexoSeiExecutar(tabId, despAnexoSeiPaginaEscolherDespacho, [tentativa]).catch(() => []);
+      if (respostas.some((item) => item.ok)) { despachoVisto = true; tentativa += 1; ultimaTentativa = Date.now(); }
+    }
+    await despAnexoSeiEspera(400);
+  }
+  if (!aberto) {
+    throw new Error(despachoVisto
+      ? "Anexo salvo, mas selecionei Despacho e a tela Gerar Documento não abriu. Nenhum Despacho foi criado."
+      : "Anexo salvo, mas não encontrei o tipo Despacho em Incluir Documento. Nenhum Despacho foi criado.");
+  }
+
+  // Campos certos em duas leituras seguidas antes de salvar; Salvar nunca repete.
+  let estaveis = 0;
+  let pendente = "";
+  let salvarEnviado = false;
+  let semTela = 0;
+  const limiteCampos = Date.now() + 60000;
+  while (Date.now() < limiteCampos && !salvarEnviado) {
+    const respostas = await despAnexoSeiExecutar(tabId, despAnexoSeiPaginaDespacho, [{ modelo, salvar: estaveis >= 2 }]).catch(() => []);
+    const erro = respostas.find((item) => item.error);
+    if (erro) throw new Error(erro.error);
+    if (respostas.some((item) => item.salvarEnviado)) { salvarEnviado = true; break; }
+    if (!respostas.length) {
+      semTela += 1;
+      estaveis = 0;
+      if (semTela >= 20) throw new Error(`A tela do Despacho saiu antes de terminar o preenchimento${pendente ? ` (parou em: ${pendente})` : ""}. Nenhum Despacho foi salvo.`);
+    } else {
+      semTela = 0;
+      if (respostas.some((item) => item.pronto)) estaveis += 1;
+      else { estaveis = 0; pendente = respostas.find((item) => item.pendente)?.pendente || pendente; }
+    }
+    await despAnexoSeiEspera(600);
+  }
+  if (!salvarEnviado) throw new Error(`Não consegui preencher o Despacho: ${pendente || "os campos não ficaram preenchidos"}. Nenhum Despacho foi salvo.`);
+
+  // Confirmação: a tela de edição do Despacho abre (janela própria) e/ou a árvore ganha o Despacho.
+  let criadoEm = 0;
+  const limiteSalvar = Date.now() + 90000;
+  while (Date.now() < limiteSalvar) {
+    const editor = (await despAnexoSeiAbasEditor()).find((tab) => !editoresAntes.has(tab.id));
+    if (editor) return { criado: true, jaExistia: false, editorAberto: true, editorTabId: editor.id };
+    const arvore = await despAnexoSeiDespachosNaArvore(tabId, rg);
+    if (arvore.total > antes.total || arvore.depoisDoAnexo) {
+      if (!criadoEm) criadoEm = Date.now();
+      // Despacho criado; dá um tempo para a janela de edição aparecer.
+      if (Date.now() - criadoEm > 20000) return { criado: true, jaExistia: false, editorAberto: false, editorTabId: null };
+    } else {
+      const recibo = await despAnexoSeiPrincipal(tabId, () => window.__despAnexoSeiDespacho || null).catch(() => null);
+      const aindaNoFormulario = await despAnexoSeiExecutar(tabId, () => {
+        const t = String(document.body?.innerText || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        return /Texto Inicial/i.test(t) && /Documento Modelo/i.test(t) ? { ok: true } : null;
+      }).catch(() => []);
+      if (recibo?.alerta && aindaNoFormulario.length) throw new Error(`O SEI recusou o Despacho: ${recibo.alerta}`);
+    }
     await despAnexoSeiEspera(500);
   }
-  despAnexoSeiMotivoConclusao = salvarEnviado
-    ? "Cliquei em Salvar na Conclusão de Processo, mas o SEI não confirmou a conclusão."
-    : telaConclusao ? "A tela Conclusão de Processo abriu, mas o Salvar não foi acionado."
-      : cliquesConcluir ? `Cliquei em Concluir Processo ${cliquesConcluir} vez(es), mas a tela Conclusão de Processo não abriu.`
-        : "Não encontrei o botão Concluir Processo na tela do processo.";
-  return false;
+  throw new Error("Cliquei em Salvar no Despacho, mas o SEI não confirmou a criação. Confira a árvore do processo antes de repetir.");
 }
 
 async function despachoComAnexoSei(payload) {
@@ -679,6 +832,7 @@ async function despachoComAnexoSei(payload) {
   const autorizacao = String(payload?.autorizacao || "").replace(/\D/g, "");
   const base64 = String(payload?.base64 || "");
   const nomeArquivo = `${rg}.pdf`;
+  const modelo = String(payload?.modelo || DESP_ANEXO_SEI_MODELO).replace(/\D/g, "");
   if (!/^\d{5,6}$/.test(rg)) throw new Error("RG do certificado inválido.");
   if (!/^\d{7,10}$/.test(autorizacao)) throw new Error(`Autorização inválida para o RG ${rg}.`);
   if (!base64) throw new Error(`O PDF do RG ${rg} está vazio.`);
@@ -705,22 +859,34 @@ async function despachoComAnexoSei(payload) {
       await despAnexoSeiEspera(300);
     }
     const processoPesquisado = await despAnexoSeiPesquisar(tab.id, autorizacao);
-    if (await despAnexoSeiAnexoExistente(tab.id, rg)) {
-      const concluido = payload?.concluir ? await despAnexoSeiConcluir(tab.id, processoPesquisado) : false;
-      if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
-      return { processo: processoPesquisado, jaIncluido: true, concluido, motivoConclusao: concluido ? "" : despAnexoSeiMotivoConclusao };
+    let processo = processoPesquisado;
+    const jaIncluido = await despAnexoSeiAnexoExistente(tab.id, rg);
+    if (!jaIncluido) {
+      await despAnexoSeiAbrirFormulario(tab.id);
+      await despAnexoSeiPreencherEAnexar(tab.id, { rg, base64, nomeArquivo });
+      await despAnexoSeiAguardarAnexo(tab.id, nomeArquivo);
+      processo = (await despAnexoSeiSalvar(tab.id, rg)) || processoPesquisado;
     }
-    await despAnexoSeiAbrirFormulario(tab.id);
-    await despAnexoSeiPreencherEAnexar(tab.id, { rg, base64, nomeArquivo });
-    await despAnexoSeiAguardarAnexo(tab.id, nomeArquivo);
-    const processo = await despAnexoSeiSalvar(tab.id, rg);
-    // Conclui somente depois que o Anexo com o RG foi confirmado na árvore.
-    const concluido = payload?.concluir ? await despAnexoSeiConcluir(tab.id, processo || processoPesquisado) : false;
-    if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
-    return { processo: processo || processoPesquisado, jaIncluido: false, concluido, motivoConclusao: concluido ? "" : despAnexoSeiMotivoConclusao };
+    // Despacho pelo documento modelo; o processo fica aberto e a aba não é fechada.
+    let despacho;
+    try {
+      despacho = await despAnexoSeiGerarDespacho(tab.id, rg, modelo);
+    } catch (erro) {
+      const anexo = jaIncluido ? `O Anexo ${rg} já existia no processo ${processo}.` : `Anexo ${rg} salvo no processo ${processo}.`;
+      throw new Error(`${anexo} Despacho não criado: ${erro?.message || "falha desconhecida"}`);
+    }
+    if (despacho.editorAberto) await despAnexoSeiEditarDespacho(despacho.editorTabId, payload?.dadosDespacho || null);
+    return {
+      processo,
+      jaIncluido,
+      modelo,
+      despachoCriado: despacho.criado,
+      despachoJaExistia: despacho.jaExistia,
+      editorAberto: despacho.editorAberto,
+    };
   } catch (erro) {
     // Em caso de erro a aba fica aberta para o operador conferir a etapa exata.
-    throw new Error(erro?.message || "Não foi possível anexar o certificado.");
+    throw new Error(erro?.message || "Não foi possível executar o Despacho com anexo.");
   } finally {
     // Fora da automação, o SEI volta a apresentar todos os alertas normalmente.
     await despAnexoSeiEncerrarAlertas();
