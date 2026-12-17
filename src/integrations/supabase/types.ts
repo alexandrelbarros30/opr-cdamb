@@ -428,6 +428,67 @@ export type Database = {
         }
         Relationships: []
       }
+      trocas_municao_importadas: {
+        Row: {
+          calibre: string
+          chave: string
+          created_by: string
+          data: string
+          id: string
+          linha: number
+          lotacao: string
+          lote_antigo: string | null
+          lote_novo: string
+          nome: string
+          operador_nome: string
+          operador_rg: string
+          posto: string
+          quantidade_antiga: number | null
+          quantidade_nova: number
+          rg: string
+          unidade: string
+        }
+        ComputedFields: never
+        Insert: {
+          calibre: string
+          chave: string
+          created_by: string
+          data: string
+          id?: string
+          linha: number
+          lotacao: string
+          lote_antigo?: string | null
+          lote_novo: string
+          nome: string
+          operador_nome: string
+          operador_rg: string
+          posto: string
+          quantidade_antiga?: number | null
+          quantidade_nova: number
+          rg: string
+          unidade: string
+        }
+        Update: {
+          calibre?: string
+          chave?: string
+          created_by?: string
+          data?: string
+          id?: string
+          linha?: number
+          lotacao?: string
+          lote_antigo?: string | null
+          lote_novo?: string
+          nome?: string
+          operador_nome?: string
+          operador_rg?: string
+          posto?: string
+          quantidade_antiga?: number | null
+          quantidade_nova?: number
+          rg?: string
+          unidade?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
