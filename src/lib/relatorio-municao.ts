@@ -59,6 +59,9 @@ export const filtrosMunicaoSchema = z.object({
   if (v.operador && !z.string().uuid().safeParse(v.operador).success) ctx.addIssue({ code: "custom", message: "Operador inválido." });
 });
 export type FiltrosMunicao = z.infer<typeof filtrosMunicaoSchema>;
+export function numerarPoliciaisMunicao<T>(linhas: readonly T[], pagina = 1, tamanhoPagina = 50) {
+  return linhas.map((linha, indice) => ({ linha, posicao: (pagina - 1) * tamanhoPagina + indice + 1 }));
+}
 export function limitesPeriodo(de: string, ate: string) {
   return { de: de ? `${de}T00:00:00-03:00` : null, ate: ate ? new Date(Date.parse(`${ate}T00:00:00-03:00`) + 86400000).toISOString() : null };
 }

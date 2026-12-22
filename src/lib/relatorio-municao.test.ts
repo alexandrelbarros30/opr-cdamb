@@ -1,8 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dadosTrocaSchema, identidadeTroca, limitesPeriodo, materialRelatorio, filtrosMunicaoSchema, edicaoMunicaoSchema, registroMunicaoSchema, exigirAdministradorMunicao } from "./relatorio-municao";
+import { dadosTrocaSchema, identidadeTroca, limitesPeriodo, materialRelatorio, filtrosMunicaoSchema, edicaoMunicaoSchema, registroMunicaoSchema, exigirAdministradorMunicao, numerarPoliciaisMunicao } from "./relatorio-municao";
 const d = { nome: "Militar Teste", posto: "SD PM", rg: "12.345", lotacao: "CDAMB", loteAntigo: "ANT01", quantidadeAntiga: 46, loteNovo: "NOV01", quantidadeNova: 50 };
 describe("relatório de munição", () => {
+  it("numera os policiais a partir de 1 na ordem do relatório, incluindo a exportação completa", () => {
+    assert.deepEqual(numerarPoliciaisMunicao(["Policial A", "Policial B"]), [{ linha: "Policial A", posicao: 1 }, { linha: "Policial B", posicao: 2 }]);
+    assert.deepEqual(numerarPoliciaisMunicao(Array.from({ length: 52 }, (_, i) => i)).map((v) => v.posicao), Array.from({ length: 52 }, (_, i) => i + 1));
+  });
+  it("continua a posição na página seguinte e renumera a lista filtrada ou após exclusão", () => {
+    assert.deepEqual(numerarPoliciaisMunicao(["Policial C", "Policial D"], 2).map((v) => v.posicao), [51, 52]);
+    assert.deepEqual(numerarPoliciaisMunicao(["Policial D"]).map((v) => v.posicao), [1]);
+    assert.deepEqual(numerarPoliciaisMunicao([]), []);
+  });
   it("reimpressão idêntica no dia mantém a identidade, sem duplicação por formatação", () => {
     assert.equal(identidadeTroca(d, "2026-12-15"), identidadeTroca({ ...d, rg: "12345", nome: " MILITAR TESTE " }, "2026-12-15"));
   });
