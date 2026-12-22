@@ -19,6 +19,26 @@ export type LinhaRelatorio = {
   lote_novo: string | null; quantidade_nova: number | null;
   fonte: string; situacao: string; automacao: string; detalhe: string;
 };
+const quantidadeEditada = z.number().int().min(0).max(999).nullable();
+const loteEditado = z.string().trim().max(80).nullable().transform((v) => v || null);
+export const edicaoMunicaoSchema = z.object({
+  nome: z.string().trim().min(1, "Informe o nome do policial.").max(200),
+  rg: dadosTrocaSchema.shape.rg,
+  posto: z.string().trim().max(80), lotacao: z.string().trim().max(120),
+  lote_antigo: loteEditado, quantidade_antiga: quantidadeEditada,
+  lote_novo: loteEditado, quantidade_nova: quantidadeEditada,
+});
+export type EdicaoMunicao = z.infer<typeof edicaoMunicaoSchema>;
+export const registroMunicaoSchema = z.object({ id: z.string().min(1).max(300).regex(/^(termo|importacao|historico|monitor):.+$/) });
+export const alterarMunicaoSchema = registroMunicaoSchema.extend({ dados: edicaoMunicaoSchema });
+export function exigirAdministradorMunicao(admin: unknown, erro: unknown) {
+  if (erro || admin !== true) throw new Error("Somente administradores podem alterar ou excluir registros do relatório.");
+}
+export function dadosEdicaoMunicao(linha: LinhaRelatorio): EdicaoMunicao {
+  return { nome: linha.nome, rg: linha.rg, posto: linha.posto, lotacao: linha.lotacao,
+    lote_antigo: linha.lote_antigo, quantidade_antiga: linha.quantidade_antiga,
+    lote_novo: linha.lote_novo, quantidade_nova: linha.quantidade_nova };
+}
 export type ResumoMunicao = {
   total: number; termos: number; militares: number; entregues: number; devolvidas: number; evidencias: number;
   primeiro: string | null; ultimo: string | null;

@@ -1,3 +1,9 @@
+# Edição administrativa do relatório de munição
+
+- [x] Permitir correções e exclusões de termos, lista retroativa, histórico e monitoramento, com acesso exclusivo de administradores e preservação das fontes originais.
+- [x] Adicionar edição do militar, lotes e quantidades, confirmação de exclusão e atualização dos totais/exportações.
+- [x] Verificar no navegador com conta temporária: quatro correções, persistência após recarga, Excel com dados/totais corrigidos, cancelar/confirmar exclusão e exclusões persistentes. Operador comum redirecionado; 56 testes web aprovados. Registros fictícios removidos.
+
 # Relatório de trocas de munição
 
 - [x] Guardar novos termos sem duplicar reimpressões, com operador e dados da troca; dois downloads e um registro verificados, teste removido.

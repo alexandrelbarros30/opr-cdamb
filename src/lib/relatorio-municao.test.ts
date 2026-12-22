@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dadosTrocaSchema, identidadeTroca, limitesPeriodo, materialRelatorio, filtrosMunicaoSchema } from "./relatorio-municao";
+import { dadosTrocaSchema, identidadeTroca, limitesPeriodo, materialRelatorio, filtrosMunicaoSchema, edicaoMunicaoSchema, registroMunicaoSchema, exigirAdministradorMunicao } from "./relatorio-municao";
 const d = { nome: "Militar Teste", posto: "SD PM", rg: "12.345", lotacao: "CDAMB", loteAntigo: "ANT01", quantidadeAntiga: 46, loteNovo: "NOV01", quantidadeNova: 50 };
 describe("relatório de munição", () => {
   it("reimpressão idêntica no dia mantém a identidade, sem duplicação por formatação", () => {
@@ -25,5 +25,21 @@ describe("relatório de munição", () => {
   });
   it("pesquisa por RG pontuado corresponde ao RG normalizado", () => {
     assert.equal(filtrosMunicaoSchema.parse({ q: "76.896" }).q, "76896");
+  });
+  it("somente administrador confirmado pode editar ou excluir; falhas de verificação bloqueiam", () => {
+    exigirAdministradorMunicao(true, null);
+    for (const valor of [false, null, undefined, "true", 1]) assert.throws(() => exigirAdministradorMunicao(valor, null));
+    assert.throws(() => exigirAdministradorMunicao(true, new Error("Falha de acesso")));
+  });
+  it("correções preservam dados desconhecidos e permitem quantidade zero informada explicitamente", () => {
+    const v = edicaoMunicaoSchema.parse({ nome: " Policial corrigido ", rg: "69.610", posto: "SD PM", lotacao: "CDAMB", lote_antigo: "", quantidade_antiga: null, lote_novo: " NOV02 ", quantidade_nova: 50 });
+    assert.equal(v.nome, "Policial corrigido"); assert.equal(v.rg, "69610");
+    assert.equal(v.lote_antigo, null); assert.equal(v.quantidade_antiga, null); assert.equal(v.lote_novo, "NOV02");
+    assert.equal(edicaoMunicaoSchema.parse({ ...v, quantidade_antiga: 0 }).quantidade_antiga, 0);
+    for (const valor of [-1, 1.5, 1000]) assert.equal(edicaoMunicaoSchema.safeParse({ ...v, quantidade_nova: valor }).success, false);
+  });
+  it("correções e exclusões aceitam identificadores de todas as fontes, nunca um cadastro de policial", () => {
+    for (const fonte of ["termo", "importacao", "historico", "monitor"]) assert.equal(registroMunicaoSchema.safeParse({ id: `${fonte}:registro:1` }).success, true);
+    for (const id of ["", "policiais:123", "123"]) assert.equal(registroMunicaoSchema.safeParse({ id }).success, false);
   });
 });

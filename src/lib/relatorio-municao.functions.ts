@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { dadosTrocaSchema, filtrosMunicaoSchema, identidadeTroca, limitesPeriodo, type LinhaRelatorio, type ResumoMunicao } from "./relatorio-municao";
+import { alterarMunicaoSchema, registroMunicaoSchema, exigirAdministradorMunicao, dadosEdicaoMunicao, dadosTrocaSchema, filtrosMunicaoSchema, identidadeTroca, limitesPeriodo, type LinhaRelatorio, type ResumoMunicao } from "./relatorio-municao";
 
 export const registrarTrocaMunicao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -63,4 +63,35 @@ export const consultarRelatorioMunicao = createServerFn({ method: "POST" })
     }
     if (data.exportar && linhas.length !== alvo) throw new Error("Os registros mudaram durante a exportação. Atualize e tente novamente.");
     return { resumo: resumo as unknown as ResumoMunicao, linhas };
+  });
+
+export const alterarRegistroMunicao = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => alterarMunicaoSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: admin, error: roleError } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    exigirAdministradorMunicao(admin, roleError);
+    const { data: linha, error: leitura } = await context.supabase.from("relatorio_municao").select("id").eq("id", data.id).maybeSingle();
+    if (leitura || !linha) throw new Error("O registro não está mais disponível. Atualize o relatório.");
+    const { error } = await context.supabase.from("correcoes_relatorio_municao").upsert({
+      registro_id: data.id, ...data.dados, excluido: false, alterado_por: context.userId, atualizado_em: new Date().toISOString(),
+    }, { onConflict: "registro_id" });
+    if (error) throw new Error("Não foi possível salvar a correção. Tente novamente.");
+    return { ok: true };
+  });
+
+export const excluirRegistroMunicao = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => registroMunicaoSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: admin, error: roleError } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    exigirAdministradorMunicao(admin, roleError);
+    const { data: linha, error: leitura } = await context.supabase.from("relatorio_municao").select("*").eq("id", data.id).maybeSingle();
+    if (leitura || !linha) throw new Error("O registro não está mais disponível. Atualize o relatório.");
+    const { error } = await context.supabase.from("correcoes_relatorio_municao").upsert({
+      registro_id: data.id, ...dadosEdicaoMunicao(linha as unknown as LinhaRelatorio), excluido: true,
+      alterado_por: context.userId, atualizado_em: new Date().toISOString(),
+    }, { onConflict: "registro_id" });
+    if (error) throw new Error("Não foi possível excluir o registro. Tente novamente.");
+    return { ok: true };
   });

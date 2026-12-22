@@ -191,6 +191,52 @@ export type Database = {
         }
         Relationships: []
       }
+      correcoes_relatorio_municao: {
+        Row: {
+          alterado_por: string
+          atualizado_em: string
+          excluido: boolean
+          lotacao: string
+          lote_antigo: string | null
+          lote_novo: string | null
+          nome: string
+          posto: string
+          quantidade_antiga: number | null
+          quantidade_nova: number | null
+          registro_id: string
+          rg: string
+        }
+        ComputedFields: never
+        Insert: {
+          alterado_por?: string
+          atualizado_em?: string
+          excluido?: boolean
+          lotacao?: string
+          lote_antigo?: string | null
+          lote_novo?: string | null
+          nome?: string
+          posto?: string
+          quantidade_antiga?: number | null
+          quantidade_nova?: number | null
+          registro_id: string
+          rg?: string
+        }
+        Update: {
+          alterado_por?: string
+          atualizado_em?: string
+          excluido?: boolean
+          lotacao?: string
+          lote_antigo?: string | null
+          lote_novo?: string | null
+          nome?: string
+          posto?: string
+          quantidade_antiga?: number | null
+          quantidade_nova?: number | null
+          registro_id?: string
+          rg?: string
+        }
+        Relationships: []
+      }
       historico_automacoes: {
         Row: {
           acertos: number
