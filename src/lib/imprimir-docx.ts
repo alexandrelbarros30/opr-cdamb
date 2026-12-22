@@ -20,6 +20,7 @@ const MODELO_HTML = `
 <p class="c" style="margin:12pt 0 14pt">&nbsp;</p>
 <p class="j" style="margin-bottom:8pt">Eu,<b>&nbsp;&nbsp;{{NOME}}, {{POSTO}} RG</b> <b>{{RG}}</b>, lotado no (a) <b>{{LOTACAO}}</b>, declaro ter ciência do art. 21, §3º da Resolução SEPM nº 6.021, de 27 de junho de 2024, bem como que as munições serão conferidas quanto ao seu lote em momento posterior e, ratifico que todas as <b>{{QTD_ANTIGA}} </b>munições são do lote <b>{{LOTE_ANTIGO}}.</b></p>
 <p class="j" style="margin-bottom:24pt">Diante do exposto, declaro para os devidos fins estar ciente das sanções previstas e que atendo as condições previstas nos artigos 3º e 4º da supracitada Resolução para manutenção da presente cautela, em razão disto solicito a troca da munição de cautela conforme previsto na publicação do BOL PM nº 161 de 25/11/2026, paginas 196/197, sendo entregue a mim neste momento <b>{{QTD_NOVA}}</b> munições novas do lote <b>{{LOTE_NOVO}}</b>.</p>
+<p style="text-align:right;margin-bottom:12pt">{{LOCAL_DATA}}</p>
 <p class="r" style="margin-bottom:6pt">Respeitosamente,</p>
 <p class="r" style="margin-bottom:6pt">&nbsp;</p>
 <p class="r" style="margin-bottom:6pt">&nbsp;</p>
@@ -35,16 +36,16 @@ const MODELO_HTML = `
 <p class="c">{{OP_FUNCAO}}</p>`;
 
 /** HTML de impressão do termo, fiel ao layout do Word. */
-export function htmlTermo(d: DadosTermo, op?: OperadorTermo): string {
+export function htmlTermo(d: DadosTermo, op?: OperadorTermo, emissao: Date = new Date()): string {
   const assinatura = op ? ASSINATURAS[op.rg.replace(/\D/g, "")] : undefined;
   const ass = assinatura
     ? `<div class="ass"><img src="${assinatura.url}" alt="Assinatura do operador" style="height:${assinatura.altura};transform:translateX(${assinatura.deslocamento})"></div>`
     : "";
-  return preencherModelo(MODELO_HTML.replace("{{ASSINATURA}}", ass), d, op);
+  return preencherModelo(MODELO_HTML.replace("{{ASSINATURA}}", ass), d, op, emissao);
 }
 
 /** Abre a caixa de impressão do navegador com o termo diagramado como no Word. */
-export async function imprimirTermo(d: DadosTermo, op: OperadorTermo | undefined, titulo: string) {
+export async function imprimirTermo(d: DadosTermo, op: OperadorTermo | undefined, titulo: string, emissao: Date = new Date()) {
   const iframe = document.createElement("iframe");
   iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(iframe);
@@ -56,7 +57,7 @@ body{margin:0}.via{box-sizing:border-box;padding:2.5cm 3cm 2cm 3cm;font-family:"
 p{margin:0}.c{text-align:center}.j{text-align:justify;text-indent:2.7cm}.r{text-align:left;padding-left:2.7cm}
 .t{font-weight:bold;font-size:14pt}img{width:62pt;height:73pt}.ass{position:relative;height:0}.ass img{position:absolute;left:50%;bottom:-6pt;transform:translateX(-62%);width:auto;height:2.6cm}
 .via+.via{break-before:page;page-break-before:always}
-</style></head><body><div class="via">${htmlTermo(d, op)}</div><div class="via">${htmlTermo(d, op)}</div></body></html>`);
+</style></head><body><div class="via">${htmlTermo(d, op, emissao)}</div><div class="via">${htmlTermo(d, op, emissao)}</div></body></html>`);
   doc.close();
   await Promise.all(Array.from(doc.images).map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
   iframe.contentWindow!.focus();

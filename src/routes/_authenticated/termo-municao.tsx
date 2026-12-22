@@ -108,11 +108,12 @@ function TermoMunicao() {
     try {
       await gerarUmaVez.current(dados, async () => {
         const op = await operadorLogado();
-        const blob = await gerarTermoMunicao(dados, op);
+        const emissao = new Date();
+        const blob = await gerarTermoMunicao(dados, op, emissao);
         await registro.mutateAsync({ data: dados });
         baixarArquivo(blob, `Termo_Entrega_Municao_RG_${dados.rg.replace(/\D/g, "")}.docx`, blob.type);
         setUltimaGeracao(chaveTermo(dados));
-        void imprimirTermo(dados, op, "Termo de Entrega de Munição").catch(() => toast.error("Termo salvo em Downloads, mas a impressão não abriu."));
+        void imprimirTermo(dados, op, "Termo de Entrega de Munição", emissao).catch(() => toast.error("Termo salvo em Downloads, mas a impressão não abriu."));
       }, forcar);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao gerar o termo.");

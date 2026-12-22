@@ -33,9 +33,17 @@ function xml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** Data da emissão no horário de Brasília, independentemente do fuso do computador. */
+export function localDataTermo(emissao: Date = new Date()): string {
+  return `Niterói, ${new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", day: "numeric", month: "long", year: "numeric",
+  }).format(emissao)}.`;
+}
+
 /** Substitui os campos do modelo; nada fica com {{...}} pendente. */
-export function preencherModelo(documento: string, d: DadosTermo, op?: OperadorTermo): string {
+export function preencherModelo(documento: string, d: DadosTermo, op?: OperadorTermo, emissao: Date = new Date()): string {
   const valores: Record<string, string> = {
+    LOCAL_DATA: localDataTermo(emissao),
     NOME: d.nome.trim().toUpperCase(),
     POSTO: d.posto.trim().toUpperCase(),
     RG: d.rg.replace(/\D/g, ""),
@@ -88,12 +96,17 @@ function inserirAssinatura(documento: string, op: OperadorTermo, medidas: { cx: 
 }
 
 /** Gera o .docx a partir do modelo original (brasão, fonte e parágrafos preservados). */
-export async function gerarTermoMunicao(d: DadosTermo, op?: OperadorTermo): Promise<Blob> {
+export async function gerarTermoMunicao(d: DadosTermo, op?: OperadorTermo, emissao: Date = new Date()): Promise<Blob> {
   const resp = await fetch("/modelos/termo-municao.docx");
   if (!resp.ok) throw new Error("Modelo do termo não encontrado.");
   const zip = await JSZip.loadAsync(await resp.arrayBuffer());
   const doc = await zip.file("word/document.xml")!.async("string");
-  let xmlDoc = preencherModelo(doc, d, op);
+  // Acrescenta a linha ausente sem alterar os demais parágrafos do modelo original.
+  const comData = doc.replace(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g, (paragrafo) =>
+    paragrafo.includes("Respeitosamente,")
+      ? '<w:p><w:pPr><w:spacing w:after="120"/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr><w:t>{{LOCAL_DATA}}</w:t></w:r></w:p>' + paragrafo
+      : paragrafo);
+  let xmlDoc = preencherModelo(comData, d, op, emissao);
   // O modelo original não declara o tamanho da folha; fixa A4 para o rodapé não criar outra página.
   if (!xmlDoc.includes("<w:sectPr")) {
     xmlDoc = xmlDoc.replace("</w:body>", '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body>');
