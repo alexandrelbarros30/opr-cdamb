@@ -1,0 +1,2 @@
+- Certificate SEI: post-search; Externo; auto-OK 'já está aberto'; confirmed RG > Somente concluir/Salvar > close on completion. Retry Concluir click; Salvar once. Form fill: only wrong fields, 2 stable reads, one attach.
+- Despacho com anexo: after confirmed Anexo, exact "Despacho" from model doc, Salvar once; never conclude/close tab; skip if a Despacho follows the Anexo.
