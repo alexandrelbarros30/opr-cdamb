@@ -1,8 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dadosTrocaSchema, identidadeTroca, limitesPeriodo, materialRelatorio, filtrosMunicaoSchema, edicaoMunicaoSchema, registroMunicaoSchema, exigirAdministradorMunicao, numerarPoliciaisMunicao } from "./relatorio-municao";
+import { dadosTrocaSchema, identidadeTroca, limitesPeriodo, materialRelatorio, filtrosMunicaoSchema, edicaoMunicaoSchema, registroMunicaoSchema, exigirAdministradorMunicao, numerarPoliciaisMunicao, ordemRelatorioMunicao } from "./relatorio-municao";
 const d = { nome: "Militar Teste", posto: "SD PM", rg: "12.345", lotacao: "CDAMB", loteAntigo: "ANT01", quantidadeAntiga: 46, loteNovo: "NOV01", quantidadeNova: 50 };
 describe("relatório de munição", () => {
+  it("consulta as trocas mais antigas primeiro, com desempate estável antes da paginação", () => {
+    assert.deepEqual(ordemRelatorioMunicao, [{ coluna: "data", ascending: true }, { coluna: "id", ascending: true }]);
+  });
   it("numera os policiais a partir de 1 na ordem do relatório, incluindo a exportação completa", () => {
     assert.deepEqual(numerarPoliciaisMunicao(["Policial A", "Policial B"]), [{ linha: "Policial A", posicao: 1 }, { linha: "Policial B", posicao: 2 }]);
     assert.deepEqual(numerarPoliciaisMunicao(Array.from({ length: 52 }, (_, i) => i)).map((v) => v.posicao), Array.from({ length: 52 }, (_, i) => i + 1));

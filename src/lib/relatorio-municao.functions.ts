@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { alterarMunicaoSchema, registroMunicaoSchema, exigirAdministradorMunicao, dadosEdicaoMunicao, dadosTrocaSchema, filtrosMunicaoSchema, identidadeTroca, limitesPeriodo, type LinhaRelatorio, type ResumoMunicao } from "./relatorio-municao";
+import { alterarMunicaoSchema, registroMunicaoSchema, exigirAdministradorMunicao, dadosEdicaoMunicao, dadosTrocaSchema, filtrosMunicaoSchema, identidadeTroca, limitesPeriodo, ordemRelatorioMunicao, type LinhaRelatorio, type ResumoMunicao } from "./relatorio-municao";
 
 export const registrarTrocaMunicao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -41,7 +41,8 @@ export const consultarRelatorioMunicao = createServerFn({ method: "POST" })
       p_q: data.q, p_operador: data.operador, p_fonte: data.fonte,
     });
     if (resumoError) throw new Error("Não foi possível calcular o relatório.");
-    let q = context.supabase.from("relatorio_municao").select("*").order("data", { ascending: false }).order("id", { ascending: false });
+    let q = context.supabase.from("relatorio_municao").select("*");
+    for (const { coluna, ascending } of ordemRelatorioMunicao) q = q.order(coluna, { ascending });
     if (periodo.de) q = q.gte("data", periodo.de);
     if (periodo.ate) q = q.lt("data", periodo.ate);
     if (data.operador) q = q.eq("operador_id", data.operador);

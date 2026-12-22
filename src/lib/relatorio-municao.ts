@@ -59,6 +59,7 @@ export const filtrosMunicaoSchema = z.object({
   if (v.operador && !z.string().uuid().safeParse(v.operador).success) ctx.addIssue({ code: "custom", message: "Operador inválido." });
 });
 export type FiltrosMunicao = z.infer<typeof filtrosMunicaoSchema>;
+export const ordemRelatorioMunicao = ["data", "id"].map((coluna) => ({ coluna, ascending: true }));
 export function numerarPoliciaisMunicao<T>(linhas: readonly T[], pagina = 1, tamanhoPagina = 50) {
   return linhas.map((linha, indice) => ({ linha, posicao: (pagina - 1) * tamanhoPagina + indice + 1 }));
 }
