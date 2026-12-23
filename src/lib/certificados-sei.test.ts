@@ -1,6 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autorizacaoDoCertificado, indexarNomesCertificados, rgDoNomeCertificado } from "./certificados-sei";
+import {
+  autorizacaoDoCertificado,
+  GRUPOS_CERTIFICADOS_SEI,
+  idCertificadoSei,
+  indexarNomesCertificados,
+  lerIdCertificadoSei,
+  nomeBaseCertificadoSei,
+  rgDoNomeCertificado,
+} from "./certificados-sei";
+
+test("cada grupo tem seu nome completo na árvore", () => {
+  assert.equal(nomeBaseCertificadoSei("101.540", "colete"), "101540 Colete");
+  assert.equal(nomeBaseCertificadoSei("101540", "municoes"), "101540 Troca de Munições");
+  assert.equal(nomeBaseCertificadoSei("101540", "arma"), "101540 Acautelamento de Arma");
+  assert.deepEqual(GRUPOS_CERTIFICADOS_SEI.map((grupo) => grupo.id), ["colete", "municoes", "arma"]);
+});
+
+test("o identificador mantém grupo e RG separados para retomada e monitoramento", () => {
+  const id = idCertificadoSei("municoes", "101.540");
+  assert.equal(id, "municoes:101540");
+  assert.deepEqual(lerIdCertificadoSei(id), { grupo: "municoes", rg: "101540" });
+  assert.equal(lerIdCertificadoSei("101540"), null);
+  assert.equal(lerIdCertificadoSei("invalido:101540"), null);
+});
 
 test("associa o certificado ao RG de seis dígitos do nome do PDF", () => {
   assert.equal(rgDoNomeCertificado("101540.pdf"), "101540");

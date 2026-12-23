@@ -157,11 +157,25 @@ function certSeiRomano(numero) {
   return texto;
 }
 
-function certSeiProximoNome(rg, nomes) {
+const CERT_SEI_GRUPOS = Object.freeze({
+  colete: "Colete",
+  municoes: "Troca de Munições",
+  arma: "Acautelamento de Arma",
+});
+
+function certSeiNomeBase(rg, grupo) {
+  if (!grupo) return rg;
+  const sufixo = CERT_SEI_GRUPOS[grupo];
+  if (!sufixo) throw new Error("Grupo de certificado inválido.");
+  return `${rg} ${sufixo}`;
+}
+
+function certSeiProximoNome(nomeBase, nomes) {
   let maior = 0;
   const valores = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+  const baseEscapada = String(nomeBase).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const nome of nomes) {
-    const match = String(nome).match(new RegExp(`^Anexo\\s*[-:]?\\s*${rg}(?:\\s+([IVXLCDM]+))?$`, "i"));
+    const match = String(nome).match(new RegExp(`^Anexo\\s*[-:]?\\s*${baseEscapada}(?:\\s+([IVXLCDM]+))?$`, "i"));
     if (!match) continue;
     const romano = (match[1] || "").toUpperCase();
     let numero = romano ? 0 : 1;
@@ -172,15 +186,15 @@ function certSeiProximoNome(rg, nomes) {
     if (romano && certSeiRomano(numero) !== romano) continue;
     maior = Math.max(maior, numero);
   }
-  return maior ? `${rg} ${certSeiRomano(maior + 1)}` : rg;
+  return maior ? `${nomeBase} ${certSeiRomano(maior + 1)}` : nomeBase;
 }
 
-async function certSeiNomeDisponivel(tabId, rg) {
+async function certSeiNomeDisponivel(tabId, nomeBase) {
   const respostas = await certSeiExecutar(tabId, certSeiPaginaNomesAnexos);
   if (!respostas.some((item) => Array.isArray(item.nomes))) {
     throw new Error("Não consegui ler os anexos na árvore do processo; nenhum PDF foi salvo.");
   }
-  return certSeiProximoNome(rg, respostas.flatMap((item) => item.nomes || []));
+  return certSeiProximoNome(nomeBase, respostas.flatMap((item) => item.nomes || []));
 }
 
 async function certSeiAbrirFormulario(tabId) {
@@ -704,9 +718,11 @@ async function certSeiConcluir(tabId, processo = "") {
 
 async function anexarCertificadoSei(payload) {
   const rg = String(payload?.rg || "").replace(/\D/g, "");
+  const grupo = String(payload?.grupo || "");
   const autorizacao = String(payload?.autorizacao || "").replace(/\D/g, "");
   const base64 = String(payload?.base64 || "");
   if (!/^\d{5,6}$/.test(rg)) throw new Error("RG do certificado inválido.");
+  const nomeBase = certSeiNomeBase(rg, grupo);
   if (!/^\d{7,10}$/.test(autorizacao)) throw new Error(`Autorização inválida para o RG ${rg}.`);
   if (!base64) throw new Error(`O PDF do RG ${rg} está vazio.`);
 
@@ -732,7 +748,7 @@ async function anexarCertificadoSei(payload) {
       await certSeiEspera(300);
     }
     const processoPesquisado = await certSeiPesquisar(tab.id, autorizacao);
-    const nomeArvore = await certSeiNomeDisponivel(tab.id, rg);
+    const nomeArvore = await certSeiNomeDisponivel(tab.id, nomeBase);
     const nomeArquivo = `${nomeArvore}.pdf`;
     await certSeiAbrirFormulario(tab.id);
     await certSeiPreencherEAnexar(tab.id, { rg, nomeArvore, base64, nomeArquivo });
@@ -741,7 +757,7 @@ async function anexarCertificadoSei(payload) {
     // Conclui somente depois que o Anexo com o RG foi confirmado na árvore.
     const concluido = payload?.concluir ? await certSeiConcluir(tab.id, processo || processoPesquisado) : false;
     if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
-    return { processo: processo || processoPesquisado, jaIncluido: false, nomeArvore, nomeArquivo, concluido, motivoConclusao: concluido ? "" : certSeiMotivoConclusao };
+    return { processo: processo || processoPesquisado, jaIncluido: false, grupo, nomeArvore, nomeArquivo, concluido, motivoConclusao: concluido ? "" : certSeiMotivoConclusao };
   } catch (erro) {
     // Em caso de erro a aba fica aberta para o operador conferir a etapa exata.
     throw new Error(erro?.message || "Não foi possível anexar o certificado.");

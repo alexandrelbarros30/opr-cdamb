@@ -1,3 +1,9 @@
+# Certificados SEI por grupo
+
+- [x] Criar uploads separados para acautelamento de colete, troca de munições e acautelamento de arma, com os nomes completos definidos para a árvore.
+- [x] Numerar II, III, IV independentemente por RG e grupo, sem contar anexos antigos de outro nome; extensão 3.10.34, resultados, histórico, monitoramento e retomada atualizados.
+- [x] Aprovar 128 testes da extensão e 63 do SiGA; conferir uploads e nomes no Chrome, simular Colete II/III, Munições V e Arma X com o código extraído do ZIP, validar os dois downloads e a conexão da extensão 3.10.34. SEI real não executado.
+
 # Certificados SEI com anexos repetidos
 
 - [x] Sempre enviar novo PDF com sufixos II, III, IV e confirmar o novo nome, sem aceitar anexo antigo como sucesso.

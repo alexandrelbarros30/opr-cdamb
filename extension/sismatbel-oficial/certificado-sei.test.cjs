@@ -71,12 +71,12 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
   assert.equal(respostas.length, 0);
 });
 
-test('novo PDF com Anexo anterior segue para formulário e confirma especificamente II', async () => {
+test('colete com Anexo anterior segue para formulário e confirma especificamente II', async () => {
   const respostas = [
     [{ result: { ok: true } }],
     [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar' } }],
     [{ result: { ok: true, processo } }],
-    [{ result: { nomes: ['Anexo 101540'] } }],
+    [{ result: { nomes: ['Anexo 101540 Colete', 'Anexo 101540', 'Anexo 101540 Troca de Munições IV'] } }],
     [{ result: { ok: true } }], // tipos
     [{ result: { ok: true } }], // formulário
     [{ result: { pronto: true } }],
@@ -87,13 +87,14 @@ test('novo PDF com Anexo anterior segue para formulário e confirma especificame
     [{ result: { ok: true, processo } }], // novo nome confirmado
   ];
   const { chamadas, removidas, executar } = harness(respostas);
-  const resultado = await executar(payload);
+  const resultado = await executar({ ...payload, grupo: 'colete' });
   assert.equal(resultado.jaIncluido, false);
-  assert.equal(resultado.nomeArvore, '101540 II');
-  assert.equal(resultado.nomeArquivo, '101540 II.pdf');
-  assert.equal(chamadas[6].args[0].nomeArvore, '101540 II');
-  assert.equal(chamadas[8].args[0].nomeArquivo, '101540 II.pdf');
-  assert.equal(chamadas[11].args[0], '101540 II');
+  assert.equal(resultado.grupo, 'colete');
+  assert.equal(resultado.nomeArvore, '101540 Colete II');
+  assert.equal(resultado.nomeArquivo, '101540 Colete II.pdf');
+  assert.equal(chamadas[6].args[0].nomeArvore, '101540 Colete II');
+  assert.equal(chamadas[8].args[0].nomeArquivo, '101540 Colete II.pdf');
+  assert.equal(chamadas[11].args[0], '101540 Colete II');
   assert.deepEqual(removidas, [99]);
   assert.equal(respostas.length, 0);
 });
@@ -202,6 +203,40 @@ for (const [titulo, nomes, esperado] of [
 ]) {
   test(titulo, () => assert.equal(nomesContexto.certSeiProximoNome('91179', nomes), esperado));
 }
+
+for (const [grupo, sufixo] of [
+  ['colete', 'Colete'],
+  ['municoes', 'Troca de Munições'],
+  ['arma', 'Acautelamento de Arma'],
+]) {
+  test(`o grupo ${grupo} recebe o nome completo definido`, () => {
+    assert.equal(nomesContexto.certSeiNomeBase('101540', grupo), `101540 ${sufixo}`);
+    assert.equal(nomesContexto.certSeiProximoNome(`101540 ${sufixo}`, []), `101540 ${sufixo}`);
+  });
+}
+
+test('a numeração romana é independente por RG e grupo', () => {
+  const nomes = [
+    'Anexo 101540',
+    'Anexo devolucaocautela 101540',
+    'Anexo 101540 Colete',
+    'Anexo 101540 Colete II',
+    'Anexo 101540 Troca de Munições IV',
+    'Anexo 101540 Acautelamento de Arma IX',
+    'Anexo 101541 Colete VIII',
+  ];
+  assert.equal(nomesContexto.certSeiProximoNome('101540 Colete', nomes), '101540 Colete III');
+  assert.equal(nomesContexto.certSeiProximoNome('101540 Troca de Munições', nomes), '101540 Troca de Munições V');
+  assert.equal(nomesContexto.certSeiProximoNome('101540 Acautelamento de Arma', nomes), '101540 Acautelamento de Arma X');
+});
+
+test('numeral inválido e outro grupo não alteram a sequência', () => {
+  assert.equal(nomesContexto.certSeiProximoNome('101540 Colete', [
+    'Anexo 101540 Colete IIII',
+    'Anexo 101540 Troca de Munições VI',
+  ]), '101540 Colete');
+  assert.throws(() => nomesContexto.certSeiNomeBase('101540', 'invalido'), /Grupo de certificado inválido/);
+});
 
 test('um Anexo antigo não confirma o salvamento do novo nome', async () => {
   let leituras = 0;

@@ -3,6 +3,39 @@ export type FichaAutorizacaoCertificado = {
   coletes?: { autorizacao?: string }[];
 };
 
+export const GRUPOS_CERTIFICADOS_SEI = [
+  { id: "colete", titulo: "Acautelamento de colete", sufixo: "Colete" },
+  { id: "municoes", titulo: "Troca de munições", sufixo: "Troca de Munições" },
+  { id: "arma", titulo: "Acautelamento de arma", sufixo: "Acautelamento de Arma" },
+] as const;
+
+export type GrupoCertificadoSei = (typeof GRUPOS_CERTIFICADOS_SEI)[number]["id"];
+export type CertificadosPorGrupo = Record<GrupoCertificadoSei, Record<string, File>>;
+
+export function certificadosPorGrupoVazios(): CertificadosPorGrupo {
+  return { colete: {}, municoes: {}, arma: {} };
+}
+
+export function grupoCertificadoSei(grupo: string) {
+  return GRUPOS_CERTIFICADOS_SEI.find((item) => item.id === grupo);
+}
+
+export function nomeBaseCertificadoSei(rg: string, grupo: GrupoCertificadoSei): string {
+  const configuracao = grupoCertificadoSei(grupo);
+  if (!configuracao) throw new Error("Grupo de certificado inválido.");
+  return `${rg.replace(/\D/g, "")} ${configuracao.sufixo}`;
+}
+
+export function idCertificadoSei(grupo: GrupoCertificadoSei, rg: string): string {
+  return `${grupo}:${rg.replace(/\D/g, "")}`;
+}
+
+export function lerIdCertificadoSei(id: string): { grupo: GrupoCertificadoSei; rg: string } | null {
+  const [grupo = "", rg = "", extra] = id.split(":");
+  if (extra !== undefined || !grupoCertificadoSei(grupo) || !/^\d{5,6}$/.test(rg)) return null;
+  return { grupo: grupo as GrupoCertificadoSei, rg };
+}
+
 /** O PDF deve trazer um único RG de 5 ou 6 dígitos no nome. */
 export function rgDoNomeCertificado(nome: string): string {
   const base = nome.split(/[\\/]/).pop()?.replace(/\.pdf$/i, "").trim() ?? "";

@@ -22,7 +22,21 @@ import { montarQuadroMonitor, type EstadoMonitor } from "@/lib/monitoramento";
 import { lerArmas, lerColetes, lerMunicoes, matrizHtml, montarGuias } from "@/lib/cadastro-massa";
 import { carregarObices, classificarCautela, type SituacaoCautela } from "@/lib/consulta-materiais";
 import { autorizacaoDaAnotacao, conferir, type FonteBloco, type ResultadoConferencia } from "@/lib/conferencia-autorizacoes";
-import { autorizacaoDaArma, autorizacaoDoCertificado, certificadoEmBase64, indexarNomesCertificados, rgDoNomeCertificado } from "@/lib/certificados-sei";
+import {
+  autorizacaoDaArma,
+  autorizacaoDoCertificado,
+  certificadoEmBase64,
+  certificadosPorGrupoVazios,
+  GRUPOS_CERTIFICADOS_SEI,
+  grupoCertificadoSei,
+  idCertificadoSei,
+  indexarNomesCertificados,
+  lerIdCertificadoSei,
+  nomeBaseCertificadoSei,
+  rgDoNomeCertificado,
+  type CertificadosPorGrupo,
+  type GrupoCertificadoSei,
+} from "@/lib/certificados-sei";
 import { PainelDespachoComAnexo } from "@/components/PainelDespachoComAnexo";
 
 export const Route = createFileRoute("/_authenticated/automacao-oficial")({
@@ -41,12 +55,13 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.10.33";
+const EXTENSAO_VERSAO = "3.10.34";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
   nomeArvore?: string;
   nomeArquivo?: string;
+  grupo?: string;
   despachoCriado?: boolean;
   despachoJaExistia?: boolean;
   editorAberto?: boolean;
@@ -249,7 +264,16 @@ const NOMES_SESSAO: Record<TipoSessao, string> = {
   despachoAnexo: "Despacho com anexo no SEI",
 };
 
-type ResultadoCertificado = { rg: string; autorizacao: string; arquivo: string; ok: boolean; detalhe: string };
+type ResultadoCertificado = {
+  rg: string;
+  autorizacao: string;
+  arquivo: string;
+  ok: boolean;
+  detalhe: string;
+  id?: string;
+  grupo?: GrupoCertificadoSei;
+  nomeArvore?: string;
+};
 
 const semAcento = (valor: unknown) =>
   String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
@@ -393,7 +417,8 @@ function AutomacaoOficial() {
   const [imprimindoCarteirinhas, setImprimindoCarteirinhas] = useState(false);
   const [acautelandoColete, setAcautelandoColete] = useState(false);
   const [anexandoCertificados, setAnexandoCertificados] = useState(false);
-  const [certificados, setCertificados] = useState<Record<string, File>>({});
+  const [certificados, setCertificados] = useState<CertificadosPorGrupo>(certificadosPorGrupoVazios);
+  const totalCertificados = GRUPOS_CERTIFICADOS_SEI.reduce((total, grupo) => total + Object.keys(certificados[grupo.id]).length, 0);
   const [rgsCertificados, setRgsCertificados] = useState("");
   const [autorizacaoArmaSei, setAutorizacaoArmaSei] = useState(true);
   const [concluirProcessoSei, setConcluirProcessoSei] = useState(true);
@@ -846,8 +871,10 @@ function AutomacaoOficial() {
       return { id, dados: { RG: id, Situação: r ? (r.ok ? "Impressa (2 vias)" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
     });
     else if (m.tipo === "certificados") fontes = m.alvos.map((id) => {
-      const r = resultadosCertificados.find((x) => x.rg === id);
-      return { id, dados: { RG: id, Autorização: r?.autorizacao ?? "", Arquivo: r?.arquivo ?? "", Situação: r ? (r.ok ? "Anexado" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
+      const alvo = lerIdCertificadoSei(id);
+      const r = resultadosCertificados.find((x) => (x.id ?? x.rg) === id) ?? (!alvo ? resultadosCertificados.find((x) => x.rg === id) : undefined);
+      const grupo = alvo?.grupo ?? r?.grupo;
+      return { id, dados: { RG: alvo?.rg ?? id, Grupo: grupoCertificadoSei(grupo ?? "")?.titulo ?? "", "Nome na Árvore": r?.nomeArvore ?? "", Autorização: r?.autorizacao ?? "", Arquivo: r?.arquivo ?? "", Situação: r ? (r.ok ? "Anexado" : "Erro") : "", Detalhe: r?.detalhe ?? "" } };
     });
     else if (m.tipo === "despachoAnexo") fontes = m.alvos.map((id) => {
       const r = resultadosDespachoAnexo.find((x) => x.rg === id);
@@ -1850,18 +1877,20 @@ function AutomacaoOficial() {
     if (ok) toast.success(`${ok} colete(s) ${resultadoAcao}.`);
   }
 
-  function carregarCertificadosSei(event: ChangeEvent<HTMLInputElement>) {
+  function carregarCertificadosSei(grupo: GrupoCertificadoSei, event: ChangeEvent<HTMLInputElement>) {
     const arquivos = [...(event.target.files ?? [])];
     event.target.value = "";
     if (!arquivos.length) return;
+    const configuracao = grupoCertificadoSei(grupo);
     const indice = indexarNomesCertificados(arquivos.map((arquivo) => arquivo.name));
+    const prefixo = configuracao ? `${configuracao.titulo}: ` : "";
     const grandes = arquivos.filter((arquivo) => arquivo.size > 20 * 1024 * 1024).map((arquivo) => `${arquivo.name} (maior que 20 MB)`);
     const vazios = arquivos.filter((arquivo) => arquivo.size === 0).map((arquivo) => `${arquivo.name} (arquivo vazio)`);
     setProblemasCertificados([
-      ...indice.invalidos.map((nome) => `${nome}: o nome deve conter um único RG e terminar em .pdf`),
-      ...indice.duplicados.map((nome) => `${nome}: RG repetido; remova o arquivo duplicado`),
-      ...grandes,
-      ...vazios,
+      ...indice.invalidos.map((nome) => `${prefixo}${nome}: o nome deve conter um único RG e terminar em .pdf`),
+      ...indice.duplicados.map((nome) => `${prefixo}${nome}: RG repetido neste grupo; remova o arquivo duplicado`),
+      ...grandes.map((problema) => `${prefixo}${problema}`),
+      ...vazios.map((problema) => `${prefixo}${problema}`),
     ]);
     const selecionados: Record<string, File> = {};
     for (const arquivo of arquivos) {
@@ -1869,21 +1898,44 @@ function AutomacaoOficial() {
       if (!rg || indice.porRg.get(rg) !== arquivo.name || arquivo.size === 0 || arquivo.size > 20 * 1024 * 1024) continue;
       selecionados[rg] = arquivo;
     }
-    setCertificados(selecionados);
+    setCertificados((atual) => ({ ...atual, [grupo]: selecionados }));
     const total = Object.keys(selecionados).length;
-    if (total) toast.success(`${total} certificado(s) PDF associado(s) pelo RG.`);
+    if (total) toast.success(`${total} PDF(s) associado(s) pelo RG em ${configuracao?.titulo ?? "certificados"}.`);
     else toast.error("Nenhum PDF válido. Use nomes como 101540.pdf.");
   }
 
-  /** Anexa um PDF por RG no processo encontrado pela autorização, sem abrir o seletor do Windows. */
+  /** Anexa cada PDF no processo da autorização, preservando grupo e RG como itens distintos. */
   async function anexarCertificadosSei(lista?: string[]) {
     const digitados = [...new Set(rgsCertificados.match(/\d[\d.]{3,7}\d/g)?.map((v) => v.replace(/\D/g, "")).filter((v) => v.length >= 5 && v.length <= 6) ?? [])];
-    const rgsAlvo = lista ?? digitados;
-    const alvos = rgsAlvo.map((rg) => {
+    const alvos: { id: string; rg: string; grupo: GrupoCertificadoSei; autorizacao: string }[] = [];
+    const adicionar = (rgInformado: string, grupo: GrupoCertificadoSei) => {
+      const rg = rgInformado.replace(/\D/g, "");
+      if (!/^\d{5,6}$/.test(rg)) return;
+      const id = idCertificadoSei(grupo, rg);
+      if (alvos.some((item) => item.id === id)) return;
       const daPlanilha = fila.find((linha) => linha.rg.replace(/\D/g, "") === rg);
-      return { rg, autorizacao: daPlanilha?.autorizacao ?? "" };
-    });
-    if (!alvos.length) {
+      alvos.push({ id, rg, grupo, autorizacao: daPlanilha?.autorizacao ?? "" });
+    };
+    if (lista) {
+      for (const item of lista) {
+        const recuperado = lerIdCertificadoSei(item);
+        if (recuperado) {
+          adicionar(recuperado.rg, recuperado.grupo);
+          continue;
+        }
+        // Sessões anteriores à divisão por grupos guardavam somente o RG.
+        const grupos = GRUPOS_CERTIFICADOS_SEI.filter((grupo) => certificados[grupo.id][item.replace(/\D/g, "")]);
+        if (grupos.length) for (const grupo of grupos) adicionar(item, grupo.id);
+        else adicionar(item, "colete");
+      }
+    } else {
+      for (const rg of digitados) {
+        for (const grupo of GRUPOS_CERTIFICADOS_SEI) {
+          if (certificados[grupo.id][rg]) adicionar(rg, grupo.id);
+        }
+      }
+    }
+    if (!lista && !digitados.length) {
       toast.error("Digite ou cole os RGs no campo do painel Anexar certificados no SEI.");
       return;
     }
@@ -1891,20 +1943,29 @@ function AutomacaoOficial() {
       toast.error("Corrija os arquivos duplicados ou inválidos antes de anexar.");
       return;
     }
-    const comPdf = alvos.filter((linha) => certificados[linha.rg.replace(/\D/g, "")]);
-    if (!comPdf.length) {
-      toast.error(lista ? "Após recarregar a página, carregue novamente os PDFs para continuar." : "Carregue os PDFs nomeados com os RGs dos policiais selecionados.");
+    if (!alvos.length) {
+      toast.error(lista ? "Após recarregar a página, carregue novamente os PDFs nos grupos para continuar." : "Carregue ao menos um PDF correspondente aos RGs digitados.");
       return;
     }
-    if (!lista && !window.confirm(`Anexar certificados no SEI para ${comPdf.length} policial(is)? O processo será reaberto se estiver concluído.`)) return;
+    if (!alvos.some((linha) => certificados[linha.grupo][linha.rg])) {
+      toast.error("Após recarregar a página, carregue novamente os PDFs nos grupos para continuar.");
+      return;
+    }
+    if (versaoInstalada !== EXTENSAO_VERSAO) {
+      toast.error(`Atualize a extensão para a versão ${EXTENSAO_VERSAO} antes de anexar por grupo.`);
+      return;
+    }
+    const semPdf = digitados.filter((rg) => !alvos.some((item) => item.rg === rg));
+    if (!lista && semPdf.length) toast.warning(`${semPdf.length} RG(s) sem PDF nos grupos não serão processados.`);
+    if (!lista && !window.confirm(`Anexar ${alvos.length} certificado(s) no SEI? O processo será reaberto se estiver concluído.`)) return;
 
     liberarParada();
     setAnexandoCertificados(true);
     const resultados = lista ? [...resultadosCertificados] : [];
     setResultadosCertificados([...resultados]);
-    iniciarSessao("certificados", alvos.map((linha) => linha.rg.replace(/\D/g, "")), !!lista);
+    iniciarSessao("certificados", alvos.map((linha) => linha.id), !!lista);
     const registrarResultado = (resultado: ResultadoCertificado) => {
-      const indice = resultados.findIndex((item) => item.rg === resultado.rg);
+      const indice = resultados.findIndex((item) => (item.id ?? item.rg) === (resultado.id ?? resultado.rg));
       if (indice >= 0) resultados[indice] = resultado;
       else resultados.push(resultado);
       setResultadosCertificados([...resultados]);
@@ -1915,15 +1976,16 @@ function AutomacaoOficial() {
         if (parar.current) break;
         const linha = alvos[i];
         if (!linha) continue;
-        const rg = linha.rg.replace(/\D/g, "");
-        const arquivo = certificados[rg];
+        const { rg, grupo } = linha;
+        const nomeGrupo = grupoCertificadoSei(grupo)?.titulo ?? "Certificado";
+        const arquivo = certificados[grupo][rg];
         if (!arquivo) {
-          registrarResultado({ rg, autorizacao: "", arquivo: "", ok: false, detalhe: "PDF correspondente ao RG não carregado." });
-          atualizarMonitor(rg, "Erro");
+          registrarResultado({ id: linha.id, rg, grupo, autorizacao: linha.autorizacao, arquivo: "", ok: false, detalhe: `PDF de ${nomeGrupo} não carregado para este RG.` });
+          atualizarMonitor(linha.id, "Erro");
           continue;
         }
-        atualizarMonitor(rg, "Executando");
-        setProgressoConsulta(`Certificado do RG ${rg} (${i + 1} de ${alvos.length})...`);
+        atualizarMonitor(linha.id, "Executando");
+        setProgressoConsulta(`${nomeGrupo} — RG ${rg} (${i + 1} de ${alvos.length})...`);
         let autorizacaoAtual = "";
         try {
           if (autorizacaoArmaSei) {
@@ -1940,34 +2002,45 @@ function AutomacaoOficial() {
             }
           }
           if (!autorizacaoAtual) throw new Error("Nenhuma autorização encontrada na planilha ou na ficha do SisMatBel.");
-          setProgressoConsulta(`Anexando ${arquivo.name} no processo da autorização ${autorizacaoAtual}...`);
+          setProgressoConsulta(`Anexando ${arquivo.name} como ${nomeBaseCertificadoSei(rg, grupo)} no processo da autorização ${autorizacaoAtual}...`);
           const base64 = await certificadoEmBase64(arquivo);
           const resposta = await enviar({
             type: "SEI_ANEXAR_CERTIFICADO",
-            payload: { rg, autorizacao: autorizacaoAtual, base64, concluir: concluirProcessoSei },
+            payload: { rg, grupo, autorizacao: autorizacaoAtual, base64, concluir: concluirProcessoSei },
           });
-          if (resposta.jaIncluido) throw new Error("A extensão antiga não enviou este PDF. Atualize para a versão 3.10.33 e tente novamente.");
-          const detalhe = `Anexo ${resposta.nomeArquivo || `${rg}.pdf`} salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`
+          if (resposta.jaIncluido) throw new Error(`A extensão antiga não enviou este PDF. Atualize para a versão ${EXTENSAO_VERSAO} e tente novamente.`);
+          const nomeBase = nomeBaseCertificadoSei(rg, grupo);
+          if (resposta.grupo !== grupo || !resposta.nomeArvore?.startsWith(nomeBase)) {
+            throw new Error("A extensão não confirmou o grupo e o Nome na Árvore esperados. Recarregue a extensão e confira o processo antes de tentar novamente.");
+          }
+          const nomeArvore = resposta.nomeArvore;
+          const detalhe = `Anexo ${resposta.nomeArquivo || `${nomeArvore}.pdf`} salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`
             + (concluirProcessoSei ? (resposta.concluido ? " Processo concluído." : ` Processo NÃO foi concluído; conclua manualmente.${resposta.motivoConclusao ? ` Motivo: ${resposta.motivoConclusao}` : ""}`) : "");
-          registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: true, detalhe });
-          marcarFeito(rg);
-          atualizarMonitor(rg, "Concluído");
+          registrarResultado({ id: linha.id, rg, grupo, autorizacao: autorizacaoAtual, arquivo: arquivo.name, nomeArvore, ok: true, detalhe });
+          marcarFeito(linha.id);
+          atualizarMonitor(linha.id, "Concluído");
         } catch (error) {
           const motivo = error instanceof Error ? error.message : "Falha ao anexar o certificado.";
-          registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: false, detalhe: motivo });
-          atualizarMonitor(rg, "Erro");
-          toast.error(`RG ${rg}: ${motivo}`);
+          registrarResultado({ id: linha.id, rg, grupo, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: false, detalhe: motivo });
+          atualizarMonitor(linha.id, "Erro");
+          toast.error(`${nomeGrupo} — RG ${rg}: ${motivo}`);
         }
       }
     } finally {
       finalizarSessao();
-      const daExecucao = alvos.map((linha) => resultados.find((item) => item.rg === linha.rg.replace(/\D/g, ""))).filter((item): item is ResultadoCertificado => Boolean(item));
+      const daExecucao = alvos.map((linha) => resultados.find((item) => (item.id ?? item.rg) === linha.id)).filter((item): item is ResultadoCertificado => Boolean(item));
       const ok = daExecucao.filter((item) => item.ok).length;
       void gravarHistorico(
         "execucao",
         NOMES_SESSAO.certificados,
         `${ok} de ${alvos.length} certificado(s) anexado(s).`,
-        daExecucao.map((item) => ({ id: item.rg, rg: item.rg, ok: item.ok, status: item.ok ? "Completo" as const : "Erro" as const, detalhe: `Autorização ${item.autorizacao || "não encontrada"} — ${item.detalhe}` })),
+        daExecucao.map((item) => ({
+          id: item.id ?? item.rg,
+          rg: item.rg,
+          ok: item.ok,
+          status: item.ok ? "Completo" as const : "Erro" as const,
+          detalhe: `${grupoCertificadoSei(item.grupo ?? "")?.titulo ?? "Certificado"} — Autorização ${item.autorizacao || "não encontrada"} — ${item.detalhe}`,
+        })),
       );
       if (parar.current) liberarParada();
       setProgressoConsulta(`Certificados finalizados — ${ok} de ${alvos.length} anexado(s).`);
@@ -2739,66 +2812,88 @@ function AutomacaoOficial() {
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden">
             <div>
               <h2 className="font-display text-2xl">Anexar certificados no SEI</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Agendamento de colete: um PDF por RG, anexado ao processo da autorização.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Carregue os PDFs por grupo; cada arquivo é associado pelo RG do nome.</p>
             </div>
             <ChevronDown className="size-5 shrink-0 transition-transform group-open:rotate-180" />
           </summary>
           <section className="space-y-5 border-t border-border p-6">
-            <div className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-end">
-              <div className="space-y-2">
-                <Label>Certificados em PDF (selecione vários de uma vez)</Label>
-                <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/20 p-4 text-center text-sm text-muted-foreground">
-                  <Upload className="size-5" />
-                  <span className="underline">Carregar certificados (PDFs)</span>
-                  <span className="text-xs">Exemplos: 101540.pdf, 64651.pdf — máximo de 20 MB por arquivo.</span>
-                  <input type="file" accept=".pdf,application/pdf" multiple className="hidden" onChange={carregarCertificadosSei} disabled={anexandoCertificados} />
-                </label>
-              </div>
-              <div className="space-y-2 lg:col-span-2">
-                <Label>RGs para anexar (um por linha, ou separados por espaço/vírgula)</Label>
-                <Textarea value={rgsCertificados} onChange={(e) => setRgsCertificados(e.target.value)} placeholder={"101540\n113.301\n64651"} className="min-h-24 font-mono text-sm" disabled={anexandoCertificados} />
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <Button type="button" size="sm" variant="outline" onClick={() => setRgsCertificados(Object.keys(certificados).join("\n"))} disabled={anexandoCertificados || !Object.keys(certificados).length}>Usar RGs dos PDFs carregados</Button>
-                  <span>Não depende da planilha: se faltar a autorização, ela é copiada do SisMatBel.</span>
-                </div>
-                <div className="flex flex-col gap-2 pt-1 text-sm">
-                  <label className="flex items-center gap-2"><input type="checkbox" checked={autorizacaoArmaSei} onChange={(e) => setAutorizacaoArmaSei(e.target.checked)} disabled={anexandoCertificados} /> Consultar o RG no SisMatBel e usar a autorização da <strong>arma</strong></label>
-                  <label className="flex items-center gap-2"><input type="checkbox" checked={concluirProcessoSei} onChange={(e) => setConcluirProcessoSei(e.target.checked)} disabled={anexandoCertificados} /> Concluir o processo depois de confirmar o anexo na árvore</label>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => anexarCertificadosSei()} disabled={automacaoAtiva || conectada !== true || !Object.keys(certificados).length || !rgsCertificados.trim()} className="gap-2">
-                  {anexandoCertificados ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
-                  Anexar certificados no SEI
+            <div className="space-y-2">
+              <Label htmlFor="rgs-certificados-sei">RGs para anexar (um por linha, ou separados por espaço/vírgula)</Label>
+              <Textarea id="rgs-certificados-sei" value={rgsCertificados} onChange={(e) => setRgsCertificados(e.target.value)} placeholder={"101540\n113.301\n64651"} className="min-h-24 font-mono text-sm" disabled={anexandoCertificados} />
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setRgsCertificados([...new Set(GRUPOS_CERTIFICADOS_SEI.flatMap((grupo) => Object.keys(certificados[grupo.id])))].join("\n"))}
+                  disabled={anexandoCertificados || !totalCertificados}
+                >
+                  Usar RGs de todos os PDFs carregados
                 </Button>
-                <Button variant="outline" onClick={() => { setCertificados({}); setProblemasCertificados([]); setResultadosCertificados([]); }} disabled={anexandoCertificados}>Limpar</Button>
+                <span>O mesmo RG pode ser usado em mais de um grupo.</span>
+              </div>
+              <div className="flex flex-col gap-2 pt-1 text-sm">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={autorizacaoArmaSei} onChange={(e) => setAutorizacaoArmaSei(e.target.checked)} disabled={anexandoCertificados} /> Consultar o RG no SisMatBel e usar a autorização da <strong>arma</strong></label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={concluirProcessoSei} onChange={(e) => setConcluirProcessoSei(e.target.checked)} disabled={anexandoCertificados} /> Concluir o processo depois de confirmar o anexo na árvore</label>
               </div>
             </div>
+
+            <div className="grid gap-4 xl:grid-cols-3">
+              {GRUPOS_CERTIFICADOS_SEI.map((grupo) => {
+                const arquivos = certificados[grupo.id];
+                return (
+                  <section key={grupo.id} data-testid={`grupo-certificado-${grupo.id}`} className="min-w-0 space-y-3 rounded-lg border border-border bg-muted/10 p-4">
+                    <div>
+                      <h3 className="font-display text-lg">{grupo.titulo}</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">Nome na Árvore: <strong className="text-foreground">RG {grupo.sufixo}</strong></p>
+                    </div>
+                    <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-background p-4 text-center text-sm text-muted-foreground">
+                      <Upload className="size-5" />
+                      <span className="underline">Carregar PDFs de {grupo.titulo.toLowerCase()}</span>
+                      <span className="text-xs">Ex.: 101540.pdf — máximo de 20 MB por arquivo.</span>
+                      <input aria-label={`Carregar PDFs — ${grupo.titulo}`} type="file" accept=".pdf,application/pdf" multiple className="hidden" onChange={(event) => carregarCertificadosSei(grupo.id, event)} disabled={anexandoCertificados} />
+                    </label>
+                    <p className="text-xs text-muted-foreground">{Object.keys(arquivos).length} PDF(s) neste grupo</p>
+                    {Object.keys(arquivos).length > 0 && (
+                      <ul className="max-h-44 space-y-2 overflow-auto">
+                        {Object.entries(arquivos).map(([rgCertificado, arquivo]) => (
+                          <li key={rgCertificado} className="rounded-md border border-border bg-background p-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground"><span>RG {rgCertificado}</span><span>{arquivo.name}</span></div>
+                            <p className="mt-1 break-words font-medium text-foreground">{nomeBaseCertificadoSei(rgCertificado, grupo.id)}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => anexarCertificadosSei()} disabled={automacaoAtiva || conectada !== true || versaoDesatualizada || !totalCertificados || !rgsCertificados.trim()} className="gap-2">
+                {anexandoCertificados ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                Anexar certificados no SEI
+              </Button>
+              <Button variant="outline" onClick={() => { setCertificados(certificadosPorGrupoVazios()); setProblemasCertificados([]); setResultadosCertificados([]); }} disabled={anexandoCertificados}>Limpar</Button>
+            </div>
             <p className="text-sm text-muted-foreground">
-              Usa somente os RGs digitados acima. Se faltar a autorização, abre a ficha no SisMatBel e copia a autorização do colete ou da arma.
-              O documento será <strong className="text-foreground">Anexo</strong>, nato-digital, com o RG no Nome na Árvore, data de hoje e acesso restrito por Controle Interno (Art. 26, § 3º, da Lei nº 10.180/2001).
+              Usa somente os RGs digitados e os PDFs carregados. Se faltar a autorização, abre a ficha no SisMatBel e copia a autorização do colete ou da arma.
+              O documento será <strong className="text-foreground">Anexo</strong>, nato-digital, com data de hoje e acesso restrito por Controle Interno (Art. 26, § 3º, da Lei nº 10.180/2001).
+              Se o nome completo já existir, o novo anexo recebe II, III, IV…; a contagem é independente em cada grupo.
             </p>
             <Alert>
               <CircleAlert className="size-4" />
-              <AlertTitle>{Object.keys(certificados).length} PDF(s) carregado(s)</AlertTitle>
+              <AlertTitle>{totalCertificados} PDF(s) carregado(s)</AlertTitle>
               <AlertDescription>Os arquivos ficam somente nesta página e não são enviados ao banco. Se recarregar a página, carregue os PDFs novamente antes de continuar.</AlertDescription>
             </Alert>
             {problemasCertificados.length > 0 && (
               <Alert variant="destructive"><CircleAlert className="size-4" /><AlertTitle>Corrija os arquivos antes de executar</AlertTitle><AlertDescription><ul className="list-disc space-y-1 pl-5">{problemasCertificados.map((problema) => <li key={problema}>{problema}</li>)}</ul></AlertDescription></Alert>
             )}
-            {Object.keys(certificados).length > 0 && (
-              <div className="max-h-44 overflow-auto rounded-md border border-border">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-muted text-left font-display"><tr><th className="px-3 py-2">RG</th><th className="px-3 py-2">Arquivo</th><th className="px-3 py-2">Tamanho</th></tr></thead>
-                  <tbody>{Object.entries(certificados).map(([rgCertificado, arquivo]) => <tr key={rgCertificado} className="border-t border-border"><td className="px-3 py-2">{rgCertificado}</td><td className="px-3 py-2">{arquivo.name}</td><td className="px-3 py-2 text-muted-foreground">{Math.ceil(arquivo.size / 1024)} KB</td></tr>)}</tbody>
-                </table>
-              </div>
-            )}
             {resultadosCertificados.length > 0 && (
               <div className="max-h-64 overflow-auto rounded-md border border-border">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-muted text-left font-display"><tr><th className="px-3 py-2">#</th><th className="px-3 py-2">RG</th><th className="px-3 py-2">Autorização</th><th className="px-3 py-2">Situação</th><th className="px-3 py-2">Detalhe</th></tr></thead>
-                  <tbody>{resultadosCertificados.map((resultado, indice) => <tr key={`${resultado.rg}-${indice}`} className="border-t border-border"><td className="px-3 py-2">{indice + 1}</td><td className="px-3 py-2">{resultado.rg}</td><td className="px-3 py-2">{resultado.autorizacao || "—"}</td><td className={`px-3 py-2 ${resultado.ok ? "text-success" : "text-destructive"}`}>{resultado.ok ? "Anexado" : "Erro"}</td><td className="px-3 py-2 text-muted-foreground">{resultado.detalhe}</td></tr>)}</tbody>
+                <table className="w-full min-w-[1050px] text-sm">
+                  <thead className="sticky top-0 bg-muted text-left font-display"><tr><th className="px-3 py-2">#</th><th className="px-3 py-2">Grupo</th><th className="px-3 py-2">RG</th><th className="px-3 py-2">Nome na Árvore</th><th className="px-3 py-2">Autorização</th><th className="px-3 py-2">Situação</th><th className="px-3 py-2">Detalhe</th></tr></thead>
+                  <tbody>{resultadosCertificados.map((resultado, indice) => <tr key={resultado.id ?? `${resultado.rg}-${indice}`} className="border-t border-border"><td className="px-3 py-2">{indice + 1}</td><td className="px-3 py-2">{grupoCertificadoSei(resultado.grupo ?? "")?.titulo ?? "—"}</td><td className="px-3 py-2">{resultado.rg}</td><td className="px-3 py-2">{resultado.nomeArvore || "—"}</td><td className="px-3 py-2">{resultado.autorizacao || "—"}</td><td className={`px-3 py-2 ${resultado.ok ? "text-success" : "text-destructive"}`}>{resultado.ok ? "Anexado" : "Erro"}</td><td className="px-3 py-2 text-muted-foreground">{resultado.detalhe}</td></tr>)}</tbody>
                 </table>
               </div>
             )}
