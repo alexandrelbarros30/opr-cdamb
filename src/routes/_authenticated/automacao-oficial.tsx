@@ -2,7 +2,7 @@ import { exigirAdmin } from "@/lib/admin-guard";
 import { lerFichaDireta } from "@/lib/sismatbel-direto";
 import { Switch } from "@/components/ui/switch";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, ChevronDown, CircleAlert, CircleStop, Download, FileSpreadsheet, History, LoaderCircle, PlugZap, Printer, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { listarHistorico, registrarHistorico, type LinhaHistorico } from "@/lib/historico.functions";
@@ -3217,7 +3217,7 @@ function AutomacaoOficial() {
                     <thead className="sticky top-0 bg-muted/60 text-left text-xs uppercase text-muted-foreground">
                       <tr>
                         <th className="p-2">Data/Hora</th><th className="p-2">Tipo</th><th className="p-2">Automação</th><th className="p-2">Usuário</th>
-                        <th className="p-2">Total</th><th className="p-2">Acertos</th><th className="p-2">Erros</th><th className="p-2">Resumo</th>
+                        <th className="p-2">Total</th><th className="p-2">Acertos</th><th className="p-2">Erros</th><th className="p-2">Resumo</th><th className="p-2">Detalhes</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -3225,12 +3225,21 @@ function AutomacaoOficial() {
                         <tr key={r.id}>
                           <td className="whitespace-nowrap p-2">{new Date(r.criado_em).toLocaleString("pt-BR")}</td>
                           <td className="p-2">{r.tipo === "conferencia" ? "Conferência" : "Execução"}</td>
-                          <td className="p-2">{r.automacao}</td>
+                          <td className="p-2">
+                            <Link to="/historico" search={{ execucao: r.id }} className="font-medium text-primary underline-offset-4 hover:underline">
+                              {r.automacao}
+                            </Link>
+                          </td>
                           <td className="p-2">{r.usuario}</td>
                           <td className="p-2">{r.total}</td>
                           <td className="p-2 text-success">{r.acertos}</td>
                           <td className={r.erros ? "p-2 text-destructive" : "p-2"}>{r.erros}</td>
                           <td className="p-2">{r.resumo}</td>
+                          <td className="whitespace-nowrap p-2">
+                            <Link to="/historico" search={{ execucao: r.id }} className="font-medium text-primary underline-offset-4 hover:underline">
+                              Ver detalhes
+                            </Link>
+                          </td>
                         </tr>
                       ))}
                     </tbody>

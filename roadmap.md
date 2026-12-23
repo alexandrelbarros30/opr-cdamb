@@ -1,3 +1,8 @@
+# Detalhes do histórico em um clique
+
+- [x] Ligar o nome da automação e a ação Ver detalhes à execução correspondente no Histórico de automações.
+- [x] Verificar no navegador a abertura direta dos totais e resultados por item, inclusive após recarregar, com execução fictícia removida ao final; os 11 erros reais não foram consultados. 61 testes aprovados.
+
 # Edição administrativa do relatório de munição
 
 - [x] Permitir correções e exclusões de termos, lista retroativa, histórico e monitoramento, com acesso exclusivo de administradores e preservação das fontes originais.

@@ -2,6 +2,8 @@ import { exigirAdmin } from "@/lib/admin-guard";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import { fallback, zodValidator } from "@tanstack/zod-adapter";
+import { z } from "zod";
 import { Download, LoaderCircle, Search } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
@@ -12,7 +14,12 @@ import { listarHistorico, type LinhaHistorico } from "@/lib/historico.functions"
 import { tabelaHistorico, consolidarHistorico } from "@/lib/historico-detalhes";
 import { baixarArquivo } from "@/lib/baixar-arquivo";
 
+const buscaHistoricoSchema = z.object({
+  execucao: fallback(z.string(), "").default(""),
+});
+
 export const Route = createFileRoute("/_authenticated/historico")({
+  validateSearch: zodValidator(buscaHistoricoSchema),
   beforeLoad: exigirAdmin,
   head: () => ({
     meta: [
@@ -31,6 +38,7 @@ const dataHora = (s: string) => new Date(s).toLocaleString("pt-BR");
 const sel = "h-9 w-full rounded-md border border-border bg-background px-3 text-sm";
 
 function HistoricoPage() {
+  const { execucao } = Route.useSearch();
   const listar = useServerFn(listarHistorico);
   const [registros, setRegistros] = useState<LinhaHistorico[]>([]);
   const [carregando, setCarregando] = useState(false);
@@ -41,19 +49,22 @@ function HistoricoPage() {
   const [status, setStatus] = useState("");
   const [busca, setBusca] = useState("");
 
-  async function buscar() {
+  async function buscar(execucaoId = "") {
     setCarregando(true);
     try {
       const r = await listar({ data: { tipo: "", automacao: "", de, ate, limite: 2000 } });
+      const selecionada = execucaoId ? r.find((registro) => registro.id === execucaoId) : undefined;
       setRegistros(r);
-      setLoteId("");
+      if (selecionada) setAutomacao(selecionada.automacao);
+      setLoteId(selecionada?.id ?? "");
+      if (execucaoId && !selecionada) toast.warning("Essa execução não foi encontrada. Ajuste as datas e clique em Buscar.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao buscar histórico.");
     } finally {
       setCarregando(false);
     }
   }
-  useEffect(() => { void buscar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void buscar(execucao); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const automacoes = useMemo(() => [...new Set(registros.map((r) => r.automacao))].sort(), [registros]);
   const lotes = useMemo(() => registros.filter((r) => !automacao || r.automacao === automacao), [registros, automacao]);
