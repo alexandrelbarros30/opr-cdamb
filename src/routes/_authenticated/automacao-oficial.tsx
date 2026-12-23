@@ -41,10 +41,12 @@ export const Route = createFileRoute("/_authenticated/automacao-oficial")({
 });
 
 const EXTENSION_ID = "ojkbflogmbajhhgamjongpmlbpicioie";
-const EXTENSAO_VERSAO = "3.10.32";
+const EXTENSAO_VERSAO = "3.10.33";
 
 type ExtensionResponse = {
   jaIncluido?: boolean;
+  nomeArvore?: string;
+  nomeArquivo?: string;
   despachoCriado?: boolean;
   despachoJaExistia?: boolean;
   editorAberto?: boolean;
@@ -1944,9 +1946,8 @@ function AutomacaoOficial() {
             type: "SEI_ANEXAR_CERTIFICADO",
             payload: { rg, autorizacao: autorizacaoAtual, base64, concluir: concluirProcessoSei },
           });
-          const detalhe = (resposta.jaIncluido
-            ? `O Anexo ${rg}.pdf já existia no processo ${resposta.processo ?? "localizado"}; nada foi duplicado.`
-            : `Anexo ${rg}.pdf salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`)
+          if (resposta.jaIncluido) throw new Error("A extensão antiga não enviou este PDF. Atualize para a versão 3.10.33 e tente novamente.");
+          const detalhe = `Anexo ${resposta.nomeArquivo || `${rg}.pdf`} salvo e confirmado no processo ${resposta.processo ?? "localizado"}.`
             + (concluirProcessoSei ? (resposta.concluido ? " Processo concluído." : ` Processo NÃO foi concluído; conclua manualmente.${resposta.motivoConclusao ? ` Motivo: ${resposta.motivoConclusao}` : ""}`) : "");
           registrarResultado({ rg, autorizacao: autorizacaoAtual, arquivo: arquivo.name, ok: true, detalhe });
           marcarFeito(rg);
@@ -1965,11 +1966,11 @@ function AutomacaoOficial() {
       void gravarHistorico(
         "execucao",
         NOMES_SESSAO.certificados,
-        `${ok} de ${alvos.length} certificado(s) anexado(s) ou já existente(s).`,
+        `${ok} de ${alvos.length} certificado(s) anexado(s).`,
         daExecucao.map((item) => ({ id: item.rg, rg: item.rg, ok: item.ok, status: item.ok ? "Completo" as const : "Erro" as const, detalhe: `Autorização ${item.autorizacao || "não encontrada"} — ${item.detalhe}` })),
       );
       if (parar.current) liberarParada();
-      setProgressoConsulta(`Certificados finalizados — ${ok} de ${alvos.length} anexado(s) ou já existente(s).`);
+      setProgressoConsulta(`Certificados finalizados — ${ok} de ${alvos.length} anexado(s).`);
       setAnexandoCertificados(false);
       if (ok) toast.success(`${ok} certificado(s) processado(s) no SEI.`);
     }

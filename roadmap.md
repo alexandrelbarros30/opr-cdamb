@@ -1,3 +1,8 @@
+# Certificados SEI com anexos repetidos
+
+- [x] Sempre enviar novo PDF com sufixos II, III, IV e confirmar o novo nome, sem aceitar anexo antigo como sucesso.
+- [x] Extensão 3.10.33 sincronizada com ZIP: 123 testes da extensão e 61 web aprovados; II, III e IV conferidos no Chrome com SEI simulado e código extraído do ZIP final. SEI real depende do login do operador.
+
 # Detalhes do histórico em um clique
 
 - [x] Ligar o nome da automação e a ação Ver detalhes à execução correspondente no Histórico de automações.

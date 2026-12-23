@@ -29,7 +29,7 @@ function harness(respostas) {
       },
     },
   };
-  const contexto = vm.createContext({ chrome, URL, setTimeout, clearTimeout });
+  const contexto = vm.createContext({ chrome, URL, setTimeout: (fn) => setTimeout(fn, 0), clearTimeout });
   vm.runInContext(`${source}\nglobalThis.executarTeste = anexarCertificadoSei;`, contexto);
   return { chamadas, removidas, eventos, executar: contexto.executarTeste };
 }
@@ -42,7 +42,7 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
     [{ result: { ok: true } }], // pesquisa rápida
     [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }], // tela trocou após a pesquisa
     [{ result: { ok: true, processo } }], // processo aberto
-    [], // ainda não existe anexo para o RG
+    [{ result: { nomes: [] } }], // árvore sem Anexo do RG
     [], // tela de tipos ainda não aberta
     [{ result: { ok: true, acao: 'reabrir' } }],
     [], // processo reaberto, tela ainda não aberta
@@ -71,18 +71,31 @@ test('só salva depois da confirmação do PDF na Lista de Anexos', async () => 
   assert.equal(respostas.length, 0);
 });
 
-test('anexo existente para o RG não abre formulário nem salva duplicado', async () => {
+test('novo PDF com Anexo anterior segue para formulário e confirma especificamente II', async () => {
   const respostas = [
     [{ result: { ok: true } }],
-    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }], // tela trocou após a pesquisa
+    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar' } }],
     [{ result: { ok: true, processo } }],
-    [{ result: { ok: true } }], // Anexo do RG já presente
+    [{ result: { nomes: ['Anexo 101540'] } }],
+    [{ result: { ok: true } }], // tipos
+    [{ result: { ok: true } }], // formulário
+    [{ result: { pronto: true } }],
+    [{ result: { pronto: true } }],
+    [{ result: { ok: true } }], // arquivo
+    [{ result: { ok: true } }], // lista
+    [{ result: { ok: true } }], // salvar
+    [{ result: { ok: true, processo } }], // novo nome confirmado
   ];
   const { chamadas, removidas, executar } = harness(respostas);
   const resultado = await executar(payload);
-  assert.equal(resultado.jaIncluido, true);
-  assert.equal(chamadas.length, 4);
+  assert.equal(resultado.jaIncluido, false);
+  assert.equal(resultado.nomeArvore, '101540 II');
+  assert.equal(resultado.nomeArquivo, '101540 II.pdf');
+  assert.equal(chamadas[6].args[0].nomeArvore, '101540 II');
+  assert.equal(chamadas[8].args[0].nomeArquivo, '101540 II.pdf');
+  assert.equal(chamadas[11].args[0], '101540 II');
   assert.deepEqual(removidas, [99]);
+  assert.equal(respostas.length, 0);
 });
 
 test('após o Anexo, conclui com Salvar e fecha a aba somente com a confirmação', async () => {
@@ -90,7 +103,7 @@ test('após o Anexo, conclui com Salvar e fecha a aba somente com a confirmaçã
     [{ result: { ok: true } }],
     [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }],
     [{ result: { ok: true, processo } }],
-    [],
+    [{ result: { nomes: [] } }],
     [],
     [{ result: { ok: true, acao: 'reabrir' } }],
     [],
@@ -119,19 +132,16 @@ test('após o Anexo, conclui com Salvar e fecha a aba somente com a confirmaçã
   assert.equal(respostas.length, 0);
 });
 
-test('falha na conclusão mantém a aba aberta para conferência', async () => {
+test('sem resposta da árvore não envia PDF, não informa sucesso e mantém a aba aberta', async () => {
   const respostas = [
     [{ result: { ok: true } }],
-    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }],
+    [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar' } }],
     [{ result: { ok: true, processo } }],
-    [{ result: { ok: true } }],
-    [{ result: { ok: true, concluirEnviado: true } }],
-    [{ result: { ok: false, error: 'A tela de conclusão mostrou um processo diferente; nada foi salvo.' } }],
+    [],
   ];
-  const { removidas, executar } = harness(respostas);
-  const resultado = await executar({ ...payload, concluir: true });
-  assert.equal(resultado.jaIncluido, true);
-  assert.equal(resultado.concluido, false);
+  const { chamadas, removidas, executar } = harness(respostas);
+  await assert.rejects(executar(payload), /Não consegui ler os anexos/);
+  assert.equal(chamadas.length, 4);
   assert.deepEqual(removidas, []);
 });
 
@@ -141,7 +151,7 @@ test('reconhece processo no formato antigo SEI-35/063/001223/2019 e reabre', asy
     [{ result: { ok: true } }],
     [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }], // tela trocou após a pesquisa
     [{ result: { ok: true, processo: antigo } }],
-    [],
+    [{ result: { nomes: [] } }],
     [],
     [{ result: { ok: true, acao: 'reabrir' } }],
     [],
@@ -166,7 +176,7 @@ test('campos que não ficam preenchidos geram erro com a etapa e não anexam nem
     [{ result: { ok: true } }],
     [{ result: { antiga: false, pronta: true, href: 'https://sei.rj.gov.br/sei/controlador.php?acao=procedimento_trabalhar', texto: '' } }],
     [{ result: { ok: true, processo } }],
-    [],
+    [{ result: { nomes: [] } }],
     [{ result: { ok: true } }], // tela de tipos já aberta
     [{ result: { ok: true } }], // formulário aberto
     [{ result: { pendente: 'digitando o RG em Nome na Árvore' } }],
@@ -176,4 +186,43 @@ test('campos que não ficam preenchidos geram erro com a etapa e não anexam nem
   await assert.rejects(executar(payload), /saiu antes de terminar o preenchimento \(parou em: digitando o RG em Nome na Árvore\)/);
   assert.ok(!chamadas.some((c) => /Lista de Anexos/.test(c.func.toString())));
   assert.deepEqual(removidas, []);
+});
+
+const nomesContexto = vm.createContext({});
+vm.runInContext(source, nomesContexto);
+for (const [titulo, nomes, esperado] of [
+  ['primeiro certificado', [], '91179'],
+  ['anexo do RG existente', ['Anexo 91179'], '91179 II'],
+  ['segundo anexo existente', ['Anexo 91179', 'Anexo 91179 II'], '91179 III'],
+  ['terceiro anexo existente', ['Anexo 91179 III'], '91179 IV'],
+  ['lacuna não reutiliza nomes anteriores', ['Anexo 91179 IV'], '91179 V'],
+  ['continua além de IX', ['Anexo 91179 IX'], '91179 X'],
+  ['outro RG e devolução não contam', ['Anexo 911790', 'Anexo devolucaocautela 91179', '91179'], '91179'],
+  ['ignora numeral inválido', ['Anexo 91179 IIII'], '91179'],
+]) {
+  test(titulo, () => assert.equal(nomesContexto.certSeiProximoNome('91179', nomes), esperado));
+}
+
+test('um Anexo antigo não confirma o salvamento do novo nome', async () => {
+  let leituras = 0;
+  const contexto = vm.createContext({
+    chrome: { scripting: { executeScript: async ({ func, args }) => {
+      if (!args.length) return [{ result: { ok: true } }]; // único clique Salvar
+      const pagina = vm.createContext({
+        location: { href: 'https://sei.rj.gov.br/sei/controlador.php?acao=arvore' },
+        document: { body: { innerText: `${processo} Anexo 91179 (37244336)` }, querySelectorAll: () => [
+          { textContent: 'Anexo 91179 (37244336)', getAttribute: () => null },
+        ] },
+      });
+      const resultado = vm.runInContext(`(${func.toString()})(${JSON.stringify(args[0])})`, pagina);
+      assert.equal(resultado, null, 'o anexo antigo não é prova do novo envio');
+      leituras++;
+      return [{ result: resultado }];
+    } } },
+    Date: { now: (() => { let n = 0; return () => [0, 0, 100000][Math.min(n++, 2)]; })() },
+    setTimeout: (fn) => fn(),
+  });
+  vm.runInContext(source, contexto);
+  await assert.rejects(contexto.certSeiSalvar(99, '91179 II'), /não confirmou o novo Anexo 91179 II/);
+  assert.equal(leituras, 1);
 });

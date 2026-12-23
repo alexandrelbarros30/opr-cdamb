@@ -140,20 +140,47 @@ async function certSeiPesquisar(tabId, autorizacao) {
   throw new Error(`Autorização ${autorizacao} não localizada no SEI.`);
 }
 
-async function certSeiAnexoExistente(tabId, rg) {
-  const respostas = await certSeiExecutar(tabId, (numeroRg) => {
-    const norm = (v) => String(v || "").replace(/\s+/g, " ").trim();
-    const encontrado = [...document.querySelectorAll("a,span")].some((el) => {
-      // Na árvore o SEI mostra "Anexo 66147 (149062084)": o protocolo entre parênteses é ignorado.
-      const confere = (valor) => {
-        const limpo = norm(valor).replace(/\s*\(\d+\)\s*$/, "");
-        return limpo === numeroRg || new RegExp(`^Anexo\\s*[-:]?\\s*${numeroRg}$`, "i").test(limpo);
-      };
-      return confere(el.textContent) || confere(el.getAttribute?.("title"));
-    });
-    return encontrado ? { ok: true } : null;
-  }, [rg]).catch(() => []);
-  return respostas.some((item) => item.ok);
+// Leitura restrita à árvore: texto de documentos e outros anexos não são comprovantes.
+function certSeiPaginaNomesAnexos() {
+  if (!/procedimento_visualizar|arvore/i.test(location.href)) return null;
+  const nomes = [...document.querySelectorAll("a,span")].flatMap((el) =>
+    [el.textContent, el.getAttribute?.("title")].filter(Boolean).map((valor) =>
+      String(valor).replace(/\s+/g, " ").trim().replace(/\s*\(\d+\)\s*$/, "")));
+  return { nomes: [...new Set(nomes)] };
+}
+
+function certSeiRomano(numero) {
+  let texto = "";
+  for (const [valor, letra] of [[1000,"M"],[900,"CM"],[500,"D"],[400,"CD"],[100,"C"],[90,"XC"],[50,"L"],[40,"XL"],[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]]) {
+    while (numero >= valor) { texto += letra; numero -= valor; }
+  }
+  return texto;
+}
+
+function certSeiProximoNome(rg, nomes) {
+  let maior = 0;
+  const valores = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+  for (const nome of nomes) {
+    const match = String(nome).match(new RegExp(`^Anexo\\s*[-:]?\\s*${rg}(?:\\s+([IVXLCDM]+))?$`, "i"));
+    if (!match) continue;
+    const romano = (match[1] || "").toUpperCase();
+    let numero = romano ? 0 : 1;
+    for (let i = 0; i < romano.length; i++) {
+      const atual = valores[romano[i]];
+      numero += atual < (valores[romano[i + 1]] || 0) ? -atual : atual;
+    }
+    if (romano && certSeiRomano(numero) !== romano) continue;
+    maior = Math.max(maior, numero);
+  }
+  return maior ? `${rg} ${certSeiRomano(maior + 1)}` : rg;
+}
+
+async function certSeiNomeDisponivel(tabId, rg) {
+  const respostas = await certSeiExecutar(tabId, certSeiPaginaNomesAnexos);
+  if (!respostas.some((item) => Array.isArray(item.nomes))) {
+    throw new Error("Não consegui ler os anexos na árvore do processo; nenhum PDF foi salvo.");
+  }
+  return certSeiProximoNome(rg, respostas.flatMap((item) => item.nomes || []));
 }
 
 async function certSeiAbrirFormulario(tabId) {
@@ -414,7 +441,7 @@ function certSeiPaginaPreencher(dados) {
 
     const campoNome = candidatos("#txtNomeArvore, input[name*=NomeArvore i], input[id*=NomeArvore i]", /^nome na arvore:?$/, texto)[0];
     if (!campoNome) pendentes.push("não encontrei o campo Nome na Árvore");
-    else if (!escrever(campoNome, dados.rg)) pendentes.push("digitando o RG em Nome na Árvore");
+    else if (!escrever(campoNome, dados.nomeArvore || dados.rg)) pendentes.push("digitando o RG em Nome na Árvore");
 
     const radio = (expressao, seletores) => {
       const direto = todos(seletores)[0];
@@ -477,7 +504,7 @@ async function certSeiPreencherEAnexar(tabId, payload) {
   let semTela = 0;
   let viuTela = false;
   while (Date.now() < limite) {
-    const respostas = await certSeiExecutar(tabId, certSeiPaginaPreencher, [{ rg: payload.rg }]).catch(() => []);
+    const respostas = await certSeiExecutar(tabId, certSeiPaginaPreencher, [{ rg: payload.rg, nomeArvore: payload.nomeArvore }]).catch(() => []);
     if (!respostas.length) {
       semTela += 1;
       // ~12 s sem o formulário: a tela foi trocada e não adianta continuar esperando.
@@ -520,7 +547,7 @@ async function certSeiAguardarAnexo(tabId, nomeArquivo) {
   throw new Error("O PDF não apareceu na Lista de Anexos; o documento não foi salvo.");
 }
 
-async function certSeiSalvar(tabId, rg) {
+async function certSeiSalvar(tabId, nomeArvore) {
   const cliques = await certSeiExecutar(tabId, () => {
     if (!/Registrar Documento Externo/i.test(document.body?.innerText || "")) return null;
     const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -538,23 +565,24 @@ async function certSeiSalvar(tabId, rg) {
 
   const limite = Date.now() + 90000;
   while (Date.now() < limite) {
-    const respostas = await certSeiExecutar(tabId, (numeroRg) => {
+    const respostas = await certSeiExecutar(tabId, (nome) => {
+      if (!/procedimento_visualizar|arvore/i.test(location.href)) return null;
       const texto = document.body?.innerText || "";
       if (/Registrar Documento Externo/i.test(texto)) return null;
       const processo = texto.match(/SEI-?\s*\d{2,7}(?:[-.]\d{1,7})?(?:\/\d{3,7}){1,2}\/\d{4}/i)?.[0] || "";
       const confere = (valor) => {
         const limpo = String(valor || "").replace(/\s+/g, " ").trim().replace(/\s*\(\d+\)\s*$/, "");
-        return limpo === numeroRg || new RegExp(`^Anexo\\s*[-:]?\\s*${numeroRg}$`, "i").test(limpo);
+        return limpo.toLowerCase() === `Anexo ${nome}`.toLowerCase() || limpo.toLowerCase() === `Anexo: ${nome}`.toLowerCase() || limpo.toLowerCase() === `Anexo - ${nome}`.toLowerCase();
       };
       const anexo = [...document.querySelectorAll("a,span")].some((el) => confere(el.textContent) || confere(el.getAttribute?.("title")));
       if (processo && anexo) return { ok: true, processo };
       return null;
-    }, [rg]).catch(() => []);
+    }, [nomeArvore]).catch(() => []);
     const salvo = respostas.find((item) => item.ok);
     if (salvo) return salvo.processo;
     await certSeiEspera(500);
   }
-  throw new Error("O SEI não confirmou o Anexo com o RG na árvore do processo.");
+  throw new Error(`O SEI não confirmou o novo Anexo ${nomeArvore} na árvore do processo.`);
 }
 
 // Motivo da última conclusão não confirmada, mostrado ao operador no resultado.
@@ -678,7 +706,6 @@ async function anexarCertificadoSei(payload) {
   const rg = String(payload?.rg || "").replace(/\D/g, "");
   const autorizacao = String(payload?.autorizacao || "").replace(/\D/g, "");
   const base64 = String(payload?.base64 || "");
-  const nomeArquivo = `${rg}.pdf`;
   if (!/^\d{5,6}$/.test(rg)) throw new Error("RG do certificado inválido.");
   if (!/^\d{7,10}$/.test(autorizacao)) throw new Error(`Autorização inválida para o RG ${rg}.`);
   if (!base64) throw new Error(`O PDF do RG ${rg} está vazio.`);
@@ -705,19 +732,16 @@ async function anexarCertificadoSei(payload) {
       await certSeiEspera(300);
     }
     const processoPesquisado = await certSeiPesquisar(tab.id, autorizacao);
-    if (await certSeiAnexoExistente(tab.id, rg)) {
-      const concluido = payload?.concluir ? await certSeiConcluir(tab.id, processoPesquisado) : false;
-      if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
-      return { processo: processoPesquisado, jaIncluido: true, concluido, motivoConclusao: concluido ? "" : certSeiMotivoConclusao };
-    }
+    const nomeArvore = await certSeiNomeDisponivel(tab.id, rg);
+    const nomeArquivo = `${nomeArvore}.pdf`;
     await certSeiAbrirFormulario(tab.id);
-    await certSeiPreencherEAnexar(tab.id, { rg, base64, nomeArquivo });
+    await certSeiPreencherEAnexar(tab.id, { rg, nomeArvore, base64, nomeArquivo });
     await certSeiAguardarAnexo(tab.id, nomeArquivo);
-    const processo = await certSeiSalvar(tab.id, rg);
+    const processo = await certSeiSalvar(tab.id, nomeArvore);
     // Conclui somente depois que o Anexo com o RG foi confirmado na árvore.
     const concluido = payload?.concluir ? await certSeiConcluir(tab.id, processo || processoPesquisado) : false;
     if (!payload?.concluir || concluido) await chrome.tabs.remove(tab.id).catch(() => {});
-    return { processo: processo || processoPesquisado, jaIncluido: false, concluido, motivoConclusao: concluido ? "" : certSeiMotivoConclusao };
+    return { processo: processo || processoPesquisado, jaIncluido: false, nomeArvore, nomeArquivo, concluido, motivoConclusao: concluido ? "" : certSeiMotivoConclusao };
   } catch (erro) {
     // Em caso de erro a aba fica aberta para o operador conferir a etapa exata.
     throw new Error(erro?.message || "Não foi possível anexar o certificado.");
