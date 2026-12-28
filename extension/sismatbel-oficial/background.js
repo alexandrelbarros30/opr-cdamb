@@ -1494,7 +1494,7 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
 });
 
 // Abre a tela do Termo de Munição somente no processo Troca de Munição.
-const PLATAFORMA = "https://opr-cdamb.lovable.app";
+const PLATAFORMA = "https://siga01.com.br";
 const CHAVE_MODO_OPERACAO = "modoOperacao";
 const normalizarModoOperacao = (modo) => modo === "individual" ? "individual" : "troca";
 

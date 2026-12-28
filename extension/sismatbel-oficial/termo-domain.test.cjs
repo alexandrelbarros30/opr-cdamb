@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 
 const source = readFileSync(`${__dirname}/background.js`, 'utf8');
+const manifest = JSON.parse(readFileSync(`${__dirname}/manifest.json`, 'utf8'));
 const start = source.indexOf('const PLATAFORMA =');
 const end = source.indexOf('\nchrome.runtime.onMessage.addListener', source.indexOf('return true;', start));
 const trecho = source.slice(start, end);
@@ -32,14 +33,14 @@ function ambiente(modo) {
 
 const dados = { nome: 'POLICIAL TESTE', posto: 'SD PM', rg: '81631', lotacao: 'BPCHQ', loteAntigo: 'ANT01', quantidadeAntiga: 48, loteNovo: 'NOV02', quantidadeNova: 50 };
 
-test('Troca de Munição abre o termo no domínio opr-cdamb com os dados preservados', async () => {
+test('Troca de Munição abre o termo no domínio siga01.com.br com os dados preservados', async () => {
   const env = ambiente('troca');
   const response = await env.enviar(dados);
   assert.equal(response.ok, true);
   assert.equal(response.modo, 'troca');
   assert.equal(env.opened.length, 1);
   const url = new URL(env.opened[0].url);
-  assert.equal(url.origin, 'https://opr-cdamb.lovable.app');
+  assert.equal(url.origin, 'https://siga01.com.br');
   assert.equal(url.pathname, '/termo-municao');
   assert.equal(url.searchParams.get('auto'), '1');
   for (const [key, value] of Object.entries(dados)) assert.equal(url.searchParams.get(key), String(value));
@@ -68,4 +69,11 @@ test('Troca de Munição sem RG não abre um termo vazio', async () => {
   assert.equal(response.ok, false);
   assert.match(response.error, /RG/);
   assert.equal(env.opened.length, 0);
+});
+
+test('o domínio novo, o www e o endereço antigo podem sincronizar com a extensão', () => {
+  const origens = manifest.externally_connectable.matches;
+  assert.ok(origens.includes('https://siga01.com.br/*'));
+  assert.ok(origens.includes('https://www.siga01.com.br/*'));
+  assert.ok(origens.includes('https://*.lovable.app/*'));
 });

@@ -1,3 +1,9 @@
+# Domínio próprio na extensão
+
+- [x] Autorizar siga01.com.br e www.siga01.com.br na sincronização, mantendo os endereços lovable.app existentes.
+- [x] Abrir novos termos de munição em siga01.com.br e distribuir a extensão 3.10.35 com o ZIP atualizado.
+- [x] Aprovar 129 testes da extensão e 63 do SiGA; no Chrome, o ZIP extraído sincronizou por siga01.com.br, www.siga01.com.br e opr-cdamb.lovable.app. Automação real não executada.
+
 # Certificados SEI por grupo
 
 - [x] Criar uploads separados para acautelamento de colete, troca de munições e acautelamento de arma, com os nomes completos definidos para a árvore.
